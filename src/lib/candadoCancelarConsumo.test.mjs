@@ -33,6 +33,7 @@ assert.equal(cfg.empleados['u-frania'].registrar, 'bloqueado');
 
 assert.equal(configEmpleadoConsumo(cfg, { usuarioId: 'u-luz' }).nombre, 'Luz Zazueta');
 assert.equal(configEmpleadoConsumo(cfg, { nombre: 'Luz Zazueta' }).id, 'u-luz');
+assert.equal(configEmpleadoConsumo(cfg, { nombre: 'Luz' }).id, 'u-luz');
 assert.equal(configEmpleadoConsumo(cfg, { nombre: 'Otra persona' }), null);
 
 const bloqueo = evaluarRegistroConsumo(cfg, { usuarioId: 'u-frania' }, { monto: 10 });

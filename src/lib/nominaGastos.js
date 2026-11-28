@@ -3,6 +3,16 @@ import { gastoDescuentaNomina } from './corteContabilidad/catalogoGastos.js';
 
 export const MODULOS_CORTE_NOMINA = ['virtual', 'abarrotes', 'garage'];
 
+/** Ventana del periodo en hora de Sonora (UTC−7, sin DST), igual que el candado de consumo. */
+export function ventanaPeriodoNominaIso(desde, hasta) {
+  const d0 = String(desde || '').slice(0, 10);
+  const d1 = String(hasta || '').slice(0, 10);
+  return {
+    iniTs: `${d0}T00:00:00-07:00`,
+    finTs: `${d1}T23:59:59-07:00`,
+  };
+}
+
 export function round2(n) {
   return Math.round((Number(n) || 0) * 100) / 100;
 }
@@ -60,8 +70,7 @@ function agruparGastosPorEmpleado(rows, indice) {
  */
 async function valesDescuentoDirecto(supabase, { sucursal, desde, hasta, todasSucursales = true }) {
   if (!supabase) return [];
-  const iniTs = `${desde}T00:00:00`;
-  const finTs = `${hasta}T23:59:59`;
+  const { iniTs, finTs } = ventanaPeriodoNominaIso(desde, hasta);
   let q = supabase
     .from('vales')
     .select('id, folio, sucursal_id, usuario_id, nombre_empleado, monto, categoria, subcategoria, descuenta_nomina, estado_aprobacion, cargado_corte, created_at, area')
@@ -97,8 +106,7 @@ async function valesDescuentoDirecto(supabase, { sucursal, desde, hasta, todasSu
 /** Suma gastos de cortes (virtual, abarrotes, garage) por empleado en un periodo — todas las tiendas. */
 export async function gastosDeduccionPorEmpleado(supabase, { sucursal, desde, hasta, empleados = [], todasSucursales = true }) {
   if (!supabase) return { map: {}, error: null };
-  const iniTs = `${desde}T00:00:00`;
-  const finTs = `${hasta}T23:59:59`;
+  const { iniTs, finTs } = ventanaPeriodoNominaIso(desde, hasta);
   const indice = indiceEmpleados(empleados);
 
   const campos =
@@ -137,8 +145,7 @@ export async function gastosDeduccionPorEmpleado(supabase, { sucursal, desde, ha
 
 export async function marcarGastosDescontadosNomina(supabase, { sucursal, desde, hasta, periodoId, empleados = [], todasSucursales = true }) {
   if (!supabase || !periodoId) return { ok: true };
-  const iniTs = `${desde}T00:00:00`;
-  const finTs = `${hasta}T23:59:59`;
+  const { iniTs, finTs } = ventanaPeriodoNominaIso(desde, hasta);
   const indice = indiceEmpleados(empleados);
   const claves = new Set(Object.keys(indice.porId));
 
