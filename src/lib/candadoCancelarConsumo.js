@@ -6,7 +6,7 @@
  * - límite: solo hasta ese monto de hoy.
  */
 import { esValeConsumo, resolverBeneficiarioConsumoPin } from './pinBeneficiarioConsumo.js';
-import { esEmpleadoConsumoPinCorte } from './empleadosVisibles.js';
+import { esEmpleadoConsumoPinCorte, nombresMismaPersona } from './empleadosVisibles.js';
 import { normalizarNombreMatch } from './contabilidadConstants.js';
 
 const LS_CANDADO = 'pos3b_candado_cancelar_consumo';
@@ -141,6 +141,10 @@ export function configEmpleadoConsumo(cfg, { usuarioId, nombre } = {}) {
   for (const row of Object.values(map)) {
     if (mismoNombre(row.nombre, nom)) return row;
   }
+  // Mismo criterio flexible que nómina (nombre corto vs completo / apellidos).
+  for (const row of Object.values(map)) {
+    if (nombresMismaPersona(row.nombre, nom)) return row;
+  }
   if (esEmpleadoConsumoPinCorte(nom)) {
     for (const row of Object.values(map)) {
       if (mismoBeneficiarioPin(row.nombre, nom)) return row;
@@ -241,6 +245,7 @@ function registroDeEstaPersona(registro, ref) {
   const nombre = ref.nombre || '';
   const rn = registro.usuario_nombre || registro.nombre_empleado || registro.nombre || '';
   if (mismoNombre(nombre, rn)) return true;
+  if (nombresMismaPersona(nombre, rn)) return true;
   if (esEmpleadoConsumoPinCorte(nombre) && mismoBeneficiarioPin(nombre, rn)) return true;
   return false;
 }

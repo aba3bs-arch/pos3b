@@ -384,7 +384,8 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
       });
     }
     if (!res.ok) {
-      if (!res.limite) alert(res.error);
+      // También avisar en límite: el overlay es para el empleado; quien captura debe ver el motivo.
+      alert(res.error || 'No se pudo agregar el gasto.');
       return { ok: false, error: res.error, limite: Boolean(res.limite) };
     }
     await cargar();
@@ -404,7 +405,7 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
     if (!puedeEditarCorteCampo(perm, 'gastos')) return;
     const res = await actualizarGastoTurno(supabase, id, patch, sucursal, modulo);
     if (!res.ok) {
-      if (!res.limite) alert(res.error);
+      alert(res.error || 'No se pudo editar el gasto.');
       return;
     }
     const gas = await listarGastosTurno(supabase, sucursal, modulo);

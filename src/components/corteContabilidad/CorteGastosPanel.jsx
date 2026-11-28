@@ -359,7 +359,9 @@ export default function CorteGastosPanel({
       const { esRegistroConsumo, revisarLimiteConsumo } = await import('../../lib/candadoCancelarConsumo.js');
       if (esRegistroConsumo(gastoIntentado)) {
         const tope = await revisarLimiteConsumo(supabase, gastoIntentado);
-        if (!tope.ok) return;
+        if (!tope.ok) {
+          return alert(tope.error || 'Consumo no permitido: límite o sin permiso.');
+        }
       }
     } catch (e) {
       return alert(e?.message || 'No se pudo revisar el límite de consumo.');

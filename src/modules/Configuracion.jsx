@@ -1645,8 +1645,9 @@ export default function Configuracion({
         <h4 style={{ margin: '0 0 0.5rem', color: 'var(--brand-blue)' }}>Registrar consumo</h4>
         <p className="muted" style={{ fontSize: '0.85rem', marginTop: 0 }}>
           Elige al empleado. <strong>No registrar</strong> no le deja cargar consumo.
-          <strong> Con límite</strong> solo deja hasta ese monto de hoy.
-          Si intentan registrarlo, sale un aviso flotante: no tiene permiso, o su consumo excede el límite permitido.
+          <strong> Con límite</strong> solo deja hasta ese monto <strong>del día de hoy</strong> (no la suma de la semana).
+          Solo aplica a <strong>CONSUMO</strong> (no proveedores, faltantes ni otros gastos).
+          Si intentan pasarse, sale aviso en pantalla y no se guarda.
           <strong> Quitar</strong> lo saca de la lista y vuelve a poder registrar sin tope.
           Se sincroniza en todas las cajas.
         </p>
