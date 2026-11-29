@@ -627,6 +627,7 @@ export default function PanelCubreSolicitudes({ supabase, user, sucursal }) {
         </div>
           <p className="muted" style={{ margin: '0 0 0.65rem', fontSize: '0.84rem' }}>
             El cajero elige el CT disponible ese día. Si ya cubre otro día, también aparece.
+            Tras marcar Cumplida (y evaluar), queda libre para otro turno en esta u otra tienda.
           </p>
           <form
             onSubmit={pedir}
@@ -815,7 +816,8 @@ export default function PanelCubreSolicitudes({ supabase, user, sucursal }) {
                             onClick={async () => {
                               const res = await marcarCumplidaCt(supabase, s.id);
                               if (!res.ok) return alert(res.error);
-                              abrirEvaluacion({ ...s, estado: 'cumplida' });
+                              await cargar();
+                              abrirEvaluacion(res.solicitud || { ...s, estado: 'cumplida' });
                             }}
                           >
                             Cumplida

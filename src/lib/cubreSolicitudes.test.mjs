@@ -12,6 +12,7 @@ import {
   ctPuedeCubrirDia,
   ctDiasHabilitados,
   etiquetaDiasCt,
+  extrasTrasLiberarCumplirCt,
 } from './cubreSolicitudes.js';
 
 assert.equal(estadoDisponibilidadCt({ estado: 'baja' }), 'baja');
@@ -152,5 +153,41 @@ assert.equal(
 assert.match(etiquetaDiasCt({ ct_dias: [1, 3] }), /Lun/);
 assert.match(etiquetaDiasCt({ ct_dias: [1, 3] }), /Mié/);
 assert.equal(etiquetaDiasCt({}), 'Todos los días');
+
+// Cumplida / evaluada: ese día ya no ocupa; se puede pedir otro turno.
+assert.deepEqual(
+  fechasOcupadasCt('1', [
+    { ct_rh_id: '1', estado: 'cumplida', fecha: '2026-11-28' },
+    { ct_rh_id: '1', estado: 'aceptada', fecha: '2026-11-29' },
+  ]),
+  ['2026-11-29'],
+);
+assert.equal(
+  estadoDisponibilidadCt(
+    { id: '1', estado: 'activo', extras: {} },
+    [{ ct_rh_id: '1', estado: 'cumplida', fecha: '2026-11-28' }],
+    { fecha: '2026-11-28' },
+  ),
+  'disponible',
+);
+assert.equal(
+  ctPuedeSolicitarseEnFecha(
+    { id: '1', estado: 'activo', extras: {} },
+    [{ ct_rh_id: '1', estado: 'cumplida', fecha: '2026-11-28' }],
+    '2026-11-28',
+  ),
+  true,
+);
+
+const libManual = extrasTrasLiberarCumplirCt({ ct_disponibilidad: 'no_disponible' });
+assert.equal(libManual.changed, true);
+assert.equal(libManual.extras.ct_disponibilidad, 'disponible');
+
+const libHold = extrasTrasLiberarCumplirCt({
+  ct_disponibilidad: 'no_disponible',
+  ct_hold_until: new Date(Date.now() + 86400000).toISOString(),
+});
+assert.equal(libHold.changed, false);
+assert.equal(libHold.skipped, 'hold_activo');
 
 console.log('cubreSolicitudes.test.mjs ok');
