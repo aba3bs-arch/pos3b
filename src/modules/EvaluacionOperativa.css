@@ -261,6 +261,13 @@
   text-transform: uppercase;
 }
 
+.eo-preg .eo-tag-proc {
+  color: var(--brand-blue, #0f3d4c);
+  font-weight: 700;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
 .eo-preg .q {
   margin: 0.25rem 0 0.35rem;
   font-size: 0.95rem;

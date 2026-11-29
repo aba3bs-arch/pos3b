@@ -4,6 +4,7 @@ import { normalizarRol, puedeGestionarUsuarios } from '../lib/roles.js';
 import {
   AVISO_FALTA_EVALUACION,
   DOC_EVALUACION,
+  MIN_PREGUNTAS_PROCESOS,
   NUM_PREGUNTAS_ALEATORIAS,
   PTS_POR_PREGUNTA,
   PTS_TOTAL,
@@ -204,7 +205,7 @@ export default function EvaluacionOperativa({ supabase, sucursal, user }) {
         <span className="doc">{DOC_EVALUACION}</span>
         <h2>Evaluación operativa</h2>
         <p>
-          Auditoría móvil del personal de tienda. Preguntas aleatorias basadas en las normas del Check List.
+          Auditoría móvil del personal de tienda. Preguntas aleatorias del Check List y del módulo Procesos.
         </p>
       </div>
 
@@ -441,8 +442,8 @@ export default function EvaluacionOperativa({ supabase, sucursal, user }) {
                 <span className="pts">{fmtPts(score.preguntas.pts)} / {score.preguntas.max} pts</span>
               </div>
               <p className="sub">
-                {NUM_PREGUNTAS_ALEATORIAS} preguntas al azar (normas + situaciones) · {PTS_POR_PREGUNTA} pts c/u.
-                Califica según la respuesta oral.
+                {NUM_PREGUNTAS_ALEATORIAS} preguntas al azar (Check List + Procesos PA3B) · {PTS_POR_PREGUNTA} pts c/u.
+                Al menos {MIN_PREGUNTAS_PROCESOS} vienen de Procesos. Califica según la respuesta oral.
               </p>
               {!cerrado && (
                 <button type="button" className="eo-btn ghost" style={{ width: '100%', marginBottom: '0.75rem' }} onClick={mezclarPreguntas}>
@@ -451,7 +452,14 @@ export default function EvaluacionOperativa({ supabase, sucursal, user }) {
               )}
               {(draft.preguntas || []).map((p) => (
                 <div key={p.id} className="eo-preg">
-                  <div className="n">Pregunta {p.orden}</div>
+                  <div className="n">
+                    Pregunta {p.orden}
+                    {p.fuente === 'proceso' || p.codigoProc ? (
+                      <span className="eo-tag-proc" title="Del módulo Procesos">
+                        {' '}· {p.codigoProc || p.codigo || 'Proceso'}
+                      </span>
+                    ) : null}
+                  </div>
                   <div className="q">{p.texto}</div>
                   {p.guia && <div className="guia">Guía auditor: {p.guia}</div>}
                   <div className="eo-field">

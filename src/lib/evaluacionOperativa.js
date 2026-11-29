@@ -1,10 +1,11 @@
 /**
  * Evaluación Operativa FA3B-014 — auditor evalúa personal de tienda.
- * Preguntas al empleado: banco basado en normas FA3B-017 (Check List), selección aleatoria.
+ * Preguntas al empleado: banco Check List FA3B-017 + Procesos PA3B (aleatorio).
  */
 
 import { PLANTILLA_CHECKLIST_FA3B017 } from './checklistOperativo.js';
 import { normalizarCodigoTienda } from '../constants/sucursales.js';
+import { bancoPreguntasProcesos } from './preguntasProcesosEvaluacion.js';
 
 export const AVISO_FALTA_EVALUACION =
   'Ejecuta supabase/fix_evaluacion_operativa.sql en Supabase (tabla evaluacion_operativa).';
@@ -52,6 +53,8 @@ export const PTS_PREGUNTAS = 20;
 export const PTS_TOTAL = 100;
 export const NUM_PREGUNTAS_ALEATORIAS = 5;
 export const PTS_POR_PREGUNTA = PTS_PREGUNTAS / NUM_PREGUNTAS_ALEATORIAS;
+/** Mínimo de preguntas del módulo Procesos en cada sorteo (de las N aleatorias). */
+export const MIN_PREGUNTAS_PROCESOS = 2;
 
 /** Ítems de piso por bloque (desde plantilla FA3B-017). */
 export function itemsPisoPorBloque() {
@@ -186,22 +189,35 @@ export function barajar(lista) {
 }
 
 /**
- * Selecciona N preguntas aleatorias del banco.
- * - Cubre secciones distintas
+ * Selecciona N preguntas aleatorias.
+ * - Incluye al menos MIN_PREGUNTAS_PROCESOS del módulo Procesos (PA3B)
+ * - Cubre secciones distintas del Check List
  * - Incluye al menos 1 situacional (si hay)
  * - Máximo 1 de observación
+ *
+ * @param {number} [n]
+ * @param {{
+ *   incluirObservacion?: boolean,
+ *   minProcesos?: number,
+ *   incluirPiezasProcesos?: boolean,
+ * }} [opts]
  */
 export function seleccionarPreguntasAleatorias(n = NUM_PREGUNTAS_ALEATORIAS, opts = {}) {
-  const banco = BANCO_PREGUNTAS_EVALUACION.filter((p) => {
+  const minProc = Math.max(
+    0,
+    Math.min(
+      n,
+      opts.minProcesos != null ? Number(opts.minProcesos) : MIN_PREGUNTAS_PROCESOS,
+    ),
+  );
+  const bancoProc = bancoPreguntasProcesos({
+    incluirPiezas: opts.incluirPiezasProcesos === true,
+  });
+  const bancoCheck = BANCO_PREGUNTAS_EVALUACION.filter((p) => {
     if (opts.incluirObservacion === false && p.tipo === 'observacion') return false;
     return true;
   });
-  const porSec = {};
-  for (const p of banco) {
-    const k = p.seccion || 'x';
-    if (!porSec[k]) porSec[k] = [];
-    porSec[k].push(p);
-  }
+
   const elegidas = [];
   const usados = new Set();
 
@@ -212,13 +228,43 @@ export function seleccionarPreguntasAleatorias(n = NUM_PREGUNTAS_ALEATORIAS, opt
     return true;
   };
 
-  // 1) Preferir una situacional
-  const situacionales = barajar(banco.filter((p) => p.tipo === 'situacion'));
+  // 0) Cupo de Procesos (procesos distintos cuando se pueda)
+  const procBarajados = barajar(bancoProc);
+  const procsUsados = new Set();
+  for (const p of procBarajados) {
+    if (elegidas.filter((x) => x.fuente === 'proceso').length >= minProc) break;
+    const pid = p.procesoId || p.codigoProc || p.id;
+    if (procsUsados.has(pid) && procBarajados.some((q) => !usados.has(q.id) && !procsUsados.has(q.procesoId || q.codigoProc))) {
+      continue;
+    }
+    if (tomar(p)) procsUsados.add(pid);
+  }
+  // Completar cupo procesos aunque se repita proceso
+  for (const p of procBarajados) {
+    if (elegidas.filter((x) => x.fuente === 'proceso').length >= minProc) break;
+    tomar(p);
+  }
+
+  const banco = [
+    ...bancoCheck,
+    // el resto de procesos también puede salir al completar
+    ...bancoProc.filter((p) => !usados.has(p.id)),
+  ];
+
+  const porSec = {};
+  for (const p of bancoCheck) {
+    const k = p.seccion || 'x';
+    if (!porSec[k]) porSec[k] = [];
+    porSec[k].push(p);
+  }
+
+  // 1) Preferir una situacional (check list o procesos aún no usados)
+  const situacionales = barajar(banco.filter((p) => p.tipo === 'situacion' && !usados.has(p.id)));
   if (situacionales.length) tomar(situacionales[0]);
 
   const secsUsadas = new Set(elegidas.map((p) => p.seccion));
 
-  // 2) Una por sección distinta
+  // 2) Una por sección distinta del check list
   for (const sec of barajar(Object.keys(porSec))) {
     if (elegidas.length >= n) break;
     if (secsUsadas.has(sec)) continue;
@@ -226,27 +272,27 @@ export function seleccionarPreguntasAleatorias(n = NUM_PREGUNTAS_ALEATORIAS, opt
     if (tomar(cand)) secsUsadas.add(sec);
   }
 
-  // 3) Completar sin repetir sección si aún hay secciones libres
+  // 3) Completar
   const yaObs = elegidas.some((p) => p.tipo === 'observacion');
   const resto = barajar(banco.filter((p) => {
     if (usados.has(p.id)) return false;
     if (yaObs && p.tipo === 'observacion') return false;
     return true;
   }));
-  // Primero secciones aún no usadas
   const libres = resto.filter((p) => !secsUsadas.has(p.seccion));
   const repetidas = resto.filter((p) => secsUsadas.has(p.seccion));
   for (const p of [...libres, ...repetidas]) {
     if (elegidas.length >= n) break;
     if (p.tipo === 'observacion' && elegidas.some((x) => x.tipo === 'observacion')) continue;
-    // Evitar repetir sección mientras queden libres
     if (secsUsadas.has(p.seccion) && libres.some((x) => !usados.has(x.id) && !secsUsadas.has(x.seccion))) {
       continue;
     }
     if (tomar(p)) secsUsadas.add(p.seccion);
   }
 
-  return elegidas.slice(0, n).map((p, i) => ({
+  // Reordenar el bloque final al azar para que Procesos no queden siempre primero
+  const final = barajar(elegidas.slice(0, n));
+  return final.map((p, i) => ({
     ...p,
     orden: i + 1,
     ptsMax: PTS_POR_PREGUNTA,
