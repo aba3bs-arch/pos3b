@@ -2176,7 +2176,7 @@ function App() {
             <Mensajes supabase={supabase} sucursal={sucursal} user={user} />
           )}
           {vista === 'Procesos' && (
-            <Procesos onNavigate={irAModulo} />
+            <Procesos onNavigate={irAModulo} user={user} supabase={supabase} />
           )}
           {vista === 'Tutorial' && (
             <Tutorial
