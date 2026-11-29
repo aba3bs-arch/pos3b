@@ -40,6 +40,7 @@ import Buzon from './modules/Buzon.jsx';
 import Mensajes from './modules/Mensajes.jsx';
 import Ayuda from './modules/Ayuda.jsx';
 import Tutorial from './modules/Tutorial.jsx';
+import Procesos from './modules/Procesos.jsx';
 import LiquidacionRecolecciones from './modules/LiquidacionRecolecciones.jsx';
 import Conciliaciones from './modules/Conciliaciones.jsx';
 import Consolidacion from './modules/Consolidacion.jsx';
@@ -1517,8 +1518,8 @@ function App() {
 
   const modulosNav = useMemo(() => {
     if (!user) return [];
-    // CT con PIN móvil: solo Checador (solicitudes / notificaciones CT).
-    if (user.esCtMovil) return ['Checador', 'Tutorial'];
+    // CT con PIN móvil: Checador + guías (procesos / tutorial CT).
+    if (user.esCtMovil) return ['Checador', 'Procesos', 'Tutorial'];
     const all = modulosParaSidebar(user.rol, user.id);
     if (modoOffline) return all.filter((m) => moduloPermitidoOffline(m));
     return all;
@@ -2173,6 +2174,9 @@ function App() {
           )}
           {vista === 'Mensajes' && (
             <Mensajes supabase={supabase} sucursal={sucursal} user={user} />
+          )}
+          {vista === 'Procesos' && (
+            <Procesos onNavigate={irAModulo} user={user} supabase={supabase} />
           )}
           {vista === 'Tutorial' && (
             <Tutorial
