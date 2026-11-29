@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../components/Icon.jsx';
 import EstatusContratacionAdmin from '../components/EstatusContratacionAdmin.jsx';
 import { etiquetaEtapaActual } from '../lib/contratacionEstatus.js';
@@ -46,6 +46,10 @@ export default function Contratacion({ supabase, user, onNavigate }) {
   const [copiado, setCopiado] = useState(false);
   const [vacantesAbiertas, setVacantesAbiertas] = useState(() => leerVacantesAbiertasContratacion());
   const sucursalesOpts = useMemo(() => opcionesSucursalesContratacion(), []);
+  /** Evita que un fetch viejo pise la selección actual al cambiar de aspirante. */
+  const selIdRef = useRef(null);
+  const cargarGenRef = useRef(0);
+  selIdRef.current = sel?.id ?? null;
 
   const enlace = useMemo(
     () => urlPortalContratacion(undefined, { sucursales: vacantesAbiertas }),
@@ -66,19 +70,22 @@ export default function Contratacion({ supabase, user, onNavigate }) {
 
   const cargar = useCallback(async () => {
     if (!supabase || !puede) return;
+    const gen = ++cargarGenRef.current;
     const res = await listarSolicitudesContratacion(supabase, user, {
       estado: filtroEstado,
       tipo: filtroTipo,
     });
+    if (gen !== cargarGenRef.current) return;
     if (res.aviso) setAviso(res.aviso);
     if (res.error) setError(res.error);
     else setError('');
     setLista(res.data || []);
-    if (sel?.id) {
-      const fresh = (res.data || []).find((r) => r.id === sel.id);
+    const idActual = selIdRef.current;
+    if (idActual) {
+      const fresh = (res.data || []).find((r) => r.id === idActual);
       setSel(fresh || null);
     }
-  }, [supabase, user, puede, filtroEstado, filtroTipo, sel?.id]);
+  }, [supabase, user, puede, filtroEstado, filtroTipo]);
 
   useEffect(() => {
     void cargar();
