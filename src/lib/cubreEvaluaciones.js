@@ -172,6 +172,10 @@ export async function guardarEvaluacionCt(supabase, solicitud, form = {}, opts =
     const { marcarCumplidaCt } = await import('./cubreSolicitudes.js');
     const cum = await marcarCumplidaCt(supabase, solicitud.id);
     if (cum.ok) solicitudActualizada = cum.solicitud || solicitudActualizada;
+  } else if (estado === 'cumplida' && solicitud.ct_rh_id) {
+    // Ya estaba cumplida: igual liberar a disponible tras evaluar.
+    const { liberarDisponibilidadTrasCumplirCt } = await import('./cubreSolicitudes.js');
+    await liberarDisponibilidadTrasCumplirCt(supabase, solicitud.ct_rh_id);
   }
 
   const problemas = resumenCriteriosEvaluacion(data);

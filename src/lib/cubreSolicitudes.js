@@ -355,6 +355,46 @@ export async function setDisponibilidadManualCt(supabase, rhId, disponible, opts
   return { ok: true };
 }
 
+/**
+ * Calcula extras RH tras cumplir un turno.
+ * Hold activo por no-show se respeta; si no, vuelve a disponible.
+ */
+export function extrasTrasLiberarCumplirCt(extras, ahora = Date.now()) {
+  const ex = extras && typeof extras === 'object' ? { ...extras } : {};
+  const until = ex.ct_hold_until ? Date.parse(ex.ct_hold_until) : NaN;
+  if (Number.isFinite(until) && until > ahora) {
+    return { changed: false, skipped: 'hold_activo', extras: ex };
+  }
+  const next = { ...ex, ct_disponibilidad: 'disponible' };
+  delete next.ct_hold_until;
+  const same = String(ex.ct_disponibilidad || '').toLowerCase() === 'disponible'
+    && !ex.ct_hold_until;
+  return { changed: !same, skipped: same ? 'ya_disponible' : null, extras: next };
+}
+
+/**
+ * Tras cumplir (y evaluar) un turno: el CT vuelve a «disponible» para otro
+ * turno / otra tienda. No toca un hold activo por no-show.
+ */
+export async function liberarDisponibilidadTrasCumplirCt(supabase, rhId) {
+  if (!supabase || !rhId) return { ok: true, skipped: 'sin_id' };
+  const { data: prev, error } = await supabase
+    .from('rh_empleados')
+    .select('id, extras')
+    .eq('id', rhId)
+    .maybeSingle();
+  if (error) return { ok: false, error: error.message };
+  if (!prev) return { ok: true, skipped: 'no_encontrado' };
+  const calc = extrasTrasLiberarCumplirCt(extrasCt(prev));
+  if (!calc.changed) return { ok: true, skipped: calc.skipped };
+  const { error: upErr } = await supabase
+    .from('rh_empleados')
+    .update({ extras: calc.extras, updated_at: new Date().toISOString() })
+    .eq('id', rhId);
+  if (upErr) return { ok: false, error: upErr.message };
+  return { ok: true };
+}
+
 export async function listarSolicitudesCt(supabase, opts = {}) {
   if (!supabase) return { ok: false, error: 'Sin conexión.', data: [] };
   let q = supabase
@@ -1026,6 +1066,10 @@ export async function marcarCumplidaCt(supabase, solicitudId) {
   if (error) {
     if (faltaTabla(error)) return { ok: false, error: AVISO_FALTA_CUBRE_SOLICITUDES, faltaTabla: true };
     return { ok: false, error: error.message };
+  }
+  // Queda libre para otro turno (misma u otra tienda); hold por no-show no se toca.
+  if (data?.ct_rh_id) {
+    await liberarDisponibilidadTrasCumplirCt(supabase, data.ct_rh_id);
   }
   return { ok: true, solicitud: data };
 }
