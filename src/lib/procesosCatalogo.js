@@ -361,7 +361,7 @@ export const PROCESOS_SEMILLA = [
     documentoNombre: 'PA3B-005 Corte de Caja.docx',
     moduloRelacionado: 'Corte de caja',
     intro:
-      'Al entregar turno haz los cortes en el POS. Fondos fijos se separan; la venta se cuenta aparte. Tutorial «Cómo cerrar el corte de caja» tiene el paso a paso con pantallas.',
+      'Al entregar turno haz los cortes en el POS. Fondos fijos se separan; la venta se cuenta aparte. El documento PA3B-005 (Rev. D) ya trae capturas reales del POS (no Excel). Tutorial «Cómo cerrar el corte de caja» tiene el paso a paso.',
     piezas: [
       {
         id: 'preparar',
