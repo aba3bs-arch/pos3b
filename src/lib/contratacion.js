@@ -18,6 +18,11 @@ export const EDAD_MIN_CUBRE = 16;
 /** Calificación mínima FA3B-003 para bolsa / contratación. */
 export const EVALUACION_MIN_PCT = 60;
 export const DOC_EVALUACION_CONTRATACION = 'FA3B-003';
+/**
+ * Segundos por pregunta en el portal (una a la vez).
+ * 90 s alcanza para leer y contestar; 2–3 min sobra y da margen a buscar ayuda.
+ */
+export const EVALUACION_SEGUNDOS_POR_PREGUNTA = 90;
 
 export const NOTA_HONESTIDAD_EVALUACION =
   'Contesta con honestidad y sin ayuda. Esta evaluación es para saber dónde deberemos apoyarte más. En la entrevista contestarás otra evaluación similar si el sistema detecta que recibiste ayuda.';
@@ -956,11 +961,9 @@ export function validarFotoAspirante(fotoUrl) {
 }
 
 export function validarRespuestasEvaluacion(respuestas) {
-  const preguntas = listarPreguntasEvaluacionFa3b003();
-  for (const p of preguntas) {
-    if (!String(respuestas?.[p.id] || '').trim()) {
-      return { ok: false, error: 'Responde todas las preguntas de la evaluación.' };
-    }
+  // Con temporizador, una pregunta sin respuesta cuenta como incorrecta al calificar.
+  if (!respuestas || typeof respuestas !== 'object') {
+    return { ok: false, error: 'Completa la evaluación antes de enviar.' };
   }
   return { ok: true };
 }

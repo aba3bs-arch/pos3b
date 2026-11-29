@@ -3,7 +3,9 @@ import {
   EDAD_MAYORIA,
   EDAD_MIN_CUBRE,
   EVALUACION_MIN_PCT,
+  EVALUACION_SEGUNDOS_POR_PREGUNTA,
   edadDesdeFechaNacimiento,
+  validarRespuestasEvaluacion,
   esModoContratacionPublica,
   leerSucursalVacanteDesdeUrl,
   leerSucursalesVacanteDesdeUrl,
@@ -210,5 +212,10 @@ assert.ok(AVISO_PRIVACIDAD_CONTRATACION.toLowerCase().includes('no serán') || A
 assert.ok(TEXTO_CASILLA_PRIVACIDAD.includes('aviso de privacidad'));
 assert.equal(validarAceptacionPrivacidad({ acepta_privacidad: false }).ok, false);
 assert.equal(validarAceptacionPrivacidad({ acepta_privacidad: true }).ok, true);
+
+assert.equal(EVALUACION_SEGUNDOS_POR_PREGUNTA, 90, '90 s por pregunta: suficiente sin dar margen a buscar ayuda');
+assert.ok(EVALUACION_SEGUNDOS_POR_PREGUNTA < 120, 'evitar 2–3 min por pregunta');
+assert.equal(validarRespuestasEvaluacion({}).ok, true, 'en blanco cuenta como incorrecta al calificar, no bloquea envío');
+assert.equal(validarRespuestasEvaluacion(null).ok, false);
 
 console.log('contratacion.test.mjs OK');
