@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import BrandLogo from '../components/BrandLogo.jsx';
 import PortalFlotante from '../components/PortalFlotante.jsx';
 import ContratacionEstatus from './ContratacionEstatus.jsx';
@@ -10,8 +10,8 @@ import {
   DOC_EVALUACION_CONTRATACION,
   EDAD_MAYORIA,
   EDAD_MIN_CUBRE,
-  EVALUACION_FA3B003,
   EVALUACION_MIN_PCT,
+  EVALUACION_SEGUNDOS_POR_PREGUNTA,
   FORM_CONTRATACION_VACIO,
   GRADOS_ESTUDIOS,
   NOTA_HONESTIDAD_EVALUACION,
@@ -20,6 +20,7 @@ import {
   TIPOS_CONTRATACION,
   edadEfectivaAspirante,
   enviarSolicitudContratacion,
+  listarPreguntasEvaluacionFa3b003,
   leerSucursalVacanteDesdeUrl,
   leerSucursalesVacanteDesdeUrl,
   mensajeGraciasPostulacion,
@@ -32,6 +33,13 @@ import {
   validarPerfilLaboral,
   validarRespuestasEvaluacion,
 } from '../lib/contratacion.js';
+
+function formatoMmSs(segundos) {
+  const s = Math.max(0, Math.floor(Number(segundos) || 0));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${String(r).padStart(2, '0')}`;
+}
 
 /**
  * Portal público de postulación (enlace / QR).
@@ -67,7 +75,12 @@ function FormularioPostulacion({ supabase }) {
   const [resultado, setResultado] = useState(null);
   const [fotoBusy, setFotoBusy] = useState(false);
   const [infoAbierta, setInfoAbierta] = useState(false);
+  const [evalIdx, setEvalIdx] = useState(0);
+  const [evalSegundos, setEvalSegundos] = useState(EVALUACION_SEGUNDOS_POR_PREGUNTA);
+  const [evalListo, setEvalListo] = useState(false);
   const fileRef = useRef(null);
+  const evalAvanceLock = useRef(false);
+  const preguntasEval = useMemo(() => listarPreguntasEvaluacionFa3b003(), []);
   // Solo tiendas con vacante (las del enlace). Las demás se ocultan.
   const sucursales = useMemo(
     () => opcionesSucursalesContratacion({ ids: vacantesUrl }),
@@ -111,6 +124,54 @@ function FormularioPostulacion({ supabase }) {
       ...f,
       evaluacion_respuestas: { ...f.evaluacion_respuestas, [qid]: v },
     }));
+
+  const iniciarEvaluacion = () => {
+    setError('');
+    const r = validarPerfilLaboral(form.perfil_laboral, { tipo: form.tipo, edad: edadEfectivaAspirante(form) });
+    if (r.incompleto) {
+      setError(r.error);
+      return;
+    }
+    // Aunque no cumpla, dejamos enviar: el sistema marcará no_califica.
+    setForm((f) => ({ ...f, evaluacion_respuestas: {} }));
+    setEvalIdx(0);
+    setEvalSegundos(EVALUACION_SEGUNDOS_POR_PREGUNTA);
+    setEvalListo(false);
+    evalAvanceLock.current = false;
+    setPaso(5);
+  };
+
+  const avanzarEval = useCallback(() => {
+    if (evalAvanceLock.current) return;
+    evalAvanceLock.current = true;
+    setEvalIdx((i) => {
+      if (i >= preguntasEval.length - 1) {
+        queueMicrotask(() => setEvalListo(true));
+        return i;
+      }
+      return i + 1;
+    });
+    window.setTimeout(() => {
+      evalAvanceLock.current = false;
+    }, 40);
+  }, [preguntasEval.length]);
+
+  useEffect(() => {
+    if (paso !== 5 || evalListo) return undefined;
+    setEvalSegundos(EVALUACION_SEGUNDOS_POR_PREGUNTA);
+    const started = Date.now();
+    const id = window.setInterval(() => {
+      const left = EVALUACION_SEGUNDOS_POR_PREGUNTA - Math.floor((Date.now() - started) / 1000);
+      if (left <= 0) {
+        setEvalSegundos(0);
+        window.clearInterval(id);
+        avanzarEval();
+      } else {
+        setEvalSegundos(left);
+      }
+    }, 250);
+    return () => window.clearInterval(id);
+  }, [paso, evalListo, evalIdx, avanzarEval]);
 
   const toggleSucursal = (id) => {
     setForm((f) => {
@@ -161,17 +222,6 @@ function FormularioPostulacion({ supabase }) {
       return;
     }
     setPaso(4);
-  };
-
-  const continuarPerfil = () => {
-    setError('');
-    const r = validarPerfilLaboral(form.perfil_laboral, { tipo: form.tipo, edad: edadEfectivaAspirante(form) });
-    if (r.incompleto) {
-      setError(r.error);
-      return;
-    }
-    // Aunque no cumpla, dejamos enviar: el sistema marcará no_califica.
-    setPaso(5);
   };
 
   const onElegirFoto = async (e) => {
@@ -779,58 +829,107 @@ function FormularioPostulacion({ supabase }) {
 
           {error && <p style={{ color: 'var(--danger, #b91c1c)', margin: 0, fontSize: '0.9rem' }}>{error}</p>}
 
-          <button type="button" className="btn btn-gold" onClick={continuarPerfil}>
+          <button type="button" className="btn btn-gold" onClick={iniciarEvaluacion}>
             Continuar → Evaluación {DOC_EVALUACION_CONTRATACION}
           </button>
         </section>
       )}
 
-      {paso === 5 && (
-        <section className="card" style={{ padding: '1rem', display: 'grid', gap: '0.85rem' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
-            <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Evaluación {DOC_EVALUACION_CONTRATACION}</h2>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPaso(4)}>← Perfil</button>
-          </div>
+      {paso === 5 && (() => {
+        const totalQ = preguntasEval.length || 1;
+        const pregunta = preguntasEval[evalIdx];
+        const respondidas = preguntasEval.filter((p) => String(form.evaluacion_respuestas?.[p.id] || '').trim()).length;
+        const urgencia = evalSegundos <= 15;
+        return (
+          <section className="card" style={{ padding: '1rem', display: 'grid', gap: '0.85rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+              <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Evaluación {DOC_EVALUACION_CONTRATACION}</h2>
+              {!evalListo && (
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPaso(4)}>← Perfil</button>
+              )}
+            </div>
 
-          <aside
-            style={{
-              padding: '0.75rem',
-              borderRadius: 8,
-              background: 'rgba(212,175,55,0.12)',
-              border: '1px solid rgba(212,175,55,0.35)',
-              fontSize: '0.85rem',
-              lineHeight: 1.45,
-            }}
-          >
-            <strong>Nota:</strong> {NOTA_HONESTIDAD_EVALUACION}
-          </aside>
+            <aside
+              style={{
+                padding: '0.75rem',
+                borderRadius: 8,
+                background: 'rgba(212,175,55,0.12)',
+                border: '1px solid rgba(212,175,55,0.35)',
+                fontSize: '0.85rem',
+                lineHeight: 1.45,
+              }}
+            >
+              <strong>Nota:</strong> {NOTA_HONESTIDAD_EVALUACION}
+            </aside>
 
-          <p className="muted" style={{ margin: 0, fontSize: '0.8rem' }}>
-            Mínimo {EVALUACION_MIN_PCT}%. Si contestas mal las primeras 5 preguntas, no calificarás para contratación ni bolsa de trabajo.
-          </p>
+            <p className="muted" style={{ margin: 0, fontSize: '0.8rem' }}>
+              Mínimo {EVALUACION_MIN_PCT}%. {EVALUACION_SEGUNDOS_POR_PREGUNTA} segundos por pregunta.
+              Si se acaba el tiempo sin contestar, cuenta como incorrecta.
+              Si contestas mal las primeras 5, no calificarás para contratación ni bolsa de trabajo.
+            </p>
 
-          {EVALUACION_FA3B003.secciones.map((sec) => (
-            <div key={sec.id} style={{ display: 'grid', gap: '0.65rem' }}>
-              <h3 style={{ margin: '0.35rem 0 0', fontSize: '0.98rem' }}>{sec.titulo}</h3>
-              {sec.preguntas.map((p, idx) => (
+            {!evalListo && pregunta ? (
+              <>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <span className="muted" style={{ fontSize: '0.82rem' }}>
+                    Pregunta {evalIdx + 1} de {totalQ}
+                    {pregunta.seccionTitulo ? ` · ${pregunta.seccionTitulo.replace(/^Sección \d+:\s*/i, '')}` : ''}
+                  </span>
+                  <span
+                    aria-live="polite"
+                    style={{
+                      fontVariantNumeric: 'tabular-nums',
+                      fontWeight: 800,
+                      fontSize: '1.05rem',
+                      color: urgencia ? 'var(--danger, #b91c1c)' : 'var(--brand-blue, #1e3a5f)',
+                    }}
+                  >
+                    {formatoMmSs(evalSegundos)}
+                  </span>
+                </div>
+                <div
+                  style={{
+                    height: 6,
+                    borderRadius: 999,
+                    background: 'rgba(0,0,0,0.08)',
+                    overflow: 'hidden',
+                  }}
+                >
+                  <div
+                    style={{
+                      height: '100%',
+                      width: `${Math.max(0, Math.min(100, (evalSegundos / EVALUACION_SEGUNDOS_POR_PREGUNTA) * 100))}%`,
+                      background: urgencia ? 'var(--danger, #b91c1c)' : 'var(--brand-gold, #d4af37)',
+                      transition: 'width 0.25s linear',
+                    }}
+                  />
+                </div>
+
                 <fieldset
-                  key={p.id}
-                  style={{ border: '1px solid var(--border, #ddd)', borderRadius: 8, padding: '0.65rem', margin: 0 }}
+                  style={{ border: '1px solid var(--border, #ddd)', borderRadius: 8, padding: '0.75rem', margin: 0 }}
                 >
                   <legend className="muted" style={{ fontSize: '0.78rem', padding: '0 0.25rem' }}>
-                    {idx + 1}
+                    {evalIdx + 1}
                   </legend>
-                  <p style={{ margin: '0 0 0.45rem', fontSize: '0.9rem' }}>{p.texto}</p>
-                  <div style={{ display: 'grid', gap: '0.3rem' }}>
-                    {p.opciones.map((o) => {
-                      const on = form.evaluacion_respuestas[p.id] === o.id;
+                  <p style={{ margin: '0 0 0.55rem', fontSize: '0.95rem', lineHeight: 1.4 }}>{pregunta.texto}</p>
+                  <div style={{ display: 'grid', gap: '0.35rem' }}>
+                    {pregunta.opciones.map((o) => {
+                      const on = form.evaluacion_respuestas[pregunta.id] === o.id;
                       return (
                         <button
                           key={o.id}
                           type="button"
                           className={`btn btn-sm ${on ? 'btn-gold' : 'btn-ghost'}`}
                           style={{ textAlign: 'left', justifyContent: 'flex-start' }}
-                          onClick={() => setEval(p.id, o.id)}
+                          onClick={() => setEval(pregunta.id, o.id)}
                         >
                           <strong style={{ marginRight: '0.35rem' }}>{o.id})</strong> {o.texto}
                         </button>
@@ -838,17 +937,33 @@ function FormularioPostulacion({ supabase }) {
                     })}
                   </div>
                 </fieldset>
-              ))}
-            </div>
-          ))}
 
-          {error && <p style={{ color: 'var(--danger, #b91c1c)', margin: 0, fontSize: '0.9rem' }}>{error}</p>}
-
-          <button type="button" className="btn btn-gold" disabled={enviando} onClick={() => void enviar()}>
-            {enviando ? 'Enviando…' : 'Enviar postulación'}
-          </button>
-        </section>
-      )}
+                <button
+                  type="button"
+                  className="btn btn-gold"
+                  disabled={!String(form.evaluacion_respuestas?.[pregunta.id] || '').trim()}
+                  onClick={avanzarEval}
+                >
+                  {evalIdx >= totalQ - 1 ? 'Terminar evaluación' : 'Siguiente →'}
+                </button>
+              </>
+            ) : (
+              <>
+                <p style={{ margin: 0, fontSize: '0.9rem' }}>
+                  Evaluación lista: {respondidas} de {totalQ} contestadas.
+                  {respondidas < totalQ
+                    ? ' Las que quedaron en blanco por tiempo cuentan como incorrectas.'
+                    : ''}
+                </p>
+                {error && <p style={{ color: 'var(--danger, #b91c1c)', margin: 0, fontSize: '0.9rem' }}>{error}</p>}
+                <button type="button" className="btn btn-gold" disabled={enviando} onClick={() => void enviar()}>
+                  {enviando ? 'Enviando…' : 'Enviar postulación'}
+                </button>
+              </>
+            )}
+          </section>
+        );
+      })()}
 
       {paso === 6 && (() => {
         const msg = mensajeGraciasPostulacion({
