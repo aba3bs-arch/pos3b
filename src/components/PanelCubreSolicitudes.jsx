@@ -564,6 +564,17 @@ export default function PanelCubreSolicitudes({ supabase, user, sucursal }) {
                     <td className="muted">{c.telefono || '—'}</td>
                     <td>
                       {c.disponibilidad_label}
+                      {c.disponibilidad === 'cubriendo' ? (
+                        <div className="muted" style={{ fontSize: '0.75rem' }}>
+                          Tiene solicitud activa ese día. Márcala Cumplida (y evalúa) para liberarlo.
+                        </div>
+                      ) : null}
+                      {Array.isArray(c.fechas_ocupadas) && c.fechas_ocupadas.length > 0
+                        && c.disponibilidad === 'disponible' ? (
+                        <div className="muted" style={{ fontSize: '0.75rem' }}>
+                          Puede pedirse otro día; ocupación: {c.fechas_ocupadas.join(', ')}
+                        </div>
+                      ) : null}
                       {c.hold_until ? (
                         <div className="muted" style={{ fontSize: '0.75rem' }}>
                           hasta {new Date(c.hold_until).toLocaleString('es-MX')}
@@ -587,7 +598,8 @@ export default function PanelCubreSolicitudes({ supabase, user, sucursal }) {
                             Liberar hold
                           </button>
                         )}
-                        {c.disponibilidad !== 'hold' && c.disponibilidad !== 'baja' && (
+                        {/* «Cubriendo» no se libera con este botón: hay que Cumplir la solicitud. */}
+                        {(c.disponibilidad === 'disponible' || c.disponibilidad === 'no_disponible') && (
                           <button
                             type="button"
                             className="btn btn-ghost"

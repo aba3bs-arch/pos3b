@@ -13,6 +13,8 @@ import {
   ctDiasHabilitados,
   etiquetaDiasCt,
   extrasTrasLiberarCumplirCt,
+  etiquetaCatalogoDisponibilidadCt,
+  fmtFechaOcupacionCt,
 } from './cubreSolicitudes.js';
 
 assert.equal(estadoDisponibilidadCt({ estado: 'baja' }), 'baja');
@@ -189,5 +191,25 @@ const libHold = extrasTrasLiberarCumplirCt({
 });
 assert.equal(libHold.changed, false);
 assert.equal(libHold.skipped, 'hold_activo');
+
+// Catálogo: semáforo por día (caso SAMUEL — cumplida ayer no debe pintar rojo hoy)
+assert.equal(fmtFechaOcupacionCt('2026-11-28'), '28/11');
+assert.equal(
+  etiquetaCatalogoDisponibilidadCt('disponible', ['2026-11-30'], '2026-11-29'),
+  'Disponible · cubre 30/11',
+);
+assert.equal(
+  etiquetaCatalogoDisponibilidadCt('cubriendo', ['2026-11-29'], '2026-11-29'),
+  'Cubriendo · 29/11',
+);
+assert.equal(
+  estadoDisponibilidadCt(
+    { id: 'sam', estado: 'activo', extras: {} },
+    [{ ct_rh_id: 'sam', estado: 'aceptada', fecha: '2026-11-30' }],
+    { fecha: '2026-11-29' },
+  ),
+  'disponible',
+  'cobertura en otro día no bloquea el catálogo de hoy',
+);
 
 console.log('cubreSolicitudes.test.mjs ok');
