@@ -1,5 +1,5 @@
 import { leerLogoUrl, leerNombreNegocio } from './branding.js';
-import { esRolRepartidor, normalizarRol } from './roles.js';
+import { esRolRepartidor, rolSistemaEfectivo } from './roles.js';
 import { esUsuarioMainNotificable } from './buzonUsuario.js';
 import { esEmpleadoIndirectoOMain } from './empleadosVisibles.js';
 
@@ -58,7 +58,7 @@ export function puedeRecibirNotificacionesDispositivo(rolOrUser) {
     if (esEmpleadoIndirectoOMain(rolOrUser)) return true;
     return esRolRepartidor(rolOrUser.rol);
   }
-  const r = normalizarRol(rolOrUser);
+  const r = rolSistemaEfectivo(rolOrUser);
   return r === 'Administrador' || r === 'Gerente' || r === 'Repartidor';
 }
 

@@ -87,13 +87,39 @@ function normNombrePersona(s) {
 }
 
 /**
- * Ids para Web Push: aliases de la solicitud + usuarios Repartidor enlazados por nombre.
- * La suscripción guarda usuarios.id; las cargas a veces solo traen repartidores.id.
+ * Ids para Web Push: aliases de la solicitud + usuario POS del vendedor.
+ * La suscripción guarda usuarios.id; las cargas a menudo solo traen repartidores.id
+ * (Panel RT / recolector). Resolvemos el UUID vía camión asignado y por nombre.
  */
 export async function idsPushDestinatariosVendedor(supabase, { aliases = [], nombre = '' } = {}) {
   const ids = new Set(aliasesDeVendedor(aliases));
+  const addId = (v) => {
+    const n = normalizarAliasVendedor(v);
+    if (n) ids.add(n);
+  };
   if (!supabase) return [...ids];
   try {
+    const aliasLista = [...ids];
+    // Camión activo: repartidor_id (Panel RT) → usuario_id del POS suscrito al push.
+    if (aliasLista.length) {
+      const porRep = await supabase
+        .from('ruta_camiones')
+        .select('usuario_id, repartidor_id')
+        .eq('activo', true)
+        .in('repartidor_id', aliasLista)
+        .limit(40);
+      const porUsu = await supabase
+        .from('ruta_camiones')
+        .select('usuario_id, repartidor_id')
+        .eq('activo', true)
+        .in('usuario_id', aliasLista)
+        .limit(40);
+      for (const c of [...(porRep.data || []), ...(porUsu.data || [])]) {
+        if (c?.usuario_id) addId(c.usuario_id);
+        if (c?.repartidor_id) addId(c.repartidor_id);
+      }
+    }
+
     const { data } = await supabase
       .from('usuarios')
       .select('id, nombre, rol, activo')
@@ -101,14 +127,18 @@ export async function idsPushDestinatariosVendedor(supabase, { aliases = [], nom
       .limit(500);
     const nom = normNombrePersona(nombre);
     for (const u of data || []) {
-      if (!esRolRepartidor(u.rol)) continue;
       const uid = String(u.id || '');
       if (!uid) continue;
-      if (ids.has(normalizarAliasVendedor(uid))) {
-        ids.add(uid);
+      const uidNorm = normalizarAliasVendedor(uid);
+      // Ya viene en aliases (vendedor_id de la carga = UUID POS).
+      if (ids.has(uidNorm)) {
+        addId(uid);
         continue;
       }
-      if (nom && normNombrePersona(u.nombre) === nom) ids.add(uid);
+      // Enlace por nombre: Repartidor o cualquier usuario (recolector con otro rol/plantilla).
+      if (nom && normNombrePersona(u.nombre) === nom) {
+        if (esRolRepartidor(u.rol) || aliasLista.some((a) => a.startsWith('rep_'))) addId(uid);
+      }
     }
   } catch {
     /* el cobro no depende del push */
