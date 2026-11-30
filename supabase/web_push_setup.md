@@ -63,7 +63,7 @@ La alarma de asalto no manda el header `Topic` a Android (FCM no la entrega; el 
 
 Cada dispositivo queda registrado en `pos_push_subscriptions`.
 
-Los **Repartidores** necesitan el push para aprobar cobros de crédito cuando el cajero cobra en tienda (p. ej. 3B2 Pueblo Nuevo) y el vendedor tiene la app cerrada.
+Los **Repartidores / recolectores** necesitan el push para aprobar cobros de crédito cuando el cajero cobra en tienda (p. ej. 3B2 Pueblo Nuevo) y el vendedor tiene la app cerrada. El destino se resuelve por el usuario POS del camión (Panel RT → `ruta_camiones.usuario_id`) o por nombre.
 
 ## 7. Probar
 

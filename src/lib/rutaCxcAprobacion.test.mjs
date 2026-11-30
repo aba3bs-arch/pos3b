@@ -1,16 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  agruparPartesPorVendedor, aliasesDeSesion, aprobarSolicitudCobro, cancelarSolicitudCobro, listarSolicitudesDeVendedor,
+  agruparPartesPorVendedor, aliasesDeSesion, aprobarSolicitudCobro, cancelarSolicitudCobro,
+  idsPushDestinatariosVendedor, listarSolicitudesDeVendedor,
   rechazarSolicitudCobro, solicitarCobroCreditos, solicitudEsDelVendedor, solicitudRequiereAccion,
 } from './rutaCxcAprobacion.js';
 
 function dbEnMemoria(inicial = {}) {
-  const t = { ruta_cxc_movimientos: [], ruta_cxc_aprobaciones: [], ...inicial };
+  const t = {
+    ruta_cxc_movimientos: [],
+    ruta_cxc_aprobaciones: [],
+    ruta_camiones: [],
+    usuarios: [],
+    ...inicial,
+  };
   let seq = 0;
   const from = (tabla) => {
     const st = { filtros: [], patch: null, insertar: null, limite: null };
-    const filas = () => t[tabla].filter((r) => st.filtros.every((f) => f(r)));
+    const filas = () => {
+      const rows = t[tabla] || [];
+      return rows.filter((r) => st.filtros.every((f) => f(r)));
+    };
     const q = {
       select() { return q; }, order() { return q; }, limit(n) { st.limite = n; return q; },
       eq(c, v) { st.filtros.push((r) => r[c] === v); return q; },
@@ -28,7 +38,11 @@ function dbEnMemoria(inicial = {}) {
           t[tabla].push(...nuevas); r = { data: nuevas, error: null };
         } else if (st.patch) {
           const hit = filas(); hit.forEach((x) => Object.assign(x, st.patch)); r = { data: hit.map((x) => ({ id: x.id })), error: null };
-        } else r = { data: filas(), error: null };
+        } else {
+          let data = filas();
+          if (st.limite != null) data = data.slice(0, st.limite);
+          r = { data, error: null };
+        }
         return Promise.resolve(r).then(res, rej);
       },
     };
@@ -183,4 +197,45 @@ test('cajero cancela solo mientras esté pendiente; el vendedor ve solo lo suyo'
   assert.equal((await cancelarSolicitudCobro(db, { solicitudId: 's1', cajeroNombre: 'Ana' })).ok, true);
   assert.equal((await cancelarSolicitudCobro(db, { solicitudId: 's1' })).ok, false);
   assert.equal((await listarSolicitudesDeVendedor(db, aliasesDeSesion(sesionLuis))).data.length, 0);
+});
+
+test('push: el camión enlaza repartidor Panel RT → usuario POS (recolector)', async () => {
+  const db = dbEnMemoria({
+    ruta_camiones: [
+      { id: 'cam1', activo: true, repartidor_id: 'rep_luis', usuario_id: 'uuid-luis-pos' },
+      { id: 'cam2', activo: true, repartidor_id: 'rep_otro', usuario_id: 'uuid-otro' },
+    ],
+    usuarios: [
+      { id: 'uuid-luis-pos', nombre: 'Luis Pérez', rol: 'Repartidor', activo: true },
+      { id: 'uuid-cajero', nombre: 'Luis Pérez', rol: 'Cajero', activo: true },
+    ],
+  });
+  const ids = await idsPushDestinatariosVendedor(db, { aliases: ['rep_luis'], nombre: 'Luis' });
+  assert.ok(ids.includes('rep_luis'));
+  assert.ok(ids.includes('uuid-luis-pos'), `debe incluir el usuario del camión: ${ids.join(',')}`);
+  assert.equal(ids.includes('uuid-otro'), false);
+});
+
+test('push: por nombre encuentra Repartidor aunque solo venga el id Panel RT', async () => {
+  const db = dbEnMemoria({
+    ruta_camiones: [],
+    usuarios: [
+      { id: 'UUID-MARTA', nombre: 'Marta Ruiz', rol: 'Repartidor', activo: true },
+      { id: 'uuid-ana', nombre: 'Ana', rol: 'Cajero', activo: true },
+    ],
+  });
+  const ids = await idsPushDestinatariosVendedor(db, { aliases: ['rep_marta'], nombre: 'Marta Ruiz' });
+  assert.ok(ids.includes('uuid-marta'));
+  assert.equal(ids.includes('uuid-ana'), false);
+});
+
+test('push: recolector con rol distinto al de Repartidor se enlaza por nombre si hay alias rep_', async () => {
+  const db = dbEnMemoria({
+    ruta_camiones: [],
+    usuarios: [
+      { id: 'uuid-reco', nombre: 'Carlos Reco', rol: 'Cajero', activo: true },
+    ],
+  });
+  const ids = await idsPushDestinatariosVendedor(db, { aliases: ['rep_carlos'], nombre: 'Carlos Reco' });
+  assert.ok(ids.includes('uuid-reco'), `recolector con plantilla Cajero: ${ids.join(',')}`);
 });
