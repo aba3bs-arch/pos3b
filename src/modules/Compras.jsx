@@ -15,10 +15,13 @@ import { rangoDesdePreset } from '../lib/consultasInventario.js';
 import { enRangoYmd, parseYmd, toYmd } from '../lib/fechas.js';
 import { productoIdsDesdeProveedor } from '../lib/proveedorCatalogo.js';
 import {
+  aplicarDeltaStockAtomico,
   aplicarMovimientoInventario,
   folioDesdeCompraId,
+  leerProductoInventarioFresco,
   siguienteFolioMovimiento,
 } from '../lib/inventarioMovimientos.js';
+import { stockEnUbicacionReal, ubicacionEntradaDefault } from '../lib/inventarioMultitienda.js';
 import { folioCompraConPago, folioVisibleCompra } from '../lib/foliosInventario.js';
 import { metodoPagoDesdeNotasCompra } from '../lib/compraGastoCorte.js';
 import { pedirFolioEditado, renombrarFolioInventario } from '../lib/folioInventarioEditar.js';
@@ -58,16 +61,75 @@ import {
 import VisorTutorialModal from '../components/VisorTutorialModal.jsx';
 import { TUTORIAL_COMPRAS } from '../content/tutorialCompras.js';
 
+/** ¿Ya hay entrada de compra con este folio+producto? Evita doble toque / doble recepción. */
+async function yaAplicoCompraProducto(supabase, folio, productoId) {
+  if (!supabase || !folio || !productoId) return false;
+  try {
+    const { data, error } = await supabase
+      .from('movimientos_inventario')
+      .select('id')
+      .eq('producto_id', String(productoId))
+      .eq('modo', 'compra')
+      .eq('tipo', 'entrada')
+      .filter('meta->>folio', 'eq', String(folio))
+      .limit(1);
+    if (error) return false;
+    return Array.isArray(data) && data.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Tras el RPC, relee piso/CEDIS y completa el faltante si otra caja pisó el JSON
+ * (lost-update). Caso Sting CMP-5-581F5C26-E: movimiento 7→13 pero el piso volvió a 7.
+ */
+async function asegurarStockTrasCompra(supabase, { productoId, sucursal, esperado, productoNombre }) {
+  const ubi = ubicacionEntradaDefault(sucursal);
+  const fresco = await leerProductoInventarioFresco(supabase, productoId);
+  if (!fresco.ok) return { ok: false, error: fresco.error };
+  const actual = stockEnUbicacionReal(fresco.producto, sucursal, ubi, sucursal);
+  const goal = Math.floor(Number(esperado) || 0);
+  if (actual >= goal) {
+    return { ok: true, producto: fresco.producto, reparado: false, actual };
+  }
+  const faltante = goal - actual;
+  const top = await aplicarDeltaStockAtomico(supabase, {
+    productoId,
+    sucursal,
+    ubicacion: ubi,
+    delta: faltante,
+  });
+  if (!top.ok) {
+    return {
+      ok: false,
+      error: `${productoNombre || productoId}: el ingreso se registró pero el piso quedó en ${actual} (esperado ${goal}). ${top.error}`,
+    };
+  }
+  return {
+    ok: true,
+    producto: { ...fresco.producto, ...(top.patch || {}), ...(top.producto || {}) },
+    reparado: true,
+    actual: top.despues,
+    faltante,
+  };
+}
+
 async function aplicarInventarioCompra(supabase, items, motivoBase, { sucursal, user, folio }) {
   const errores = [];
   const avisos = [];
   const productos = [];
   let aplicados = 0;
   let pendientesNube = 0;
+  let reparados = 0;
   const folioCompra =
     (folio && String(folio).trim()) ||
     (await siguienteFolioMovimiento(supabase, 'entrada', sucursal));
   for (const l of items) {
+    if (await yaAplicoCompraProducto(supabase, folioCompra, l.id)) {
+      avisos.push(`${l.nombre || l.id}: ya tenía entrada con folio ${folioCompra} (se omitió duplicado).`);
+      continue;
+    }
     const r = await aplicarMovimientoInventario(supabase, {
       tipo: 'entrada',
       modo: 'compra',
@@ -88,17 +150,51 @@ async function aplicarInventarioCompra(supabase, items, motivoBase, { sucursal, 
     if (!r.ok) {
       errores.push(`${l.nombre || l.id}: ${r.error}`);
       if (r.faltaRpc) {
-        return { aplicados, errores, avisos, pendientesNube, productos, folio: folioCompra, faltaRpc: true, error: r.error };
+        return {
+          aplicados,
+          errores,
+          avisos,
+          pendientesNube,
+          productos,
+          reparados,
+          folio: folioCompra,
+          faltaRpc: true,
+          error: r.error,
+        };
       }
       continue;
+    }
+    const verify = await asegurarStockTrasCompra(supabase, {
+      productoId: l.id,
+      sucursal,
+      esperado: r.stock_despues,
+      productoNombre: l.nombre || l.id,
+    });
+    if (!verify.ok) {
+      errores.push(verify.error);
+    } else if (verify.reparado) {
+      reparados += 1;
+      avisos.push(
+        `${l.nombre || l.id}: se reparó el piso (+${verify.faltante}) porque otra operación lo había dejado corto.`,
+      );
     }
     aplicados += 1;
     if (r.pendienteNube) pendientesNube += 1;
     if (r.aviso) avisos.push(r.aviso);
-    if (r.producto) productos.push(r.producto);
+    const prodFinal = verify.ok && verify.producto ? verify.producto : r.producto;
+    if (prodFinal) productos.push(prodFinal);
     else if (r.patch && l.id) productos.push({ id: l.id, ...r.patch });
   }
-  return { aplicados, errores, avisos, pendientesNube, productos, folio: folioCompra, faltaRpc: false };
+  return {
+    aplicados,
+    errores,
+    avisos,
+    pendientesNube,
+    productos,
+    reparados,
+    folio: folioCompra,
+    faltaRpc: false,
+  };
 }
 
 function totalPedido(lines) {
@@ -175,6 +271,7 @@ export default function Compras({
   const [pedidosPendientes, setPedidosPendientes] = useState([]);
   const [err, setErr] = useState('');
   const [eliminandoCompraId, setEliminandoCompraId] = useState(null);
+  const recibiendoRef = useRef(false);
 
   const rolNorm = normalizarRol(user?.rol);
   const puedeEliminarRecibida = rolNorm === 'Administrador' || rolNorm === 'Gerente';
@@ -898,6 +995,26 @@ export default function Compras({
 
   const recibirMercancia = async () => {
     if (!supabase || !compraActiva) return alert('No hay un pedido activo para recibir.');
+    if (recibiendoRef.current) return;
+    recibiendoRef.current = true;
+    try {
+    // Evita doble recepción (doble toque / dos cajas): si ya está recibida, no volver a sumar piso.
+    const { data: compraFresh } = await supabase
+      .from('compras')
+      .select('id,estado')
+      .eq('id', compraActiva.id)
+      .maybeSingle();
+    if (String(compraFresh?.estado || '').toLowerCase() === 'recibida') {
+      alert('Esta compra ya estaba recibida. No se volvió a sumar inventario.');
+      setHerramientaAbierta(false);
+      setCompraActiva(null);
+      setModoRecepcion(false);
+      await loadPedidosPendientes();
+      await loadProveedoresYHistorial();
+      setPestana('historial');
+      return;
+    }
+
     const items = lineas
       .filter((l) => Number(l.qty_recibido) > 0)
       .map((l) => ({
@@ -940,7 +1057,7 @@ export default function Compras({
       return;
     }
 
-    const { error } = await supabase
+    const { data: compraUpd, error } = await supabase
       .from('compras')
       .update({
         estado: 'recibida',
@@ -948,10 +1065,18 @@ export default function Compras({
         total: totalTicket,
         notas: `${compraActiva.notas || ''} · Ticket proveedor: $${totalTicket.toFixed(2)} · Folio inv ${folioCompra}`.trim(),
       })
-      .eq('id', compraActiva.id);
+      .eq('id', compraActiva.id)
+      .eq('estado', 'pedido')
+      .select('id');
     if (error) {
       if (!alertSqlCompras(error)) alert(error.message);
       return;
+    }
+    if (!compraUpd?.length) {
+      alert(
+        `Inventario aplicado (${aplicados} producto(s)), pero la compra ya no estaba en estado «pedido» `
+          + '(otra caja la recibió al mismo tiempo). Revisa el historial para no duplicar.',
+      );
     }
 
     const gastoRes = await cargarGastoCompraACorteAbarrotes(supabase, {
@@ -987,12 +1112,16 @@ export default function Compras({
     const msgExtra = errores.length
       ? `\n\nAdvertencia: ${errores.length} línea(s) no entraron al inventario:\n${errores.join('\n')}`
       : '';
+    const msgAvisos =
+      (inv.avisos || []).length > 0
+        ? `\n\n${(inv.avisos || []).slice(0, 6).join('\n')}${(inv.avisos || []).length > 6 ? '\n…' : ''}`
+        : '';
     const msgNube =
       inv.pendientesNube > 0
         ? `\n\n⚠ ${inv.pendientesNube} movimiento(s) quedaron pendientes de subir a la nube. El stock ya cambió; se reintentarán al abrir Consultas → Inventario. No borres la caché local.`
         : '';
     alert(
-      `Mercancía recibida. Folio ${folioCompra}. Ticket: $${totalTicket.toFixed(2)} MXN. Inventario actualizado (${aplicados} producto(s)).${msgGasto}${msgCargo}${msgExtra}${msgNube}`,
+      `Mercancía recibida. Folio ${folioCompra}. Ticket: $${totalTicket.toFixed(2)} MXN. Inventario actualizado (${aplicados} producto(s)).${msgGasto}${msgCargo}${msgExtra}${msgAvisos}${msgNube}`,
     );
     await imprimirTicketRecepcion(
       { ...compraActiva, total: totalTicket, items, proveedores: compraActiva.proveedores },
@@ -1015,6 +1144,9 @@ export default function Compras({
     await loadProveedoresYHistorial();
     await loadPedidosPendientes();
     setPestana('historial');
+    } finally {
+      recibiendoRef.current = false;
+    }
   };
 
   const registrarEntregaDirecta = async () => {
