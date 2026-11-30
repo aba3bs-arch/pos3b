@@ -16,7 +16,8 @@ Repartidor vende en POS (PIN) · 1 folio por sucursal
   · crédito  → ruta_cxc (pendiente)
 Sucursal recibe mercancía en Compras (pedido pendiente)
 Cajero solicita el cobro del crédito (PIN de cajero)
-  · el vendedor de ruta recibe el aviso y lo aprueba con SU PIN (o lo rechaza)
+  · push + aviso al móvil del vendedor de ruta; él aprueba con SU PIN (o lo rechaza)
+  · el repartidor debe tener notificaciones activas (Configuración / permiso del navegador)
   · solo al aprobar: gasto corte abarrotes «credito liquidado»
   · efectivo cobrado → tránsito / RC (a nombre del vendedor)
   · créditos de Recolecciones (sin vendedor de ruta) se cobran directo, como antes

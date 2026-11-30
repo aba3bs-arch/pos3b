@@ -59,16 +59,36 @@ export default function AlertaAprobacionCobroRutaOverlay({ supabase, user, sesio
 
   useEffect(() => {
     void cargar();
-    if (!aliases.length) return undefined;
+    if (!aliases.length || !supabase) return undefined;
     const t = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       void cargar();
     }, INTERVALO_MS);
     const alVolver = () => { if (document.visibilityState === 'visible') void cargar(); };
     document.addEventListener('visibilitychange', alVolver);
-    return () => { clearInterval(t); document.removeEventListener('visibilitychange', alVolver); };
+    // Realtime: el cajero acaba de solicitar el cobro → mostrar el PIN al instante.
+    let channel;
+    try {
+      channel = supabase
+        .channel(`ruta-cxc-cobro-${llaveAliases.slice(0, 40) || 'vend'}`)
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'ruta_cxc_aprobaciones' },
+          () => { void cargar(); },
+        )
+        .subscribe();
+    } catch {
+      channel = null;
+    }
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', alVolver);
+      if (channel) {
+        try { void supabase.removeChannel(channel); } catch { /* ignore */ }
+      }
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cargar, llaveAliases]);
+  }, [cargar, llaveAliases, supabase]);
 
   const visibles = lista.filter((s) => !pospuestas.current.has(s.id));
   if (!visibles.length) return null;

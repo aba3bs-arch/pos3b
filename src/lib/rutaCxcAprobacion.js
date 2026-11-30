@@ -7,6 +7,9 @@
  */
 
 import { normalizarCodigoTienda, etiquetaTienda } from '../constants/sucursales.js';
+import { crearNotificacion, marcarNotificacionAtendida, TIPOS_NOTIF } from './contabilidadNotificaciones.js';
+import { fmtMonto } from './consultasUi.js';
+import { esRolRepartidor } from './roles.js';
 import { esCargoPendienteCxc, pagarCreditosRutaConPin, repartirMontoEntreCargos } from './rutaCxc.js';
 import { resolverRepartidorId } from './rutaTransito.js';
 import { verificarPinVendedorSesionRuta } from './ventaEnRuta.js';
@@ -17,6 +20,13 @@ export const AVISO_FALTA_APROBACIONES =
 export const ESTADOS_SOLICITUD_ABIERTA = ['pendiente', 'aprobada'];
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const esUuid = (s) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(s || ''));
+const normNombre = (s) => String(s || '')
+  .trim()
+  .toLowerCase()
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .replace(/\s+/g, ' ');
 
 export function faltaTablaAprobaciones(error) {
   const msg = String(error?.message || error || '').toLowerCase();
@@ -85,25 +95,89 @@ async function leerPorIds(supabase, tabla, ids, columnas = '*') {
   return filas;
 }
 
+/** Solo ids que PostgREST puede comparar contra `ruta_cargas.id` (uuid). */
+function idsCargaValidos(cargos) {
+  return [...new Set((cargos || [])
+    .map((c) => String(c?.carga_id || '').trim())
+    .filter((id) => id && !id.startsWith('rec:') && esUuid(id)))];
+}
+
 /** Vendedor responsable de cada cargo, con la misma regla que usa el pago atómico. */
 export async function resolverVendedoresDeCargos(supabase, cargos, { resolverRepartidor = resolverRepartidorId } = {}) {
-  const cargas = await leerPorIds(supabase, 'ruta_cargas', cargos.map((c) => c.carga_id), 'id,vendedor_id,vendedor_nombre');
+  const cargas = await leerPorIds(supabase, 'ruta_cargas', idsCargaValidos(cargos), 'id,vendedor_id,vendedor_nombre');
   const porCarga = new Map(cargas.map((c) => [String(c.id), c]));
+  const ventasIds = [...new Set((cargos || []).map((c) => c?.venta_id).filter(Boolean).map(String))];
+  const ventas = ventasIds.length
+    ? await leerPorIds(supabase, 'ruta_ventas', ventasIds, 'id,vendedor_nombre,carga_id')
+    : [];
+  const porVenta = new Map(ventas.map((v) => [String(v.id), v]));
   const cache = new Map();
   const porCargo = new Map();
   for (const cargo of cargos) {
-    const carga = porCarga.get(String(cargo.carga_id));
+    const carga = porCarga.get(String(cargo.carga_id || ''));
+    const venta = cargo.venta_id ? porVenta.get(String(cargo.venta_id)) : null;
     const vendedorId = carga?.vendedor_id || null;
-    const nombre = carga?.vendedor_nombre || cargo.usuario_nombre || '';
+    const nombre = carga?.vendedor_nombre || venta?.vendedor_nombre || cargo.usuario_nombre || '';
     if (!vendedorId && !nombre) continue;
     const llave = `${vendedorId || ''}|${nombre}`;
     if (!cache.has(llave)) cache.set(llave, await resolverRepartidor(supabase, vendedorId, nombre));
     const rep = cache.get(llave);
     if (!rep?.ok) continue;
-    const aliases = aliasesDeVendedor(vendedorId, rep.id);
-    porCargo.set(String(cargo.id), { ref: normalizarAliasVendedor(rep.id), nombre: carga?.vendedor_nombre || nombre || rep.id, aliases });
+    const aliases = aliasesDeVendedor(vendedorId, rep.id, esUuid(vendedorId) ? vendedorId : null);
+    porCargo.set(String(cargo.id), {
+      ref: normalizarAliasVendedor(rep.id),
+      nombre: carga?.vendedor_nombre || venta?.vendedor_nombre || nombre || rep.id,
+      aliases,
+    });
   }
   return porCargo;
+}
+
+/** Ids de `usuarios` a los que hay que empujar el aviso de cobro. */
+export async function resolverUsuarioIdsParaPush(supabase, grupo) {
+  const ids = new Set();
+  for (const a of grupo?.aliases || []) {
+    if (esUuid(a)) ids.add(String(a));
+  }
+  if (!supabase || !grupo?.nombre) return [...ids];
+  try {
+    const { data } = await supabase.from('usuarios').select('id, nombre, rol, activo').eq('activo', true).limit(500);
+    const target = normNombre(grupo.nombre);
+    for (const u of data || []) {
+      if (!esRolRepartidor(u.rol)) continue;
+      const n = normNombre(u.nombre);
+      if (n && target && (n === target || n.startsWith(`${target} `) || target.startsWith(`${n} `))) {
+        ids.add(String(u.id));
+      }
+    }
+  } catch {
+    /* sin usuarios: seguir con los UUID de aliases */
+  }
+  return [...ids];
+}
+
+async function avisarVendedorCobro(supabase, solicitud) {
+  if (!supabase || !solicitud?.id) return;
+  const usuarioIds = await resolverUsuarioIdsParaPush(supabase, {
+    aliases: solicitud.vendedor_aliases,
+    nombre: solicitud.vendedor_nombre,
+  });
+  const monto = fmtMonto(solicitud.monto);
+  const tienda = solicitud.tienda || etiquetaTienda(solicitud.sucursal_id) || solicitud.sucursal_id;
+  await crearNotificacion(supabase, {
+    sucursal_id: solicitud.sucursal_id || 'MAIN',
+    tipo: TIPOS_NOTIF.RUTA_CXC_COBRO_PIN,
+    ref_tabla: 'ruta_cxc_aprobaciones',
+    ref_id: solicitud.id,
+    titulo: `Cobrar crédito ${monto} · ${tienda}`,
+    mensaje:
+      `El cajero ${solicitud.cajero_nombre || '—'} pide cobrar ${monto} en ${tienda}. `
+      + 'Abre Venta en Ruta y aprueba con tu PIN; tú recolectarás ese efectivo.',
+  }, {
+    usuarioIds: usuarioIds.length ? usuarioIds : null,
+    silenciosoLocal: true,
+    awaitPush: false,
+  });
 }
 
 /**
@@ -167,7 +241,15 @@ export async function solicitarCobroCreditos(supabase, {
     }));
     const { data, error } = await supabase.from('ruta_cxc_aprobaciones').insert(filas).select('*');
     if (error) throw error;
-    return { ok: true, modo: 'aprobacion', solicitudes: data || [] };
+    const solicitudes = data || [];
+    for (const sol of solicitudes) {
+      try {
+        await avisarVendedorCobro(supabase, sol);
+      } catch {
+        /* el cobro sigue pendiente; el overlay por polling también lo muestra */
+      }
+    }
+    return { ok: true, modo: 'aprobacion', solicitudes };
   } catch (e) {
     if (faltaTablaAprobaciones(e)) return { ok: false, faltaTabla: true, error: AVISO_FALTA_APROBACIONES };
     return { ok: false, error: `No se pudo enviar la solicitud: ${e?.message || e}` };
@@ -217,6 +299,9 @@ export async function cancelarSolicitudCobro(supabase, { solicitudId, cajeroNomb
   }).eq('id', solicitudId).eq('estado', 'pendiente').select('id');
   if (error) return { ok: false, error: error.message };
   if (!data?.length) return { ok: false, error: 'La solicitud ya fue respondida.' };
+  try {
+    await marcarNotificacionAtendida(supabase, 'ruta_cxc_aprobaciones', solicitudId, cajeroNombre);
+  } catch { /* aviso no bloquea */ }
   return { ok: true };
 }
 
@@ -267,11 +352,14 @@ export async function aprobarSolicitudCobro(supabase, { solicitudId, pin, sesion
   let pago;
   try {
     pago = await pagar(supabase, {
-      movimientoIds: solicitud.movimiento_ids,
+      movimientoIds: Array.isArray(solicitud.movimiento_ids)
+        ? solicitud.movimiento_ids
+        : (solicitud.movimiento_ids ? [solicitud.movimiento_ids] : []),
       sucursal: solicitud.sucursal_id,
       cajeroUser: { id: solicitud.cajero_id, nombre: solicitud.cajero_nombre },
       montoPagar: Number(solicitud.monto),
-      solicitudId: solicitud.pago_id,
+      // pago_id es el id idempotente; si falta (tabla vieja), usar el id de la solicitud.
+      solicitudId: solicitud.pago_id || solicitud.id,
     });
   } catch (e) {
     pago = { ok: false, error: e?.message || String(e) };
@@ -284,6 +372,14 @@ export async function aprobarSolicitudCobro(supabase, { solicitudId, pin, sesion
   const { error: eFin } = await supabase.from('ruta_cxc_aprobaciones').update({
     aplicada_at: new Date().toISOString(), resultado: pago,
   }).eq('id', solicitud.id);
+  try {
+    await marcarNotificacionAtendida(
+      supabase,
+      'ruta_cxc_aprobaciones',
+      solicitud.id,
+      val.user?.nombre || sesion?.nombre || null,
+    );
+  } catch { /* aviso no bloquea */ }
   return { ok: true, pago, aviso: eFin ? 'El pago se registró, pero no se pudo actualizar el estado de la solicitud.' : null };
 }
 
@@ -302,5 +398,13 @@ export async function rechazarSolicitudCobro(supabase, { solicitudId, pin, sesio
   }).eq('id', solicitudId).eq('estado', 'pendiente').select('id');
   if (error) return { ok: false, error: error.message };
   if (!data?.length) return { ok: false, error: 'La solicitud ya fue respondida.' };
+  try {
+    await marcarNotificacionAtendida(
+      supabase,
+      'ruta_cxc_aprobaciones',
+      solicitudId,
+      val.user?.nombre || sesion?.nombre || null,
+    );
+  } catch { /* aviso no bloquea */ }
   return { ok: true };
 }

@@ -2,13 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   agruparPartesPorVendedor, aliasesDeSesion, aprobarSolicitudCobro, cancelarSolicitudCobro, listarSolicitudesDeVendedor,
-  rechazarSolicitudCobro, solicitarCobroCreditos, solicitudEsDelVendedor, solicitudRequiereAccion,
+  rechazarSolicitudCobro, resolverUsuarioIdsParaPush, solicitarCobroCreditos, solicitudEsDelVendedor, solicitudRequiereAccion,
 } from './rutaCxcAprobacion.js';
 
 function dbEnMemoria(inicial = {}) {
-  const t = { ruta_cxc_movimientos: [], ruta_cxc_aprobaciones: [], ...inicial };
+  const t = { ruta_cxc_movimientos: [], ruta_cxc_aprobaciones: [], contabilidad_notificaciones: [], usuarios: [], ...inicial };
   let seq = 0;
   const from = (tabla) => {
+    if (!t[tabla]) t[tabla] = [];
     const st = { filtros: [], patch: null, insertar: null, limite: null };
     const filas = () => t[tabla].filter((r) => st.filtros.every((f) => f(r)));
     const q = {
@@ -19,19 +20,23 @@ function dbEnMemoria(inicial = {}) {
       is(c, v) { st.filtros.push((r) => (r[c] ?? null) === v); return q; },
       overlaps(c, v) { st.filtros.push((r) => (r[c] || []).some((x) => v.includes(x))); return q; },
       update(p) { st.patch = p; return q; },
-      insert(rows) { st.insertar = rows; return q; },
-      maybeSingle() { return Promise.resolve({ data: filas()[0] || null, error: null }); },
-      then(res, rej) {
-        let r;
-        if (st.insertar) {
-          const nuevas = st.insertar.map((x) => ({ id: `s${++seq}`, pago_id: `pago${seq}`, ...x }));
-          t[tabla].push(...nuevas); r = { data: nuevas, error: null };
-        } else if (st.patch) {
-          const hit = filas(); hit.forEach((x) => Object.assign(x, st.patch)); r = { data: hit.map((x) => ({ id: x.id })), error: null };
-        } else r = { data: filas(), error: null };
-        return Promise.resolve(r).then(res, rej);
-      },
+      insert(rows) { st.insertar = Array.isArray(rows) ? rows : [rows]; return q; },
+      maybeSingle() { return ejecutar().then((r) => ({ data: r.data?.[0] || null, error: r.error })); },
+      single() { return ejecutar().then((r) => ({ data: r.data?.[0] || null, error: r.error })); },
+      then(res, rej) { return ejecutar().then(res, rej); },
     };
+    function ejecutar() {
+      let r;
+      if (st.insertar) {
+        const nuevas = st.insertar.map((x) => ({ id: `s${++seq}`, pago_id: `pago${seq}`, ...x }));
+        t[tabla].push(...nuevas); r = { data: nuevas, error: null };
+        st.insertar = null;
+      } else if (st.patch) {
+        const hit = filas(); hit.forEach((x) => Object.assign(x, st.patch)); r = { data: hit.map((x) => ({ id: x.id })), error: null };
+        st.patch = null;
+      } else r = { data: filas(), error: null };
+      return Promise.resolve(r);
+    }
     return q;
   };
   return { t, from };
@@ -164,4 +169,21 @@ test('cajero cancela solo mientras esté pendiente; el vendedor ve solo lo suyo'
   assert.equal((await cancelarSolicitudCobro(db, { solicitudId: 's1', cajeroNombre: 'Ana' })).ok, true);
   assert.equal((await cancelarSolicitudCobro(db, { solicitudId: 's1' })).ok, false);
   assert.equal((await listarSolicitudesDeVendedor(db, aliasesDeSesion(sesionLuis))).data.length, 0);
+});
+
+test('push: toma UUID de aliases y usuarios Repartidor con el mismo nombre', async () => {
+  const uid = '11111111-1111-1111-1111-111111111111';
+  const db = dbEnMemoria({
+    usuarios: [
+      { id: uid, nombre: 'Luis Pérez', rol: 'Repartidor', activo: true },
+      { id: '22222222-2222-2222-2222-222222222222', nombre: 'Luis Pérez', rol: 'Cajero', activo: true },
+      { id: '33333333-3333-3333-3333-333333333333', nombre: 'Marta', rol: 'Repartidor', activo: true },
+    ],
+  });
+  const ids = await resolverUsuarioIdsParaPush(db, {
+    aliases: ['rep_luis', uid],
+    nombre: 'Luis Pérez',
+  });
+  assert.ok(ids.includes(uid));
+  assert.equal(ids.length, 1);
 });

@@ -1,5 +1,5 @@
 import { leerLogoUrl, leerNombreNegocio } from './branding.js';
-import { normalizarRol } from './roles.js';
+import { esRolRepartidor, normalizarRol } from './roles.js';
 import { esUsuarioMainNotificable } from './buzonUsuario.js';
 import { esEmpleadoIndirectoOMain } from './empleadosVisibles.js';
 
@@ -48,14 +48,15 @@ export function esPwaInstalada() {
   );
 }
 
-/** Admin, Gerente, responsables MAIN e indirectos (alarma asalto / push). */
+/** Admin, Gerente, Repartidor (cobro de crédito), responsables MAIN e indirectos. */
 export function puedeRecibirNotificacionesDispositivo(rolOrUser) {
   if (rolOrUser && typeof rolOrUser === 'object') {
     if (esUsuarioMainNotificable(rolOrUser)) return true;
-    return esEmpleadoIndirectoOMain(rolOrUser);
+    if (esEmpleadoIndirectoOMain(rolOrUser)) return true;
+    return esRolRepartidor(rolOrUser.rol);
   }
   const r = normalizarRol(rolOrUser);
-  return r === 'Administrador' || r === 'Gerente';
+  return r === 'Administrador' || r === 'Gerente' || r === 'Repartidor';
 }
 
 export function permisoNotificacionesDispositivo() {
