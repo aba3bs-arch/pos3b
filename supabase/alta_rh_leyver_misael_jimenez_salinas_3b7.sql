@@ -1,6 +1,6 @@
 -- =============================================================================
 -- Alta RH ABA3B (solo expediente, SIN usuario POS)
--- Leyver Misael Jiménez Salinas · 3B2 · nacimiento 28/04/2010 · antigüedad 01/08/2026
+-- Leyver Misael Jiménez Salinas · 3B7 Del Valle · nacimiento 28/04/2010 · antigüedad 01/08/2026
 -- PIN de referencia (para cuando lo vinculen a Usuarios): 28042010
 -- Ejecutar en Supabase → SQL Editor
 -- =============================================================================
@@ -12,9 +12,25 @@ declare
   v_nombre text := 'Leyver Misael';
   v_apellidos text := 'Jiménez Salinas';
   v_completo text := 'Leyver Misael Jiménez Salinas';
-  v_suc text := '3B2';
+  v_suc text := '3B7';
 begin
-  -- Evitar duplicado activo en la misma tienda
+  -- Si quedó mal en 3B2 por el script anterior, mover a 3B7
+  update public.rh_empleados
+  set
+    sucursal_id = v_suc,
+    updated_at = now()
+  where estado = 'activo'
+    and sucursal_id = '3B2'
+    and (
+      lower(trim(coalesce(nombre_completo, ''))) = lower(v_completo)
+      or (
+        lower(trim(coalesce(nombre, ''))) = lower(v_nombre)
+        and lower(trim(coalesce(apellidos, ''))) = lower(v_apellidos)
+      )
+      or lower(trim(coalesce(nombre_completo, ''))) like '%leyver%misael%jim_nez%salinas%'
+    );
+
+  -- Evitar duplicado activo en 3B7
   select id into v_id
   from public.rh_empleados
   where estado = 'activo'
@@ -30,7 +46,7 @@ begin
   limit 1;
 
   if v_id is not null then
-    raise notice 'Ya existe expediente activo en 3B2 (id %). No se insertó otro.', v_id;
+    raise notice 'Expediente OK en 3B7 (id %). No se insertó otro.', v_id;
     return;
   end if;
 
@@ -67,7 +83,7 @@ begin
       'pin_pendiente_pos', '28042010',
       'nota', 'Alta solo RH; PIN pendiente de vincular a Usuarios cuando se requiera acceso POS'
     ),
-    'SQL alta_rh_leyver_misael_jimenez_salinas_3b2',
+    'SQL alta_rh_leyver_misael_jimenez_salinas_3b7',
     now()
   )
   returning id into v_id;
@@ -81,25 +97,24 @@ begin
     v_id,
     'alta',
     'Alta de empleado',
-    'Empleado de tienda · 3B2 Pueblo Nuevo · ingreso 2026-08-01 (solo RH)',
+    'Empleado de tienda · 3B7 Del Valle · ingreso 2026-08-01 (solo RH)',
     jsonb_build_object(
       'tipo', 'tienda',
-      'sucursal_id', '3B2',
+      'sucursal_id', '3B7',
       'fecha_nacimiento', '2010-04-28',
       'fecha_alta', '2026-08-01',
       'pin_pendiente_pos', '28042010',
       'solo_rh', true
     ),
-    'SQL alta_rh_leyver_misael_jimenez_salinas_3b2'
+    'SQL alta_rh_leyver_misael_jimenez_salinas_3b7'
   );
 
-  raise notice 'Alta RH OK: % · folio % · 3B2', v_completo, v_folio;
+  raise notice 'Alta RH OK: % · folio % · 3B7', v_completo, v_folio;
 end $$;
 
 -- Verificación
 select id, folio, nombre_completo, sucursal_id, fecha_nacimiento, fecha_alta, estado, extras
 from public.rh_empleados
-where sucursal_id = '3B2'
-  and nombre_completo ilike '%Leyver%Misael%Jim_nez%Salinas%'
+where nombre_completo ilike '%Leyver%Misael%Jim_nez%Salinas%'
 order by created_at desc
 limit 5;
