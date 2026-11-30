@@ -225,6 +225,10 @@ export default function PantallaLogin({
             )}
             {detectarMobile() && (
               <div style={{ marginTop: '0.85rem' }}>
+                <p className="muted login-hint-sm" style={{ margin: '0 0 0.65rem' }}>
+                  En el móvil de la sucursal pueden entrar <strong>ambos turnos</strong> con su PIN
+                  (inventario y operaciones). Cobrar en Ventas sigue pidiendo horario de turno.
+                </p>
                 <BotonInstalarApp
                   titulo="Cubre turno: instala la app"
                   texto="Si eres CT, instala POS 3B en tu celular. Luego entra con tu PIN móvil para ver y aceptar coberturas."

@@ -3,6 +3,7 @@ import { tieneAutorizacionFueraHorario } from './autorizacionTurnoFueraHorario.j
 import { esUsuarioCubreTurno } from './cubreTurno.js';
 import { esPersonalCentralAdmin } from './usuariosAuth.js';
 import { extensionSesionActiva, tieneExtensionSesionTurno } from './extensionSesionTurno.js';
+import { detectarMobile } from './notificacionesDispositivo.js';
 import { LS_SUCURSAL, normalizarCodigoTienda } from '../constants/sucursales.js';
 
 export const LS_TURNOS = 'pos3b_turnos_caja';
@@ -1063,8 +1064,21 @@ export function rolSujetoTurno(rol) {
   return r === 'Cajero' || r === 'Repartidor';
 }
 
-/** ¿Puede el empleado iniciar sesión ahora? (cajero/repartidor solo en ventana de su turno + tolerancia). */
-export function usuarioAutorizadoLogin(user, date = new Date(), turnos = null, sucursal = null) {
+/**
+ * ¿Puede el empleado iniciar sesión ahora?
+ * Cajero/repartidor: ventana de su turno + tolerancia.
+ *
+ * En móvil de sucursal (opts por defecto): diurno y nocturno pueden entrar
+ * con su PIN fuera de ventana para inventario y otras operaciones.
+ * La venta debe llamar con `{ exigirVentanaTurno: true }`.
+ *
+ * @param {object} user
+ * @param {Date} [date]
+ * @param {array|null} [turnos]
+ * @param {string|null} [sucursal]
+ * @param {{ exigirVentanaTurno?: boolean, forzarMovil?: boolean }} [opts]
+ */
+export function usuarioAutorizadoLogin(user, date = new Date(), turnos = null, sucursal = null, opts = {}) {
   if (esUsuarioCubreTurno(user)) return { ok: true, cubreTurno: true };
   if (user?.es_recolector_rt) return { ok: true, recolectorRt: true };
   const rol = normalizarRol(user?.rol);
@@ -1112,6 +1126,16 @@ export function usuarioAutorizadoLogin(user, date = new Date(), turnos = null, s
   const tol = leerToleranciaTurnos(sucursal);
   if (horaEnVentanaLogin(turnoAsignado, date, tol)) {
     return { ok: true };
+  }
+
+  // Móvil de sucursal: ambos turnos pueden entrar con su PIN (inventario / ops).
+  // Escritorio y ventas siguen exigiendo ventana (`exigirVentanaTurno: true`).
+  if (opts.exigirVentanaTurno !== true) {
+    const esMovil = opts.forzarMovil === true
+      || (opts.forzarMovil !== false && detectarMobile());
+    if (esMovil) {
+      return { ok: true, accesoMovilOps: true, turnoId: asignado };
+    }
   }
 
   const ventana = etiquetaVentanaLogin(turnoAsignado, tol);
