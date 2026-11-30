@@ -59,7 +59,10 @@ test('agrupa por vendedor y el reparto parcial conserva el total', () => {
 
 test('solicitar: crea una solicitud por vendedor y no registra ningún pago', async () => {
   const db = dbEnMemoria({ ruta_cxc_movimientos: [cargo('a', 100), cargo('bb', 50)] });
-  const r = await solicitarCobroCreditos(db, { movimientoIds: ['a', 'bb'], monto: 130, sucursal: 'Fusión', cajeroUser: cajero }, { resolverVendedores: resolver({ a: luis, bb: marta }) });
+  const r = await solicitarCobroCreditos(db, { movimientoIds: ['a', 'bb'], monto: 130, sucursal: 'Fusión', cajeroUser: cajero }, {
+    resolverVendedores: resolver({ a: luis, bb: marta }),
+    avisar: async () => ({ ok: true }),
+  });
   assert.equal(r.ok, true); assert.equal(r.modo, 'aprobacion');
   assert.equal(r.solicitudes.length, 2);
   const [s1, s2] = db.t.ruta_cxc_aprobaciones;
@@ -68,21 +71,34 @@ test('solicitar: crea una solicitud por vendedor y no registra ningún pago', as
   assert.ok(db.t.ruta_cxc_movimientos.every((m) => m.estatus === 'pendiente'));
 });
 
+test('solicitar: avisa al vendedor (push) por cada solicitud creada', async () => {
+  const db = dbEnMemoria({ ruta_cxc_movimientos: [cargo('a', 100), cargo('bb', 50)] });
+  const avisos = [];
+  const r = await solicitarCobroCreditos(db, { movimientoIds: ['a', 'bb'], monto: 130, sucursal: 'FUSION', cajeroUser: cajero }, {
+    resolverVendedores: resolver({ a: luis, bb: marta }),
+    avisar: async (_sb, s) => { avisos.push(s); return { ok: true }; },
+  });
+  assert.equal(r.ok, true);
+  assert.equal(avisos.length, 2);
+  assert.deepEqual(avisos.map((s) => s.vendedor_nombre).sort(), ['Luis', 'Marta']);
+  assert.deepEqual(avisos.find((s) => s.vendedor_nombre === 'Luis').vendedor_aliases, luis.aliases);
+});
+
 test('solicitar: bloquea folios que ya esperan aprobación, créditos pagados y vendedor desconocido', async () => {
   const db = dbEnMemoria({ ruta_cxc_movimientos: [cargo('a', 100), cargo('bb', 50, { estatus: 'pagado' })] });
-  const deps = { resolverVendedores: resolver({ a: luis }) };
+  const deps = { resolverVendedores: resolver({ a: luis }), avisar: async () => ({ ok: true }) };
   const base = { monto: 100, sucursal: 'FUSION', cajeroUser: cajero };
   assert.equal((await solicitarCobroCreditos(db, { ...base, movimientoIds: ['a'] }, deps)).ok, true);
   const dup = await solicitarCobroCreditos(db, { ...base, movimientoIds: ['a'] }, deps);
   assert.equal(dup.ok, false); assert.match(dup.error, /esperando aprobación/);
   assert.match((await solicitarCobroCreditos(db, { ...base, movimientoIds: ['bb'] }, deps)).error, /ya fue pagado/);
   const db2 = dbEnMemoria({ ruta_cxc_movimientos: [cargo('a', 100)] });
-  assert.match((await solicitarCobroCreditos(db2, { ...base, movimientoIds: ['a'] }, { resolverVendedores: resolver({}) })).error, /vendedor/);
+  assert.match((await solicitarCobroCreditos(db2, { ...base, movimientoIds: ['a'] }, { resolverVendedores: resolver({}), avisar: async () => ({ ok: true }) })).error, /vendedor/);
 });
 
 test('solicitar: otra sucursal, monto excesivo, Recolecciones y mezcla', async () => {
   const db = dbEnMemoria({ ruta_cxc_movimientos: [cargo('a', 100), cargo('r', 40, { carga_id: 'rec:1' }), cargo('o', 10, { cliente_id: '3B7' })] });
-  const deps = { resolverVendedores: resolver({ a: luis }) };
+  const deps = { resolverVendedores: resolver({ a: luis }), avisar: async () => ({ ok: true }) };
   const base = { sucursal: 'FUSION', cajeroUser: cajero };
   assert.match((await solicitarCobroCreditos(db, { ...base, movimientoIds: ['o'], monto: 10 }, deps)).error, /no pertenecen/);
   assert.equal((await solicitarCobroCreditos(db, { ...base, movimientoIds: ['a'], monto: 500 }, deps)).ok, false);
@@ -94,7 +110,10 @@ test('solicitar: otra sucursal, monto excesivo, Recolecciones y mezcla', async (
 test('solicitar: sin la tabla pide ejecutar el SQL', async () => {
   const db = { from: (t) => t === 'ruta_cxc_movimientos' ? dbEnMemoria({ ruta_cxc_movimientos: [cargo('a', 100)] }).from(t)
     : { select: () => ({ eq: () => ({ in: () => ({ order: () => ({ limit: () => Promise.resolve({ data: null, error: { code: 'PGRST205', message: 'x' } }) }) }) }) }) } };
-  const r = await solicitarCobroCreditos(db, { movimientoIds: ['a'], monto: 100, sucursal: 'FUSION', cajeroUser: cajero }, { resolverVendedores: resolver({ a: luis }) });
+  const r = await solicitarCobroCreditos(db, { movimientoIds: ['a'], monto: 100, sucursal: 'FUSION', cajeroUser: cajero }, {
+    resolverVendedores: resolver({ a: luis }),
+    avisar: async () => ({ ok: true }),
+  });
   assert.equal(r.faltaTabla, true); assert.match(r.error, /fix_ruta_cxc_aprobaciones/);
 });
 

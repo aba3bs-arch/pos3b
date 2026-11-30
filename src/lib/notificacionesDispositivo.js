@@ -1,5 +1,5 @@
 import { leerLogoUrl, leerNombreNegocio } from './branding.js';
-import { normalizarRol } from './roles.js';
+import { esRolRepartidor, normalizarRol } from './roles.js';
 import { esUsuarioMainNotificable } from './buzonUsuario.js';
 import { esEmpleadoIndirectoOMain } from './empleadosVisibles.js';
 
@@ -48,14 +48,18 @@ export function esPwaInstalada() {
   );
 }
 
-/** Admin, Gerente, responsables MAIN e indirectos (alarma asalto / push). */
+/**
+ * Quién puede activar alertas del dispositivo / Web Push:
+ * Admin, Gerente, MAIN/indirectos (asalto) y Repartidor (aprobar cobro de crédito en ruta).
+ */
 export function puedeRecibirNotificacionesDispositivo(rolOrUser) {
   if (rolOrUser && typeof rolOrUser === 'object') {
     if (esUsuarioMainNotificable(rolOrUser)) return true;
-    return esEmpleadoIndirectoOMain(rolOrUser);
+    if (esEmpleadoIndirectoOMain(rolOrUser)) return true;
+    return esRolRepartidor(rolOrUser.rol);
   }
   const r = normalizarRol(rolOrUser);
-  return r === 'Administrador' || r === 'Gerente';
+  return r === 'Administrador' || r === 'Gerente' || r === 'Repartidor';
 }
 
 export function permisoNotificacionesDispositivo() {
@@ -167,7 +171,7 @@ export async function mostrarNotificacionDispositivo({ id, titulo, mensaje, onCl
   }
 }
 
-export async function enviarNotificacionPrueba(supabase = null) {
+export async function enviarNotificacionPrueba(supabase = null, { user } = {}) {
   const okLocal = await mostrarNotificacionDispositivo({
     id: `prueba-${Date.now()}`,
     titulo: `${leerNombreNegocio()} — Prueba`,
@@ -176,11 +180,14 @@ export async function enviarNotificacionPrueba(supabase = null) {
   if (supabase) {
     try {
       const { dispararPushRemoto } = await import('./webPush.js');
+      const uid = user?.id != null ? String(user.id) : null;
       await dispararPushRemoto(supabase, {
         id: `prueba-push-${Date.now()}`,
         titulo: `${leerNombreNegocio()} — Prueba Push`,
         mensaje: 'Web Push activo: esta alerta también llega con la app cerrada.',
         tipo: 'prueba',
+        // Repartidor / destino concreto: no mandar la prueba a todos los admin.
+        usuarioIds: uid ? [uid] : null,
       });
     } catch {
       /* ignore */

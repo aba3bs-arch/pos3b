@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { aliasesDeSesion, aprobarSolicitudCobro, listarSolicitudesDeVendedor, rechazarSolicitudCobro } from '../lib/rutaCxcAprobacion.js';
+import { EVENTO_NOTIFICACIONES, EVENTO_NOTIFICACION_DISPOSITIVO, TIPOS_NOTIF } from '../lib/contabilidadNotificaciones.js';
 import { mostrarNotificacionDispositivo } from '../lib/notificacionesDispositivo.js';
 import { resolverRepartidorId } from '../lib/rutaTransito.js';
 import { fmtMonto } from '../lib/consultasUi.js';
@@ -12,6 +13,7 @@ const INTERVALO_MS = 20_000;
  * Aviso al vendedor de ruta: el cajero quiere cobrar un crédito que él recolectará.
  * No se registra nada hasta que el vendedor apruebe con su PIN.
  * `sesion` = vendedor en sesión (POS ruta); sin ella se usa el usuario con rol Repartidor.
+ * Con la app cerrada llega Web Push (si activó alertas); con la app abierta usa Realtime + polling.
  */
 export default function AlertaAprobacionCobroRutaOverlay({ supabase, user, sesion = null }) {
   const sesionBase = useMemo(() => {
@@ -25,6 +27,7 @@ export default function AlertaAprobacionCobroRutaOverlay({ supabase, user, sesio
   const [procesando, setProcesando] = useState(false);
   const [error, setError] = useState('');
   const pospuestas = useRef(new Set());
+  const avisadas = useRef(new Set());
 
   useEffect(() => {
     setRepartidorId(null);
@@ -48,6 +51,9 @@ export default function AlertaAprobacionCobroRutaOverlay({ supabase, user, sesio
     if (!r.ok) return;
     setLista(r.data);
     r.data.forEach((s) => {
+      const id = String(s.id);
+      if (avisadas.current.has(id)) return;
+      avisadas.current.add(id);
       void mostrarNotificacionDispositivo({
         id: `cobro-${s.id}`,
         titulo: 'Aprobar cobro de crédito',
@@ -59,16 +65,44 @@ export default function AlertaAprobacionCobroRutaOverlay({ supabase, user, sesio
 
   useEffect(() => {
     void cargar();
-    if (!aliases.length) return undefined;
+    if (!aliases.length || !supabase) return undefined;
     const t = setInterval(() => {
+      // Con la app en segundo plano el push es la vía principal; al volver se refresca.
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       void cargar();
     }, INTERVALO_MS);
     const alVolver = () => { if (document.visibilityState === 'visible') void cargar(); };
     document.addEventListener('visibilitychange', alVolver);
-    return () => { clearInterval(t); document.removeEventListener('visibilitychange', alVolver); };
+    const onEvt = () => void cargar();
+    window.addEventListener(EVENTO_NOTIFICACIONES, onEvt);
+    window.addEventListener(EVENTO_NOTIFICACION_DISPOSITIVO, onEvt);
+
+    const channel = supabase
+      .channel(`ruta-cxc-aprob-${llaveAliases.slice(0, 40) || 'vend'}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'ruta_cxc_aprobaciones' },
+        () => { void cargar(); },
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'contabilidad_notificaciones' },
+        (payload) => {
+          const row = payload.new;
+          if (row?.tipo === TIPOS_NOTIF.RUTA_CXC_COBRO_PIN) void cargar();
+        },
+      )
+      .subscribe();
+
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', alVolver);
+      window.removeEventListener(EVENTO_NOTIFICACIONES, onEvt);
+      window.removeEventListener(EVENTO_NOTIFICACION_DISPOSITIVO, onEvt);
+      supabase.removeChannel(channel);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cargar, llaveAliases]);
+  }, [cargar, llaveAliases, supabase]);
 
   const visibles = lista.filter((s) => !pospuestas.current.has(s.id));
   if (!visibles.length) return null;

@@ -1,8 +1,9 @@
 /**
  * Edge Function: envía Web Push (VAPID).
  * Default: Admin/Gerente.
- * Modo asalto: también destinatarios por usuario_ids (indirectos MAIN)
- * y todos los admin/gerente suscritos. Puede excluir el dispositivo origen.
+ * Con usuario_ids: solo esos dispositivos (p. ej. vendedor de ruta al cobrar crédito).
+ * Modo asalto: usuario_ids (indirectos MAIN) + admin/gerente.
+ * Puede excluir el dispositivo origen.
  *
  * Secrets en Supabase → Edge Functions → Secrets:
  *   VAPID_PUBLIC_KEY
@@ -13,6 +14,7 @@
  */
 import webpush from 'npm:web-push@3.6.7';
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { filtrarSuscripcionesPush } from './destinosPush.js';
 import { opcionesEnvioPush } from './opcionesPush.js';
 
 const cors = {
@@ -48,7 +50,7 @@ Deno.serve(async (req) => {
     const esAsalto = modo === 'asalto' || tipo === 'asalto_en_proceso';
     const sucursalId = body.sucursal_id != null ? String(body.sucursal_id) : null;
     const usuarioIds = Array.isArray(body.usuario_ids)
-      ? body.usuario_ids.map((x) => String(x)).filter(Boolean)
+      ? body.usuario_ids.map((x) => String(x).toLowerCase()).filter(Boolean)
       : [];
     const idsSet = new Set(usuarioIds);
     const excluirDisp = body.excluir_dispositivo_id != null
@@ -71,11 +73,11 @@ Deno.serve(async (req) => {
         const tipoEmp = String(u.tipo_empleado || '').toLowerCase();
         const suc = String(u.sucursal_id || '').toUpperCase();
         if (r.includes('admin') || r.includes('gerente')) {
-          idsSet.add(String(u.id));
+          idsSet.add(String(u.id).toLowerCase());
           continue;
         }
         if (tipoEmp === 'indirecto' || suc === 'MAIN') {
-          idsSet.add(String(u.id));
+          idsSet.add(String(u.id).toLowerCase());
         }
       }
     }
@@ -88,20 +90,10 @@ Deno.serve(async (req) => {
       return json({ ok: false, error: error.message }, 500);
     }
 
-    const lista = (subs || []).filter((s) => {
-      if (excluirDisp && s.dispositivo_id != null && String(s.dispositivo_id) === excluirDisp) {
-        return false;
-      }
-      const r = String(s.rol || '').toLowerCase();
-      const uid = s.usuario_id != null ? String(s.usuario_id) : '';
-      if (esAsalto) {
-        if (uid && idsSet.has(uid)) return true;
-        if (!r) return true;
-        return r.includes('admin') || r.includes('gerente') || r.includes('indirect');
-      }
-      // Sin rol: permitir (dispositivos antiguos); con rol: solo admin/gerente
-      if (!r) return true;
-      return r.includes('admin') || r.includes('gerente');
+    const lista = filtrarSuscripcionesPush(subs, {
+      esAsalto,
+      idsSet,
+      excluirDisp,
     });
 
     const payload = JSON.stringify({

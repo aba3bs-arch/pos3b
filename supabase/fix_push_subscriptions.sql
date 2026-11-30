@@ -20,7 +20,7 @@ create index if not exists pos_push_subscriptions_rol_idx
   on public.pos_push_subscriptions (rol);
 
 comment on table public.pos_push_subscriptions is
-  'Endpoints Web Push de Admin/Gerente. La Edge Function enviar-push los usa con VAPID.';
+  'Endpoints Web Push (Admin/Gerente/Repartidor/MAIN). La Edge Function enviar-push los usa con VAPID.';
 
 alter table public.pos_push_subscriptions enable row level security;
 

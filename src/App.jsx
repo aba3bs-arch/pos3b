@@ -488,6 +488,13 @@ function App() {
     if (!sesion || !user || !supabase) return undefined;
     if (!puedeRecibirNotificacionesDispositivo(user)) return undefined;
 
+    // Repartidor: push de cobro de crédito lo maneja AlertaAprobacionCobroRutaOverlay + Web Push.
+    // No monitorear incidencias de tienda en el celular del vendedor.
+    if (esRolRepartidor(user.rol)) {
+      void registrarServiceWorkerNotificaciones();
+      return undefined;
+    }
+
     const abrirPendientes = (n) => {
       if (n?.tipo === TIPOS_NOTIF.RECOLECCION_POST_LIQ && puedeVerModulo(user?.rol, 'Liquidación recolecciones', user?.id)) {
         setVista('Liquidación recolecciones');
