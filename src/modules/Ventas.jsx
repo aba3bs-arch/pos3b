@@ -277,7 +277,9 @@ export default function Ventas({
 
   const finalizarVenta = async () => {
     if (!user || finalizando) return;
-    const acceso = usuarioAutorizadoLogin(user, new Date(), null, sucursal);
+    // En móvil se puede entrar fuera de turno para inventario/ops;
+    // cobrar sigue exigiendo ventana de turno.
+    const acceso = usuarioAutorizadoLogin(user, new Date(), null, sucursal, { exigirVentanaTurno: true });
     if (!acceso.ok) return alert(acceso.error);
     const turno = turnoActual();
     if (!metodoActual) return alert('No hay métodos de pago activos. Configúralos en Configuración.');

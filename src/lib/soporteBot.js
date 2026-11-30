@@ -114,7 +114,7 @@ const GUIAS = [
       ['ingreso', 4], ['ingresar', 4], ['ajuste', 4], ['ajustar', 4], ['entrada de mercancia', 6], ['meter mercancia', 4], ['retiro', 4], ['merma', 4],
       ['stock', 3], ['existencias', 3], ['existencia', 3], ['inventario', 3], ['contar departamento', 5], ['mercancia', 1],
     ],
-    texto: 'Productos → menú ⋮ → Ajuste de inventario. Para sumar mercancía usa «Ingreso de inventario»: escanea o captura las piezas, confirma la cantidad del ticket, valida el producto físico y pulsa «Aplicar +N pieza(s)» (genera un folio). «Retiro de inventario» resta piezas. Para contar por «Por departamento» o «Por categoría» marca y pulsa SIGUIENTE hasta aplicar el ajuste.',
+    texto: 'Productos → menú ⋮ → Ajuste de inventario. Para sumar mercancía usa «Ingreso de inventario»: escanea o captura las piezas, confirma la cantidad del ticket, valida el producto físico y pulsa «Aplicar +N pieza(s)» (genera un folio). «Retiro de inventario» resta piezas. Para contar por «Por departamento» o «Por categoría» marca y pulsa SIGUIENTE hasta aplicar el ajuste. En el móvil de la sucursal pueden entrar diurno y nocturno con su PIN (aunque no sea su horario) para inventario y operaciones; cobrar en Ventas sigue pidiendo horario de turno.',
   },
   {
     id: 'productos',
