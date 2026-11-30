@@ -492,6 +492,40 @@ export default function Checador({ inventario, supabase, sucursal, user, sucursa
         return;
       }
 
+      // PIN temporal de cobertura CT (aceptada): sirve para entrada/salida en Reloj.
+      try {
+        const { validarPinTemporalCt, construirUsuarioDesdeSolicitudCt } = await import('../lib/cubreSolicitudes.js');
+        const pinTemp = await validarPinTemporalCt(supabase, p, sucursal);
+        if (pinTemp.ok && pinTemp.solicitud) {
+          const u = construirUsuarioDesdeSolicitudCt(pinTemp.solicitud);
+          setPendienteChecador(null);
+          setPendienteCubreChecador(false);
+          setPinAdminChecador('');
+          setAvisoCobertura(
+            `Cubre turno · PIN temporal${pinTemp.solicitud.turno_etiqueta ? ` · ${pinTemp.solicitud.turno_etiqueta}` : ''}. Confirma entrada o salida.`,
+          );
+          setEmpleado({
+            id: null,
+            nombre: u.nombre,
+            rol: u.rol || 'Cajero',
+            sucursal_id: u.sucursal_id || sucursal,
+            esCubreTurno: true,
+            cubreSolicitudId: u.cubreSolicitudId || pinTemp.solicitud.id || null,
+            telefono: u.telefono || '',
+          });
+          setPinEmpleado('');
+          return;
+        }
+        if (pinTemp.error && pinTemp.razon && pinTemp.razon !== 'falta_tabla') {
+          setMsg(pinTemp.error);
+          setEmpleado(null);
+          setPinEmpleado('');
+          return;
+        }
+      } catch {
+        /* tabla CT opcional: seguir con PIN de Usuarios */
+      }
+
       const { user: data, error, avisoSucursal, sucursalReal, personalCentral } = await buscarUsuarioPorPinYSucursal(
         supabase,
         p,
@@ -909,7 +943,7 @@ export default function Checador({ inventario, supabase, sucursal, user, sucursa
               <p className="muted" style={{ marginTop: 0 }}>
                 Empleados dados de alta en <strong>Usuarios</strong> marcan con su PIN de esta tienda. El personal de{' '}
                 <strong>{etiquetaTienda('MAIN')}</strong> y roles Auditor / Técnico / Repartidor pueden marcar en cualquier caja.
-                Quien cubre turno usa el{' '}
+                Quien cubre turno puede usar el <strong>PIN temporal</strong> de su cobertura (entrada y salida) o el{' '}
                 <strong>PIN de cubre turno</strong> de la sucursal (nombre + teléfono). Si un fijo no coincide con su turno, puede marcar
                 cubriendo otro turno (±20 min). Tienda actual: <span className="badge">{etiquetaTienda(sucursal)}</span>
                 {esAdmin && (

@@ -83,7 +83,7 @@ const GUIAS = [
       ['checador', 4], ['checar', 4], ['checada', 4], ['reloj', 4], ['marcar entrada', 6], ['marcar salida', 6], ['entrada', 3], ['salida', 3],
       ['asistencia', 4], ['checador de precios', 6], ['marcar', 2],
     ],
-    texto: 'Checador → Reloj empleados → escribe el PIN de esta tienda → Continuar → Entrada o Salida (debe decir «Entrada registrada.» o «Salida registrada.»). Fuera de horario pide el PIN de un administrador o gerente → Autorizar. Si eres cubre turno usa tu PIN de cubre y captura nombre y teléfono. En la misma pantalla están Checador de precios (escanea para ver precio y existencias), Resumen días e Historial entradas/salidas.',
+    texto: 'Checador → Reloj empleados → escribe el PIN de esta tienda → Continuar → Entrada o Salida (debe decir «Entrada registrada.» o «Salida registrada.»). Fuera de horario pide el PIN de un administrador o gerente → Autorizar. Si eres cubre turno puedes usar el PIN temporal de tu cobertura (sirve para entrada y salida) o el PIN de cubre de la sucursal (nombre + teléfono). En la misma pantalla están Checador de precios (escanea para ver precio y existencias), Resumen días e Historial entradas/salidas.',
   },
   {
     id: 'cubre',
