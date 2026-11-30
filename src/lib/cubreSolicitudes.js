@@ -245,6 +245,42 @@ export function etiquetaDisponibilidadCt(estado) {
   return map[estado] || estado || '—';
 }
 
+/** YYYY-MM-DD → DD/MM (etiqueta corta de ocupación). */
+export function fmtFechaOcupacionCt(ymd) {
+  const m = String(ymd || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return String(ymd || '');
+  return `${m[3]}/${m[2]}`;
+}
+
+/**
+ * Etiqueta del semáforo del catálogo.
+ * El estado ya viene acotado a `fechaRef` (hoy u otra); si cubre otros días se anota.
+ */
+export function etiquetaCatalogoDisponibilidadCt(estadoDisp, ocupadas = [], fechaRef, opts = {}) {
+  const manualOff = Boolean(opts.manualOff);
+  const diaNoHab = Boolean(opts.diaNoHabilitado);
+  if (
+    fechaRef
+    && estadoDisp === 'no_disponible'
+    && !manualOff
+    && diaNoHab
+  ) {
+    return 'No disponible ese día';
+  }
+  const occ = (ocupadas || []).filter(Boolean);
+  if (estadoDisp === 'cubriendo') {
+    const dia = fechaRef && occ.includes(fechaRef) ? fechaRef : occ[0];
+    return dia ? `Cubriendo · ${fmtFechaOcupacionCt(dia)}` : etiquetaDisponibilidadCt('cubriendo');
+  }
+  if (estadoDisp === 'disponible') {
+    const otras = fechaRef ? occ.filter((d) => d !== fechaRef) : occ;
+    if (otras.length) {
+      return `Disponible · cubre ${otras.map(fmtFechaOcupacionCt).join(', ')}`;
+    }
+  }
+  return etiquetaDisponibilidadCt(estadoDisp);
+}
+
 export function colorDisponibilidadCt(estado) {
   if (estado === 'disponible') return '#2e7d32';
   if (estado === 'cubriendo') return '#c62828';
@@ -276,26 +312,23 @@ export async function listarCatalogoCt(supabase, opts = {}) {
   });
   if (solRes.ok) solicitudes = solRes.data || [];
 
-  const fechaOpts = opts.fecha ? String(opts.fecha).slice(0, 10) : null;
+  // Sin fecha explícita: semáforo respecto a HOY (Nogales).
+  // Antes, cualquier cobertura en otro día pintaba todo el catálogo en rojo.
+  const fechaOpts = opts.fecha ? String(opts.fecha).slice(0, 10) : ymdHermosillo();
 
   const rows = (data || [])
     .filter((e) => opts.incluirBajas || e.estado !== 'baja')
     .map((e) => {
       const ex = extrasCt(e);
       const ocupadas = fechasOcupadasCt(e.id, solicitudes);
-      const estadoDisp = estadoDisponibilidadCt(e, solicitudes, { fecha: fechaOpts || undefined });
+      const estadoDisp = estadoDisponibilidadCt(e, solicitudes, { fecha: fechaOpts });
       const sucursales = ctSucursalesHabilitadas(ex);
       const dias = ctDiasHabilitados(ex);
       const manualOff = String(ex.ct_disponibilidad || '').toLowerCase() === 'no_disponible';
-      let label = etiquetaDisponibilidadCt(estadoDisp);
-      if (
-        fechaOpts
-        && estadoDisp === 'no_disponible'
-        && !manualOff
-        && !ctPuedeCubrirDia(ex, fechaOpts)
-      ) {
-        label = 'No disponible ese día';
-      }
+      const label = etiquetaCatalogoDisponibilidadCt(estadoDisp, ocupadas, fechaOpts, {
+        manualOff,
+        diaNoHabilitado: !ctPuedeCubrirDia(ex, fechaOpts),
+      });
       return {
         id: `rh:${e.id}`,
         rh_id: e.id,
@@ -308,6 +341,7 @@ export async function listarCatalogoCt(supabase, opts = {}) {
         color: colorDisponibilidadCt(estadoDisp),
         puede_solicitar: ctPuedeSerSolicitado(estadoDisp),
         fechas_ocupadas: ocupadas,
+        fecha_ref: fechaOpts,
         hold_until: ex.ct_hold_until || null,
         ct_sucursales: sucursales,
         ct_solo_dia: Boolean(ex.ct_solo_dia),
