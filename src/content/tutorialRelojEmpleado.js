@@ -66,7 +66,7 @@ export const TUTORIAL_RELOJ_EMPLEADO = {
       id: 'cubre',
       titulo: '5. Cubre turno en el reloj',
       cuerpo: [
-        'Quien cubre usa el **PIN de cubre turno** de la sucursal (Configuración).',
+        'Quien cubre puede usar el **PIN temporal** de su cobertura (entrada y salida) o el **PIN de cubre turno** de la sucursal (Configuración).',
         'Obligatorio: **nombre y apellido** + **teléfono** (10 dígitos).',
         'Luego confirma **Entrada** o **Salida** igual que un fijo.',
         'Si un fijo no coincide con su turno, también puede marcar cubriendo otro (±20 min).',
