@@ -254,7 +254,7 @@ export default function VentaEnRuta({ supabase, user, inventario = [], onNavigat
         </div>
         <p className="muted" style={{ margin: '0.35rem 0 0', fontSize: '0.85rem' }}>
           {NOMBRE_ALMACEN_RUTA} → camión (una carga abierta) → POS con toda la mercancía del camión ·
-          Efectivo a RC/VentaRuta · Crédito lo paga el cajero con PIN ·
+          Efectivo a RC/VentaRuta · Crédito: cajero solicita y el vendedor aprueba con PIN ·
           mercancía a la tienda por <strong>Compras</strong>.
         </p>
       </div>

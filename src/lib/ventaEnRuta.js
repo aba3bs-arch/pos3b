@@ -2011,7 +2011,8 @@ export async function liberarCargosVentaRutaAlRecibir(supabase, { compra, usuari
         ventaId: venta.id,
         cargaId: venta.carga_id,
         folioVenta: folioCre,
-        usuarioNombre: usuarioNombre || venta.vendedor_nombre,
+        // Preferir el vendedor de la venta (no el cajero que recibe en Compras).
+        usuarioNombre: venta.vendedor_nombre || usuarioNombre,
         notas: pago.metodo === 'mixto'
           ? `Venta ${venta.folio} · mixto crédito ${pago.montoCredito} · recibida`
           : `Venta ${venta.folio}`,

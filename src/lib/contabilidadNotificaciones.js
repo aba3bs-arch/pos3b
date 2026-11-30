@@ -204,6 +204,8 @@ export const TIPOS_NOTIF = {
   FONDO_SERVICIO_PIN: 'fondo_servicio_pin',
   RUTA_CANCELACION_PIN: 'ruta_cancelacion_pin',
   EXTENSION_TURNO_PIN: 'extension_turno_pin',
+  /** Cajero solicita cobro de crédito; el vendedor de ruta aprueba con PIN. */
+  RUTA_CXC_COBRO_PIN: 'ruta_cxc_cobro_pin',
 };
 
 /** Alertas CT que el cajero debe ver flotantes hasta atenderlas. */
@@ -299,6 +301,8 @@ export function etiquetaTipoNotificacion(tipo) {
       return 'Cancelar venta ruta · PIN admin';
     case TIPOS_NOTIF.EXTENSION_TURNO_PIN:
       return 'Más tiempo · aprobar PIN';
+    case TIPOS_NOTIF.RUTA_CXC_COBRO_PIN:
+      return 'Cobro de crédito · aprobar PIN';
     default:
       return tipo || 'Notificación';
   }

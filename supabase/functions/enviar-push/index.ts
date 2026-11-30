@@ -1,8 +1,9 @@
 /**
  * Edge Function: envía Web Push (VAPID).
- * Default: Admin/Gerente.
- * Modo asalto: también destinatarios por usuario_ids (indirectos MAIN)
- * y todos los admin/gerente suscritos. Puede excluir el dispositivo origen.
+ * Si vienen usuario_ids: solo esos destinatarios (p. ej. vendedor al cobrar crédito).
+ * Sin usuario_ids → Admin/Gerente.
+ * Modo asalto sin ids: resuelve admin/gerente/indirectos MAIN.
+ * Puede excluir el dispositivo origen.
  *
  * Secrets en Supabase → Edge Functions → Secrets:
  *   VAPID_PUBLIC_KEY
@@ -94,8 +95,11 @@ Deno.serve(async (req) => {
       }
       const r = String(s.rol || '').toLowerCase();
       const uid = s.usuario_id != null ? String(s.usuario_id) : '';
+      // Destinatarios concretos (p. ej. vendedor de ruta al cobrar crédito): solo esos.
+      if (idsSet.size > 0) {
+        return Boolean(uid && idsSet.has(uid));
+      }
       if (esAsalto) {
-        if (uid && idsSet.has(uid)) return true;
         if (!r) return true;
         return r.includes('admin') || r.includes('gerente') || r.includes('indirect');
       }

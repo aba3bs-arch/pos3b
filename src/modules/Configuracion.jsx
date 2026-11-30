@@ -288,7 +288,7 @@ export default function Configuracion({
   const [panelCfg, setPanelCfg] = useState(null);
   const esAdmin = puedeGestionarUsuarios(user?.rol);
   const puedePrivilegios = puedeGestionarPrivilegios(user?.rol);
-  const recibeAlertas = puedeRecibirNotificacionesDispositivo(user?.rol);
+  const recibeAlertas = puedeRecibirNotificacionesDispositivo(user || user?.rol);
 
   useEffect(() => {
     const syncRoles = () => setRolesLista(listarTodosLosRoles());
