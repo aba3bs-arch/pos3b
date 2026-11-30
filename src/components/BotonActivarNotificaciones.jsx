@@ -51,7 +51,7 @@ export default function BotonActivarNotificaciones({ supabase, user }) {
         rol: user?.rol,
         user,
       });
-      await enviarNotificacionPrueba(supabase);
+      await enviarNotificacionPrueba(supabase, { user });
       if (sub.sinTabla) {
         alert(sub.error);
       } else if (sub.ok) {
@@ -77,7 +77,7 @@ export default function BotonActivarNotificaciones({ supabase, user }) {
       <button
         type="button"
         className="btn btn-ghost"
-        onClick={() => void enviarNotificacionPrueba(supabase)}
+        onClick={() => void enviarNotificacionPrueba(supabase, { user })}
         title={webPushDisponible() ? 'Probar alerta (local + push remoto)' : 'Probar alerta del dispositivo'}
         style={{ fontSize: '0.78rem', padding: '0.35rem 0.6rem' }}
       >

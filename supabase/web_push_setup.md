@@ -56,17 +56,22 @@ La alarma de asalto no manda el header `Topic` a Android (FCM no la entrega; el 
 
 ## 6. Activar en el celular
 
-1. Entra al POS como **Administrador** o **Gerente**
+1. Entra al POS como **Administrador**, **Gerente** o **Repartidor** (vendedor de ruta)
 2. Pulsa **🔔 Activar alertas**
 3. Acepta el permiso del sistema
 4. En iPhone: instala la PWA (Compartir → Añadir a pantalla de inicio) y activa desde ahí
 
-Cada dispositivo Admin/Gerente queda registrado en `pos_push_subscriptions`.
+Cada dispositivo queda registrado en `pos_push_subscriptions`.
+
+Los **Repartidores** necesitan el push para aprobar cobros de crédito cuando el cajero cobra en tienda (p. ej. 3B2 Pueblo Nuevo) y el vendedor tiene la app cerrada.
 
 ## 7. Probar
 
-- Botón **Probar notificación** / **🔔 OK** envía también un push remoto
+- Botón **Probar notificación** / **🔔 OK** envía también un push remoto (a ese mismo usuario)
 - Crear un vale / incidencia / cobro post-liquidación también dispara `enviar-push`
+- Cobrar un crédito de Venta en Ruta dispara push **solo** al vendedor de esa carga (no a todos los admin)
+
+Tras cambiar `enviar-push`, vuelve a desplegar la Edge Function (`supabase functions deploy enviar-push`).
 
 ## Notas
 

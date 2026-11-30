@@ -45,14 +45,14 @@ function faltaTablaPush(error) {
 }
 
 /**
- * Registra este dispositivo para Web Push (Admin/Gerente).
+ * Registra este dispositivo para Web Push (Admin/Gerente/Repartidor/MAIN).
  * Requiere permiso Notification = granted y VITE_VAPID_PUBLIC_KEY.
  */
 export async function suscribirWebPush(supabase, { usuarioNombre, usuarioId, rol, user } = {}) {
   if (!supabase) return { ok: false, error: 'Sin conexión.' };
   const quien = user || { id: usuarioId, nombre: usuarioNombre, rol };
   if (!puedeRecibirNotificacionesDispositivo(quien)) {
-    return { ok: false, skipped: true, error: 'Solo Administrador, Gerente o personal MAIN/indirecto.' };
+    return { ok: false, skipped: true, error: 'Solo Administrador, Gerente, Repartidor o personal MAIN/indirecto.' };
   }
   if (!webPushDisponible()) {
     return {

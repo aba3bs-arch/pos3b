@@ -7,6 +7,7 @@ El cambio de la aplicación requiere activar la operación transaccional en el S
 3. Publicar la actualización de la aplicación. Evitar operar con pestañas que conservan la versión anterior.
 4. Ejecutar `auditoria_ruta_cxc.sql`, que solo consulta datos. Revisar sus resultados por folio, sucursal, vendedor y fecha contra el dinero efectivamente recibido. No volver a pagar ni reconstruir en bloque los registros señalados: pueden contener pagos reales o cargos eliminados intencionalmente.
 5. Verificar un crédito completo, uno parcial y un pago de Recolecciones en una sucursal de prueba. Confirmar el mismo importe en gasto, tránsito y abono, el remanente correcto y que el segundo intento de la misma operación no duplique movimientos. Verificar también FUSION y una sucursal con movimientos antiguos.
+6. En el celular del vendedor (rol Repartidor): **🔔 Activar alertas**. Al cobrar un crédito con la app cerrada debe llegar Web Push; con la app abierta, el overlay de aprobación. Tras cambios en `enviar-push`, redesplegar esa Edge Function.
 
 El script también impide crear cargos nuevos duplicados por venta o ficha. Los duplicados históricos detienen el cobro hasta ser conciliados.
 
