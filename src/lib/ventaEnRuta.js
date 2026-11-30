@@ -13,9 +13,10 @@
 import { etiquetaTienda, listarSucursalesOperativas, normalizarCodigoTienda, ALMACEN_CENTRAL } from '../constants/sucursales.js';
 import {
   aplicarMovimientoInventario,
+  aplicarSetStockAtomico,
   leerProductoInventarioFresco,
 } from './inventarioMovimientos.js';
-import { stockAlmacenCentral, asegurarMapaStock, buildPatchStock } from './inventarioMultitienda.js';
+import { stockAlmacenCentral, asegurarMapaStock } from './inventarioMultitienda.js';
 import { esRolRepartidor, normalizarRol } from './roles.js';
 import { registrarCargoCreditoRuta } from './rutaCxc.js';
 import { registrarEfectivoTransitoVentaRuta } from './rutaTransito.js';
@@ -62,6 +63,10 @@ export const NOMBRE_ALMACEN_RUTA = 'CEDIS · centro de distribución';
 /**
  * Asegura que stock_sucursales.CEDIS.cedis refleje stock_cedis / MAIN.cedis legado
  * antes de descontar (el RPC antiguo a veces partía de 0 y no tocaba el almacén real).
+ *
+ * NUNCA reescribe el JSON completo de stock_sucursales: eso pisa el piso de otras
+ * tiendas si otra caja acaba de recibir una compra (lost-update). Solo ajusta CEDIS
+ * con el RPC atómico.
  */
 export async function sincronizarStockCedisProducto(supabase, producto) {
   if (!supabase || !producto?.id) return { ok: false, error: 'Sin producto.' };
@@ -77,18 +82,35 @@ export async function sincronizarStockCedisProducto(supabase, producto) {
   if (!necesitaSync && cedisMap === legacy) {
     return { ok: true, producto, stock: cedisMap, sync: false };
   }
-  const patch = {
-    stock_sucursales: map,
-    stock_cedis: Math.max(0, cedisMap),
-  };
-  const { error } = await supabase.from('productos').update(patch).eq('id', producto.id);
-  if (error) return { ok: false, error: error.message };
+  const setR = await aplicarSetStockAtomico(supabase, {
+    productoId: producto.id,
+    sucursal: ALMACEN_CENTRAL,
+    ubicacion: 'cedis',
+    valor: cedisMap,
+  });
+  if (!setR.ok) return setR;
   return {
     ok: true,
-    producto: { ...producto, ...patch },
+    producto: { ...producto, ...(setR.patch || {}), ...(setR.producto || {}) },
     stock: cedisMap,
     sync: true,
-    patch,
+    patch: setR.patch || null,
+  };
+}
+
+/** Corrige CEDIS al valor esperado sin pisar piso de tiendas (RPC atómico). */
+async function corregirCedisAtomico(supabase, productoId, valorEsperado, productoBase = {}) {
+  const setR = await aplicarSetStockAtomico(supabase, {
+    productoId,
+    sucursal: ALMACEN_CENTRAL,
+    ubicacion: 'cedis',
+    valor: Math.max(0, Math.floor(Number(valorEsperado) || 0)),
+  });
+  if (!setR.ok) return setR;
+  return {
+    ok: true,
+    patch: setR.patch,
+    producto: { ...productoBase, ...(setR.patch || {}), ...(setR.producto || {}) },
   };
 }
 
@@ -138,19 +160,15 @@ export async function descontarCedisParaCarga(supabase, {
     const despues = Number(mov.stock_despues);
     // Si el RPC partió de 0 (mapa vacío / SQL viejo), corregir al valor real.
     if (!Number.isFinite(despues) || despues !== esperado) {
-      const patch = buildPatchStock(
-        { ...prod, ...(mov.patch || {}) },
-        ALMACEN_CENTRAL,
-        'cedis',
-        esperado,
-        ALMACEN_CENTRAL,
-      );
-      const { error } = await supabase.from('productos').update(patch).eq('id', producto.id);
-      if (error) return { ok: false, error: error.message || String(error) };
+      const cor = await corregirCedisAtomico(supabase, producto.id, esperado, {
+        ...prod,
+        ...(mov.patch || {}),
+      });
+      if (!cor.ok) return cor;
       return {
         ok: true,
-        patch,
-        producto: { ...prod, ...patch },
+        patch: cor.patch,
+        producto: cor.producto,
         stock_antes: disponible,
         stock_despues: esperado,
         corregido: true,
@@ -167,15 +185,14 @@ export async function descontarCedisParaCarga(supabase, {
 
   if (!mov.faltaRpc) return mov;
 
-  // Respaldo sin RPC: escribir stock_sucursales.CEDIS.cedis directo.
+  // Respaldo: set atómico de CEDIS (no reescribe el JSON completo).
   const objetivo = Math.max(0, disponible - qty);
-  const patch = buildPatchStock(prod, ALMACEN_CENTRAL, 'cedis', objetivo, ALMACEN_CENTRAL);
-  const { error } = await supabase.from('productos').update(patch).eq('id', producto.id);
-  if (error) return { ok: false, error: error.message || String(error) };
+  const cor = await corregirCedisAtomico(supabase, producto.id, objetivo, prod);
+  if (!cor.ok) return cor;
   return {
     ok: true,
-    patch,
-    producto: { ...prod, ...patch },
+    patch: cor.patch,
+    producto: cor.producto,
     stock_antes: disponible,
     stock_despues: objetivo,
     fallbackJson: true,
@@ -220,19 +237,15 @@ export async function devolverCedisDesdeCarga(supabase, {
     const esperado = antes + qty;
     const despues = Number(mov.stock_despues);
     if (!Number.isFinite(despues) || despues !== esperado) {
-      const patch = buildPatchStock(
-        { ...prod, ...(mov.patch || {}) },
-        ALMACEN_CENTRAL,
-        'cedis',
-        esperado,
-        ALMACEN_CENTRAL,
-      );
-      const { error } = await supabase.from('productos').update(patch).eq('id', producto.id);
-      if (error) return { ok: false, error: error.message || String(error) };
+      const cor = await corregirCedisAtomico(supabase, producto.id, esperado, {
+        ...prod,
+        ...(mov.patch || {}),
+      });
+      if (!cor.ok) return cor;
       return {
         ok: true,
-        patch,
-        producto: { ...prod, ...patch },
+        patch: cor.patch,
+        producto: cor.producto,
         stock_antes: antes,
         stock_despues: esperado,
         corregido: true,
@@ -249,13 +262,12 @@ export async function devolverCedisDesdeCarga(supabase, {
   if (!mov.faltaRpc) return mov;
 
   const objetivo = antes + qty;
-  const patch = buildPatchStock(prod, ALMACEN_CENTRAL, 'cedis', objetivo, ALMACEN_CENTRAL);
-  const { error } = await supabase.from('productos').update(patch).eq('id', producto.id);
-  if (error) return { ok: false, error: error.message || String(error) };
+  const cor = await corregirCedisAtomico(supabase, producto.id, objetivo, prod);
+  if (!cor.ok) return cor;
   return {
     ok: true,
-    patch,
-    producto: { ...prod, ...patch },
+    patch: cor.patch,
+    producto: cor.producto,
     stock_antes: antes,
     stock_despues: objetivo,
     fallbackJson: true,
