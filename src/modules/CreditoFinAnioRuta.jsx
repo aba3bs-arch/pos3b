@@ -383,7 +383,7 @@ export default function CreditoFinAnioRuta({ supabase, user, inventario = [], on
   const totalCuete = round2(pendienteCuete + abonoCuete);
 
   const liquidar = async () => {
-    if (soloLectura || soloSuTienda) return;
+    if (!esAdmin || soloLectura || soloSuTienda) return;
     if (!(abonoCuete > 0)) return alert('No hay ventas de contado ni abonos de cuetes para liquidar.');
     if (!confirm(`¿Liquidar ${fmtMonto(abonoCuete)}?\nEl crédito de cuetes que sigue queda en ${fmtMonto(liqCuetes.pendiente)}.`)) return;
     const ok = await correr(() => guardarLiquidacionCuetes(supabase, liqCuetes, user));
@@ -550,24 +550,26 @@ export default function CreditoFinAnioRuta({ supabase, user, inventario = [], on
         </div>
       )}
 
-      <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
-        <button
-          type="button"
-          className={`btn ${pestana === 'credito' ? 'btn-primary' : 'btn-ghost'}`}
-          onClick={() => setPestana('credito')}
-        >
-          Crédito por tienda
-        </button>
-        <button
-          type="button"
-          className={`btn ${pestana === 'liquidacion' ? 'btn-primary' : 'btn-ghost'}`}
-          onClick={() => setPestana('liquidacion')}
-        >
-          Liquidación
-        </button>
-      </div>
+      {esAdmin && (
+        <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className={`btn ${pestana === 'credito' ? 'btn-primary' : 'btn-ghost'}`}
+            onClick={() => setPestana('credito')}
+          >
+            Crédito por tienda
+          </button>
+          <button
+            type="button"
+            className={`btn ${pestana === 'liquidacion' ? 'btn-primary' : 'btn-ghost'}`}
+            onClick={() => setPestana('liquidacion')}
+          >
+            Liquidación
+          </button>
+        </div>
+      )}
 
-      {pestana === 'credito' && (
+      {(!esAdmin || pestana === 'credito') && (
         <div style={{ display: 'grid', gap: '0.75rem' }}>
           {panelAbono}
           {tiendasCredito.length === 0 && (
@@ -670,7 +672,7 @@ export default function CreditoFinAnioRuta({ supabase, user, inventario = [], on
         </div>
       )}
 
-      {pestana === 'liquidacion' && !sucursalId && (
+      {esAdmin && pestana === 'liquidacion' && !sucursalId && (
         <div className="card" style={{ display: 'grid', gap: '0.85rem', maxWidth: 640 }}>
           <div>
             <p className="muted" style={{ margin: 0, fontSize: '0.82rem' }}>Total de las tiendas</p>
