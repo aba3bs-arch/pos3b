@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { etiquetaDepartamento } from '../lib/departamentos.js';
 import {
   FILTROS_EVENTO_PRODUCTO,
@@ -43,7 +43,7 @@ function esSalidaNoVenta(e) {
   return !esVenta;
 }
 
-export default function HistorialProducto({ supabase, producto, sucursal, onVolver, embebido = false, verNegativos = true }) {
+export default function HistorialProducto({ supabase, producto, sucursal, onVolver, embebido = false, verNegativos = true, onRefrescarProducto }) {
   const [presetFecha, setPresetFecha] = useState('7d');
   const [desde, setDesde] = useState(() => rangoDesdePreset('7d').desde);
   const [hasta, setHasta] = useState(() => rangoDesdePreset('7d').hasta);
@@ -51,6 +51,8 @@ export default function HistorialProducto({ supabase, producto, sucursal, onVolv
   const [movimientos, setMovimientos] = useState([]);
   const [aviso, setAviso] = useState('');
   const [cargando, setCargando] = useState(false);
+  const refrescarRef = useRef(onRefrescarProducto);
+  refrescarRef.current = onRefrescarProducto;
 
   const cambiarPreset = (preset) => {
     setPresetFecha(preset);
@@ -79,6 +81,7 @@ export default function HistorialProducto({ supabase, producto, sucursal, onVolv
       });
       setMovimientos(r.data || []);
       setAviso((r.avisos || []).join(' · '));
+      void refrescarRef.current?.();
     } catch (e) {
       setMovimientos([]);
       setAviso(`Error: ${e?.message || e}`);

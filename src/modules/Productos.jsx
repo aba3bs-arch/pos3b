@@ -1753,6 +1753,7 @@ export default function Productos({
                 onVincularProveedor={puedeGestionCatalogo ? vincularProveedor : undefined}
                 onQuitarVinculo={puedeGestionCatalogo ? quitarVinculo : undefined}
                 onFotoActualizada={puedeGestionCatalogo ? (row) => fusionarProducto?.(row) : undefined}
+                onStockActualizado={fusionarProducto}
               />
             </div>
           </section>
