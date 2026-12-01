@@ -299,7 +299,8 @@ export async function solicitarCobroCreditos(supabase, {
 
 async function listarSolicitudesAbiertasSucursal(supabase, sucursal) {
   const { data, error } = await supabase.from('ruta_cxc_aprobaciones').select('*')
-    .eq('sucursal_id', sucursal).in('estado', ESTADOS_SOLICITUD_ABIERTA).order('created_at', { ascending: false }).limit(200);
+    .eq('sucursal_id', sucursal).in('estado', ESTADOS_SOLICITUD_ABIERTA).is('aplicada_at', null)
+    .order('created_at', { ascending: false }).limit(200);
   if (error) throw error;
   return (data || []).filter(solicitudRequiereAccion);
 }
@@ -308,8 +309,11 @@ async function listarSolicitudesAbiertasSucursal(supabase, sucursal) {
 export async function listarSolicitudesDeVendedor(supabase, aliases = []) {
   const lista = aliasesDeVendedor(aliases);
   if (!supabase || !lista.length) return { ok: true, data: [] };
+  // Solo las que aún piden PIN. Las ya aplicadas siguen en estado «aprobada» y, si
+  // entran en el límite, tapan el cobro nuevo (el teléfono no muestra el aviso).
   const { data, error } = await supabase.from('ruta_cxc_aprobaciones').select('*')
     .overlaps('vendedor_aliases', lista).in('estado', ESTADOS_SOLICITUD_ABIERTA)
+    .is('aplicada_at', null)
     .order('created_at', { ascending: true }).limit(50);
   if (error) {
     if (faltaTablaAprobaciones(error)) return { ok: false, faltaTabla: true, data: [], error: AVISO_FALTA_APROBACIONES };
