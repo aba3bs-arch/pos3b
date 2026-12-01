@@ -13,6 +13,7 @@ import {
   registrarLiquidacionClienteExt,
 } from '../lib/rcClientesExt.js';
 import { listarGastosClientesExt, resumenVentaConGastos } from '../lib/rcClientesExtGastos.js';
+import { normalizarRol } from '../lib/roles.js';
 import RcClientesExtGastos from './RcClientesExtGastos.jsx';
 
 const COLOR = '#0f766e';
@@ -397,6 +398,7 @@ export default function RcClientesExt({ supabase, user, onVolver }) {
   const [notaTicket, setNotaTicket] = useState('');
   const [mensaje, setMensaje] = useState('');
   const [guardando, setGuardando] = useState(false);
+  const esAdmin = normalizarRol(user?.rol) === 'Administrador';
 
   const cargar = useCallback(async () => {
     const [res, gas] = await Promise.all([
@@ -600,7 +602,7 @@ export default function RcClientesExt({ supabase, user, onVolver }) {
   };
 
   const liquidar = async () => {
-    if (guardando) return;
+    if (!esAdmin || guardando) return;
     const lineas = liquidacionVista?.lineas || [];
     const tot = liquidacionVista?.totales || { efectivo: 0, abonos: 0, gastos: 0, total: 0 };
     if (!lineas.length || !((tot.efectivo + tot.abonos) > 0 || tot.gastos > 0)) return;
@@ -631,8 +633,8 @@ export default function RcClientesExt({ supabase, user, onVolver }) {
         <p className="muted" style={{ margin: '0.35rem 0 0', fontSize: '0.85rem' }}>
           Cada venta a un cliente externo, en efectivo o a crédito, tiene su ticket.
           Un crédito se puede abonar por partes. Si el cobro se cancela, el monto regresa a la deuda.
-          En Liquidación se entrega el efectivo y los cobros ya recibidos.
-          Los gastos de este submódulo se restan de la venta.
+          {esAdmin ? ' En Liquidación se entrega el efectivo y los cobros ya recibidos.' : ''}
+          {' '}Los gastos de este submódulo se restan de la venta.
           El inventario sigue en el camión, el mismo de las sucursales.
         </p>
         <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap', marginTop: '0.75rem' }}>
@@ -652,14 +654,16 @@ export default function RcClientesExt({ supabase, user, onVolver }) {
           >
             Cobro
           </button>
-          <button
-            type="button"
-            className={`btn ${pestana === 'liquidacion' ? 'btn-primary' : 'btn-ghost'}`}
-            style={{ minHeight: 44 }}
-            onClick={() => setPestana('liquidacion')}
-          >
-            Liquidación
-          </button>
+          {esAdmin && (
+            <button
+              type="button"
+              className={`btn ${pestana === 'liquidacion' ? 'btn-primary' : 'btn-ghost'}`}
+              style={{ minHeight: 44 }}
+              onClick={() => setPestana('liquidacion')}
+            >
+              Liquidación
+            </button>
+          )}
           <button
             type="button"
             className={`btn ${pestana === 'gastos' ? 'btn-primary' : 'btn-ghost'}`}
@@ -824,7 +828,7 @@ export default function RcClientesExt({ supabase, user, onVolver }) {
           onCambio={cargar}
         />
       )}
-      {pestana === 'liquidacion' && (
+      {esAdmin && pestana === 'liquidacion' && (
         <PestanaLiquidacion
           liquidacion={liquidacionVista}
           pendiente={totales.pendiente}
