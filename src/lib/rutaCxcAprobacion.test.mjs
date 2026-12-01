@@ -123,7 +123,7 @@ test('solicitar: otra sucursal, monto excesivo, Recolecciones y mezcla', async (
 
 test('solicitar: sin la tabla pide ejecutar el SQL', async () => {
   const db = { from: (t) => t === 'ruta_cxc_movimientos' ? dbEnMemoria({ ruta_cxc_movimientos: [cargo('a', 100)] }).from(t)
-    : { select: () => ({ eq: () => ({ in: () => ({ order: () => ({ limit: () => Promise.resolve({ data: null, error: { code: 'PGRST205', message: 'x' } }) }) }) }) }) } };
+    : { select: () => ({ eq: () => ({ in: () => ({ is: () => ({ order: () => ({ limit: () => Promise.resolve({ data: null, error: { code: 'PGRST205', message: 'x' } }) }) }) }) }) }) } };
   const r = await solicitarCobroCreditos(db, { movimientoIds: ['a'], monto: 100, sucursal: 'FUSION', cajeroUser: cajero }, {
     resolverVendedores: resolver({ a: luis }),
     avisar: async () => ({ ok: true }),
@@ -197,6 +197,24 @@ test('cajero cancela solo mientras esté pendiente; el vendedor ve solo lo suyo'
   assert.equal((await cancelarSolicitudCobro(db, { solicitudId: 's1', cajeroNombre: 'Ana' })).ok, true);
   assert.equal((await cancelarSolicitudCobro(db, { solicitudId: 's1' })).ok, false);
   assert.equal((await listarSolicitudesDeVendedor(db, aliasesDeSesion(sesionLuis))).data.length, 0);
+});
+
+test('el cobro nuevo no se esconde detrás de 50 aprobaciones ya aplicadas', async () => {
+  const viejas = Array.from({ length: 50 }, (_, i) => nuevaSolicitud({
+    id: `vieja-${i}`,
+    estado: 'aprobada',
+    aplicada_at: '2026-10-01T00:00:00Z',
+    created_at: `2026-10-01T00:${String(i).padStart(2, '0')}:00Z`,
+  }));
+  const db = dbEnMemoria({
+    ruta_cxc_aprobaciones: [
+      ...viejas,
+      nuevaSolicitud({ id: 'nueva', created_at: '2026-12-01T05:59:00Z', monto: 1.5 }),
+    ],
+  });
+  const mias = await listarSolicitudesDeVendedor(db, aliasesDeSesion(sesionLuis));
+  assert.equal(mias.ok, true);
+  assert.deepEqual(mias.data.map((s) => s.id), ['nueva']);
 });
 
 test('push: el camión enlaza repartidor Panel RT → usuario POS (recolector)', async () => {
