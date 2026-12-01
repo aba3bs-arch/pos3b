@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Icon from './Icon.jsx';
 import HistorialProducto from './HistorialProducto.jsx';
 import ProductoThumb from './ProductoThumb.jsx';
@@ -31,6 +31,8 @@ export default function DetalleProducto({
   onVincularProveedor,
   onQuitarVinculo,
   onFotoActualizada,
+  /** Actualiza el catálogo en memoria cuando la nube ya cambió el stock (p. ej. una cancelación en otra pantalla). */
+  onStockActualizado,
   /** false = no mostrar negativos (cajero/repartidor). */
   verNegativos = true,
 }) {
@@ -40,7 +42,23 @@ export default function DetalleProducto({
   const [nuevoSkuProv, setNuevoSkuProv] = useState('');
   const [copiado, setCopiado] = useState(false);
   const [guardandoFoto, setGuardandoFoto] = useState(false);
+  const [stockNube, setStockNube] = useState(null);
   const camaraRef = useRef(null);
+  const onStockRef = useRef(onStockActualizado);
+  onStockRef.current = onStockActualizado;
+
+  const refrescarStock = useCallback(async () => {
+    const id = String(producto?.id || '').trim();
+    if (!supabase || !id) return;
+    const { data, error } = await supabase
+      .from('productos')
+      .select('id,stock,stock_cedis,stock_sucursales')
+      .eq('id', id)
+      .maybeSingle();
+    if (error || !data || String(data.id) !== id) return;
+    setStockNube(data);
+    onStockRef.current?.(data);
+  }, [supabase, producto?.id]);
 
   useEffect(() => {
     setTab('detalles');
@@ -48,7 +66,12 @@ export default function DetalleProducto({
     setNuevoProvId('');
     setNuevoSkuProv('');
     setGuardandoFoto(false);
+    setStockNube(null);
   }, [producto?.id]);
+
+  useEffect(() => {
+    void refrescarStock();
+  }, [refrescarStock]);
 
   if (!producto) {
     return (
@@ -59,6 +82,14 @@ export default function DetalleProducto({
     );
   }
 
+  const productoVista = stockNube && String(stockNube.id) === String(producto.id)
+    ? {
+      ...producto,
+      stock: stockNube.stock,
+      stock_cedis: stockNube.stock_cedis,
+      stock_sucursales: stockNube.stock_sucursales,
+    }
+    : producto;
   const enCentral = esAlmacenCentral(sucursal);
   const enMain = esCentralAdmin(sucursal);
   const tiendaLabel = sucursal ? etiquetaTienda(sucursal) : 'MAIN';
@@ -67,9 +98,9 @@ export default function DetalleProducto({
   const impuesto = Number(producto.impuesto ?? 8);
   const precioSin = Number(producto.precio_venta_sin ?? (precioCon / (1 + impuesto / 100)));
   const favorito = productoEsFavorito(producto, sucursal);
-  const stockVista = etiquetaStockLista(producto, sucursal, { verNegativos });
-  const stockPisoReal = stockEnUbicacionReal(producto, sucursal, 'piso', sucursal);
-  const stockTabLabel = textoEtiquetaStock(producto, sucursal, { verNegativos });
+  const stockVista = etiquetaStockLista(productoVista, sucursal, { verNegativos });
+  const stockPisoReal = stockEnUbicacionReal(productoVista, sucursal, 'piso', sucursal);
+  const stockTabLabel = textoEtiquetaStock(productoVista, sucursal, { verNegativos });
   const stockNegativo = verNegativos && Number(stockVista.primario) < 0;
   const sinFoto = !tieneFoto(producto);
 
@@ -291,7 +322,14 @@ export default function DetalleProducto({
 
       {tab === 'historial' && (
         <div className="prod-detalle-body prod-detalle-historial">
-          <HistorialProducto supabase={supabase} producto={producto} sucursal={sucursal} embebido verNegativos={verNegativos} />
+          <HistorialProducto
+            supabase={supabase}
+            producto={productoVista}
+            sucursal={sucursal}
+            embebido
+            verNegativos={verNegativos}
+            onRefrescarProducto={refrescarStock}
+          />
         </div>
       )}
 
@@ -301,7 +339,7 @@ export default function DetalleProducto({
             {enCentral && (
               <div className="prod-stock-card" style={{ borderColor: 'var(--brand-gold)' }}>
                 <span className="muted">{etiquetaCedisEmpresa()}</span>
-                <strong>{stockVisible(producto.stock_cedis, verNegativos)}</strong>
+                <strong>{stockVisible(productoVista.stock_cedis, verNegativos)}</strong>
                 <small className="muted" style={{ display: 'block', marginTop: '0.25rem', fontSize: '0.72rem' }}>
                   Aquí cae el ingreso de inventario en MAIN
                 </small>
