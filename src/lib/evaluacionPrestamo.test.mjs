@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   MINIMO_VISTO_BUENO,
+  accionTrasEvaluacion,
   calificarEvaluacionPrestamo,
   leerEvaluacionPrestamo,
 } from './evaluacionPrestamo.js';
@@ -51,6 +52,9 @@ const bajo = calificarEvaluacionPrestamo({
 });
 assert.equal(bajo.porcentaje, 84);
 assert.equal(bajo.aprobado, false);
+assert.equal(accionTrasEvaluacion(vacia), 'esperar');
+assert.equal(accionTrasEvaluacion(todasExcelente), 'visto');
+assert.equal(accionTrasEvaluacion(bajo), 'desaprobar');
 
 const conDeficiente = calificarEvaluacionPrestamo({
   puntualidad: 'excelente',

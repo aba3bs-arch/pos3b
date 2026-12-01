@@ -44,6 +44,7 @@ import {
 import {
   autorizarPrestamoAbbFjbb,
   darVistoBuenoPrestamo,
+  desaprobarPrestamoPorEvaluacion,
   puedeAutorizarPrestamoAbbFjbb,
   puedeDarVistoBuenoPrestamo,
 } from '../lib/fondoPrestamos.js';
@@ -1004,6 +1005,25 @@ export default function ValesPrestamos({ supabase, sucursal, user, irAPendientes
     setEvalProcesando(false);
     if (!res.ok) {
       setEvalError(res.error || 'No se pudo registrar el visto bueno.');
+      return;
+    }
+    setPrestamoEnEvaluacion(null);
+    alert(res.mensaje);
+    recargarTodo();
+  };
+
+  const desaprobarVistoBuenoPrestamo = async (evaluacion) => {
+    if (!prestamoEnEvaluacion || evalProcesando) return;
+    setEvalProcesando(true);
+    setEvalError('');
+    const res = await desaprobarPrestamoPorEvaluacion(supabase, prestamoEnEvaluacion.id, {
+      user,
+      nombre: user?.nombre,
+      evaluacion,
+    });
+    setEvalProcesando(false);
+    if (!res.ok) {
+      setEvalError(res.error || 'No se pudo desaprobar el préstamo.');
       return;
     }
     setPrestamoEnEvaluacion(null);
@@ -3464,6 +3484,7 @@ export default function ValesPrestamos({ supabase, sucursal, user, irAPendientes
         error={evalError}
         onCerrar={() => { if (!evalProcesando) setPrestamoEnEvaluacion(null); }}
         onConfirmar={(evaluacion) => { void confirmarVistoBuenoPrestamo(evaluacion); }}
+        onDesaprobar={(evaluacion) => { void desaprobarVistoBuenoPrestamo(evaluacion); }}
       />
     </div>
   );

@@ -3,6 +3,7 @@ import {
   FACTORES_EVALUACION_PRESTAMO,
   MINIMO_VISTO_BUENO,
   PUNTAJE_EVALUACION,
+  accionTrasEvaluacion,
   calificarEvaluacionPrestamo,
   etiquetaOpcionEvaluacion,
   leerEvaluacionPrestamo,
@@ -43,11 +44,12 @@ export function EvaluacionVistoBuenoForm({ value = {}, onChange }) {
   );
 }
 
-export function VentanaVistoBuenoPrestamo({ prestamo, onCerrar, onConfirmar, procesando, error }) {
+export function VentanaVistoBuenoPrestamo({ prestamo, onCerrar, onConfirmar, onDesaprobar, procesando, error }) {
   const [value, setValue] = useState({});
   useEffect(() => { setValue({}); }, [prestamo?.id]);
   if (!prestamo) return null;
   const cal = calificarEvaluacionPrestamo(value);
+  const accion = accionTrasEvaluacion(cal);
   return (
     <PortalFlotante>
       <div className="anuncio-pos-backdrop" role="dialog" aria-modal="true" aria-labelledby="eval-visto-titulo" style={{ zIndex: 12030 }}>
@@ -64,10 +66,11 @@ export function VentanaVistoBuenoPrestamo({ prestamo, onCerrar, onConfirmar, pro
             <button
               type="button"
               className="btn btn-primary"
-              disabled={procesando || !cal.aprobado}
-              onClick={() => onConfirmar?.(value)}
+              disabled={procesando || accion === 'esperar'}
+              onClick={() => (accion === 'desaprobar' ? onDesaprobar?.(value) : onConfirmar?.(value))}
+              style={accion === 'desaprobar' ? { background: '#b91c1c', borderColor: '#b91c1c', color: '#fff' } : undefined}
             >
-              Dar visto bueno
+              {accion === 'desaprobar' ? 'Desaprobar' : 'Dar visto bueno'}
             </button>
             <button type="button" className="btn btn-ghost" disabled={procesando} onClick={onCerrar}>
               Cancelar
