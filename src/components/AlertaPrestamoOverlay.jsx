@@ -10,6 +10,7 @@ import {
   METODO_PAGO_NOMINA,
   autorizarPrestamoAbbFjbb,
   darVistoBuenoPrestamo,
+  desaprobarPrestamoPorEvaluacion,
   desembolsarPrestamo,
   listarMovimientosFondo,
   puedeAutorizarPrestamoAbbFjbb,
@@ -20,7 +21,7 @@ import {
   resumenFondoPrestamos,
 } from '../lib/fondoPrestamos.js';
 import { fmtMonto } from '../lib/consultasUi.js';
-import { calificarEvaluacionPrestamo } from '../lib/evaluacionPrestamo.js';
+import { accionTrasEvaluacion, calificarEvaluacionPrestamo } from '../lib/evaluacionPrestamo.js';
 import { EvaluacionVistoBuenoForm, EvaluacionVistoBuenoResumen } from './EvaluacionVistoBueno.jsx';
 import PortalFlotante from './PortalFlotante.jsx';
 
@@ -139,11 +140,14 @@ export default function AlertaPrestamoOverlay({ supabase, user, sucursal }) {
     setErrorMsg('');
     setProcesando(true);
     const opts = { user, nombre: user?.nombre, evaluacion: respuestas };
-    const res = paso === 'visto'
-      ? await darVistoBuenoPrestamo(supabase, prestamo.id, opts)
-      : paso === 'autorizar'
-        ? await autorizarPrestamoAbbFjbb(supabase, prestamo.id, opts)
-        : await desembolsarPrestamo(supabase, prestamo.id, opts);
+    const accion = paso === 'visto' ? accionTrasEvaluacion(calificacion) : paso;
+    const res = accion === 'desaprobar'
+      ? await desaprobarPrestamoPorEvaluacion(supabase, prestamo.id, opts)
+      : accion === 'visto'
+        ? await darVistoBuenoPrestamo(supabase, prestamo.id, opts)
+        : paso === 'autorizar'
+          ? await autorizarPrestamoAbbFjbb(supabase, prestamo.id, opts)
+          : await desembolsarPrestamo(supabase, prestamo.id, opts);
     setProcesando(false);
     if (!res.ok) {
       setErrorMsg(res.error || 'No se pudo registrar.');
@@ -201,10 +205,15 @@ export default function AlertaPrestamoOverlay({ supabase, user, sucursal }) {
             <button
               type="button"
               className="btn btn-primary"
-              disabled={procesando || (paso === 'desembolso' && !alcanza) || (paso === 'visto' && !calificacion.aprobado)}
+              disabled={procesando || (paso === 'desembolso' && !alcanza) || (paso === 'visto' && accionTrasEvaluacion(calificacion) === 'esperar')}
               onClick={() => void confirmar()}
+              style={paso === 'visto' && accionTrasEvaluacion(calificacion) === 'desaprobar'
+                ? { background: '#b91c1c', borderColor: '#b91c1c', color: '#fff' }
+                : undefined}
             >
-              {paso === 'visto' ? 'Dar visto bueno' : paso === 'autorizar' ? 'Autorizar' : 'Desembolsar'}
+              {paso === 'visto'
+                ? (accionTrasEvaluacion(calificacion) === 'desaprobar' ? 'Desaprobar' : 'Dar visto bueno')
+                : paso === 'autorizar' ? 'Autorizar' : 'Desembolsar'}
             </button>
           </div>
           <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginTop: '0.65rem' }}>

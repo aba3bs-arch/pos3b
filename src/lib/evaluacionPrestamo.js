@@ -98,6 +98,12 @@ export function calificarEvaluacionPrestamo(respuestas = {}) {
   };
 }
 
+/** Con las 5 calificaciones: visto bueno si llega al mínimo; si no, desaprobar. */
+export function accionTrasEvaluacion(cal) {
+  if (!cal?.completo) return 'esperar';
+  return cal.aprobado ? 'visto' : 'desaprobar';
+}
+
 export function textoEvaluacionPrestamo(evaluacion) {
   const ev = leerEvaluacionPrestamo(evaluacion) || evaluacion;
   if (!ev?.factores) return '';

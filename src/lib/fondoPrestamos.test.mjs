@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  desaprobarPrestamoPorEvaluacion,
   etiquetaMovimientoFondo,
   prestamoEstaRecordado,
   puedeAutorizarPrestamoAbbFjbb,
@@ -62,5 +63,73 @@ recordarPrestamo('u1', 'p1', 15, ahora, mem);
 assert.equal(prestamoEstaRecordado('u1', 'p1', ahora + 14 * 60 * 1000, mem), true);
 assert.equal(prestamoEstaRecordado('u1', 'p1', ahora + 16 * 60 * 1000, mem), false);
 assert.equal(prestamoEstaRecordado('u2', 'p1', ahora + 1000, mem), false);
+
+function supabaseFalso(prestamo) {
+  const updates = [];
+  const chain = (tabla) => {
+    const fila = () => (
+      tabla === 'prestamos'
+        ? { ...prestamo, ...(updates.at(-1)?.estado ? updates.at(-1) : {}) }
+        : { id: 'n1' }
+    );
+    const q = {
+      select() { return q; },
+      eq() { return q; },
+      in() { return q; },
+      is() { return q; },
+      order() { return q; },
+      limit() { return q; },
+      update(patch) {
+        if (tabla === 'prestamos') updates.push(patch);
+        return q;
+      },
+      insert() { return q; },
+      single: async () => ({ data: fila(), error: null }),
+      then(ok, fail) { return Promise.resolve({ data: fila(), error: null }).then(ok, fail); },
+    };
+    return q;
+  };
+  return {
+    updates,
+    from(tabla) { return chain(tabla); },
+    functions: { invoke: async () => ({ data: null, error: null }) },
+  };
+}
+
+const bajo = {
+  puntualidad: 'deficiente',
+  atencion: 'por_mejorar',
+  operacion: 'buena',
+  valores: 'buena',
+  inventarios: 'deficiente',
+};
+const sb = supabaseFalso({
+  id: 'p1',
+  estado: 'pendiente_visto_bueno',
+  nombre_empleado: 'Ana',
+  monto_original: 500,
+  sucursal_id: '3B3',
+});
+const des = await desaprobarPrestamoPorEvaluacion(sb, 'p1', {
+  user: gerente,
+  nombre: 'Andrés Marrero',
+  evaluacion: bajo,
+});
+assert.equal(des.ok, true);
+assert.equal(sb.updates[0].estado, 'rechazado');
+assert.equal(sb.updates[0].saldo, 0);
+assert.equal(sb.updates[0].evaluacion_visto_bueno.porcentaje, 56);
+
+const alto = await desaprobarPrestamoPorEvaluacion(sb, 'p1', {
+  user: gerente,
+  evaluacion: {
+    puntualidad: 'excelente',
+    atencion: 'excelente',
+    operacion: 'excelente',
+    valores: 'excelente',
+    inventarios: 'excelente',
+  },
+});
+assert.equal(alto.ok, false);
 
 console.log('fondoPrestamos.test.mjs ok');

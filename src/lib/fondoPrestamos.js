@@ -225,6 +225,66 @@ export async function darVistoBuenoPrestamo(supabase, prestamoId, { user, nombre
   };
 }
 
+/** Evaluación completa por debajo del mínimo: el préstamo se rechaza y no sigue a ABB/FJBB. */
+export async function desaprobarPrestamoPorEvaluacion(supabase, prestamoId, { user, nombre, evaluacion } = {}) {
+  if (!puedeDarVistoBuenoPrestamo(user)) {
+    return { ok: false, error: 'La desaprobación la da el gerente o el administrador principal.' };
+  }
+  if (!supabase || !prestamoId) return { ok: false, error: 'Préstamo inválido.' };
+  const cal = calificarEvaluacionPrestamo(evaluacion?.factores || evaluacion || {});
+  if (!cal.completo) {
+    return { ok: false, error: 'Califica los 5 factores para desaprobar.' };
+  }
+  if (cal.aprobado) {
+    return {
+      ok: false,
+      error: `La evaluación es ${cal.porcentaje}%. Con ${MINIMO_VISTO_BUENO}% o más se da el visto bueno.`,
+    };
+  }
+  const { data: p, error: e0 } = await supabase.from('prestamos').select('*').eq('id', prestamoId).single();
+  if (e0 || !p) return { ok: false, error: 'Préstamo no encontrado.' };
+  if (p.estado !== ESTADO_VISTO_BUENO && p.estado !== 'pendiente_admin') {
+    return { ok: false, error: 'Este préstamo no está esperando visto bueno.' };
+  }
+  const quien = nombre || user?.nombre || 'Gerente';
+  const motivo = `Evaluación ${cal.porcentaje}%. El visto bueno pide al menos ${MINIMO_VISTO_BUENO}%.`;
+  const evaluacionGuardada = {
+    factores: cal.factores,
+    porcentaje: cal.porcentaje,
+    minimo: MINIMO_VISTO_BUENO,
+    desaprobado: true,
+  };
+  const { data, error } = await actualizarPrestamo(supabase, prestamoId, {
+    estado: 'rechazado',
+    saldo: 0,
+    rechazado_por: quien,
+    motivo_rechazo: motivo,
+    omitir_corte: true,
+    cargado_corte: false,
+    evaluacion_visto_bueno: evaluacionGuardada,
+  });
+  if (error) return { ok: false, error: error.message };
+  if (data?.estado !== 'rechazado') {
+    return { ok: false, error: 'No se pudo desaprobar el préstamo.' };
+  }
+  await marcarNotificacionAtendida(supabase, 'prestamos', prestamoId, quien);
+  const monto = Number(p.monto_original) || 0;
+  const detalle = textoEvaluacionPrestamo(evaluacionGuardada);
+  await crearNotificacion(supabase, {
+    sucursal_id: p.sucursal_id,
+    tipo: TIPOS_NOTIF.PRESTAMO_VISTO_BUENO,
+    ref_tabla: 'prestamos',
+    ref_id: p.id,
+    titulo: `Préstamo desaprobado · ${p.nombre_empleado}`,
+    mensaje: `$${monto.toFixed(2)} · desaprobó ${quien} · ${motivo}\n${detalle}\nNo pasa a ABB ni a FJBB.`,
+  }, { skipPush: true });
+  return {
+    ok: true,
+    prestamo: data,
+    mensaje: `Préstamo desaprobado (${cal.porcentaje}%). No pasa al siguiente paso.`,
+  };
+}
+
 export async function autorizarPrestamoAbbFjbb(supabase, prestamoId, { user, nombre } = {}) {
   if (!puedeAutorizarPrestamoAbbFjbb(user)) {
     return { ok: false, error: 'La autorización la dan ABB o FJBB.' };
