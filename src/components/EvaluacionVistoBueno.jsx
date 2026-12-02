@@ -158,14 +158,20 @@ export function VentanaVistoBuenoPrestamo({
   }, [prestamo?.id, prestamo?.evaluacion_visto_bueno, supabase]);
 
   if (!prestamo) return null;
-  const cal = evaluacion
+  const evaluacionActiva = evaluacion
+    || leerEvaluacionPrestamo(prestamo.evaluacion_visto_bueno)
+    || null;
+  const cal = evaluacionActiva
     ? {
-      completo: true,
-      aprobado: evaluacion.aprobado ?? (Number(evaluacion.porcentaje) + 0.001 >= MINIMO_VISTO_BUENO),
-      porcentaje: evaluacion.porcentaje,
+      completo: evaluacionActiva.completo !== false
+        && Boolean(evaluacionActiva.factores || evaluacionActiva.porcentaje != null),
+      aprobado: evaluacionActiva.aprobado
+        ?? (Number(evaluacionActiva.porcentaje) + 0.001 >= MINIMO_VISTO_BUENO),
+      porcentaje: Number(evaluacionActiva.porcentaje) || 0,
     }
     : { completo: false, aprobado: false, porcentaje: 0 };
   const puedeVisto = cal.completo && cal.aprobado;
+  const puedeRechazar = cal.completo && !cargando;
 
   return (
     <PortalFlotante>
@@ -179,13 +185,18 @@ export function VentanaVistoBuenoPrestamo({
           </p>
           <p className="muted" style={{ margin: '0 0 0.55rem', fontSize: '0.8rem' }}>
             Evaluación automática (retardos, faltas, faltantes, consumo y checklist).
-            La solicitud queda abierta: puedes rechazar o dar el visto bueno si llega al {MINIMO_VISTO_BUENO}%.
+            Con {MINIMO_VISTO_BUENO}% o más puedes dar visto bueno o rechazar; debajo solo rechazar.
           </p>
-          {cargando ? (
+          {cargando && !evaluacionActiva ? (
             <p className="muted" style={{ margin: 0 }}>Calculando evaluación…</p>
           ) : (
-            <EvaluacionVistoBuenoResumen evaluacion={evaluacion || prestamo.evaluacion_visto_bueno} />
+            <EvaluacionVistoBuenoResumen evaluacion={evaluacionActiva || prestamo.evaluacion_visto_bueno} />
           )}
+          {cal.completo && !puedeVisto ? (
+            <p style={{ margin: '0.45rem 0 0', fontSize: '0.8rem', color: 'var(--danger, #c0392b)' }}>
+              Quedó en {cal.porcentaje}%. El visto bueno pide al menos {MINIMO_VISTO_BUENO}%; puedes rechazar la solicitud.
+            </p>
+          ) : null}
           {(error || errorLocal) ? (
             <p style={{ color: 'var(--danger)', margin: '0.55rem 0 0', fontSize: '0.85rem' }}>{error || errorLocal}</p>
           ) : null}
@@ -194,15 +205,16 @@ export function VentanaVistoBuenoPrestamo({
               type="button"
               className="btn btn-primary"
               disabled={procesando || cargando || !puedeVisto}
-              onClick={() => onConfirmar?.(evaluacion)}
+              onClick={() => onConfirmar?.(evaluacionActiva)}
+              title={!puedeVisto ? `Requiere al menos ${MINIMO_VISTO_BUENO}%` : undefined}
             >
               Dar visto bueno
             </button>
             <button
               type="button"
               className="btn"
-              disabled={procesando || cargando || !cal.completo}
-              onClick={() => onDesaprobar?.(evaluacion)}
+              disabled={procesando || !puedeRechazar}
+              onClick={() => onDesaprobar?.(evaluacionActiva)}
               style={{ background: '#b91c1c', borderColor: '#b91c1c', color: '#fff' }}
             >
               Rechazar

@@ -170,13 +170,21 @@ export default function AlertaPrestamoOverlay({ supabase, user, sucursal }) {
   if (!paso) return null;
   const monto = Number(prestamo.monto_original) || 0;
   const alcanza = capital + 0.001 >= monto;
-  const cal = evaluacion
+  // Usar estado local o la evaluación ya guardada en el préstamo (evita botones muertos).
+  const evaluacionActiva = evaluacion
+    || leerEvaluacionPrestamo(prestamo.evaluacion_visto_bueno)
+    || null;
+  const cal = evaluacionActiva
     ? {
-      completo: true,
-      aprobado: evaluacion.aprobado ?? (Number(evaluacion.porcentaje) + 0.001 >= MINIMO_VISTO_BUENO),
+      completo: evaluacionActiva.completo !== false
+        && Boolean(evaluacionActiva.factores || evaluacionActiva.porcentaje != null),
+      aprobado: evaluacionActiva.aprobado
+        ?? (Number(evaluacionActiva.porcentaje) + 0.001 >= MINIMO_VISTO_BUENO),
+      porcentaje: Number(evaluacionActiva.porcentaje) || 0,
     }
-    : { completo: false, aprobado: false };
+    : { completo: false, aprobado: false, porcentaje: 0 };
   const puedeVisto = cal.completo && cal.aprobado;
+  const puedeRechazar = cal.completo && !cargandoEval;
 
   const recordar = (minutos) => {
     const hasta = recordarPrestamo(user?.id, prestamo.id, minutos);
@@ -191,7 +199,7 @@ export default function AlertaPrestamoOverlay({ supabase, user, sucursal }) {
     if (procesando) return;
     setErrorMsg('');
     setProcesando(true);
-    const opts = { user, nombre: user?.nombre, evaluacion };
+    const opts = { user, nombre: user?.nombre, evaluacion: evaluacionActiva };
     let res;
     if (paso === 'visto' && accion === 'desaprobar') {
       res = await desaprobarPrestamoPorEvaluacion(supabase, prestamo.id, opts);
@@ -245,13 +253,19 @@ export default function AlertaPrestamoOverlay({ supabase, user, sucursal }) {
           {paso === 'visto' && (
             <div style={{ marginTop: '0.75rem' }}>
               <p className="muted" style={{ margin: '0 0 0.45rem', fontSize: '0.8rem' }}>
-                Evaluación automática. Puedes rechazar o dar visto bueno si llega al {MINIMO_VISTO_BUENO}%.
+                Evaluación automática. Con {MINIMO_VISTO_BUENO}% o más puedes dar visto bueno o rechazar;
+                debajo de {MINIMO_VISTO_BUENO}% solo puedes rechazar.
               </p>
-              {cargandoEval ? (
+              {cargandoEval && !evaluacionActiva ? (
                 <p className="muted" style={{ margin: 0 }}>Calculando evaluación…</p>
               ) : (
-                <EvaluacionVistoBuenoResumen evaluacion={evaluacion || prestamo.evaluacion_visto_bueno} />
+                <EvaluacionVistoBuenoResumen evaluacion={evaluacionActiva || prestamo.evaluacion_visto_bueno} />
               )}
+              {cal.completo && !puedeVisto ? (
+                <p style={{ margin: '0.45rem 0 0', fontSize: '0.8rem', color: 'var(--danger, #c0392b)' }}>
+                  Quedó en {cal.porcentaje}%. El visto bueno pide al menos {MINIMO_VISTO_BUENO}%; puedes rechazar la solicitud.
+                </p>
+              ) : null}
             </div>
           )}
           {paso === 'autorizar' && <EvaluacionVistoBuenoResumen evaluacion={prestamo.evaluacion_visto_bueno} />}
@@ -270,13 +284,14 @@ export default function AlertaPrestamoOverlay({ supabase, user, sucursal }) {
                   className="btn btn-primary"
                   disabled={procesando || cargandoEval || !puedeVisto}
                   onClick={() => void confirmar('visto')}
+                  title={!puedeVisto ? `Requiere al menos ${MINIMO_VISTO_BUENO}%` : undefined}
                 >
                   Dar visto bueno
                 </button>
                 <button
                   type="button"
                   className="btn"
-                  disabled={procesando || cargandoEval || !cal.completo}
+                  disabled={procesando || !puedeRechazar}
                   onClick={() => void confirmar('desaprobar')}
                   style={{ background: '#b91c1c', borderColor: '#b91c1c', color: '#fff' }}
                 >
