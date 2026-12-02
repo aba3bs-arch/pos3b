@@ -144,6 +144,8 @@ export function leerEvaluacionPrestamo(raw) {
     automatica: data.automatica === true,
     detalle: data.detalle && typeof data.detalle === 'object' ? data.detalle : null,
     minimo: Number.isFinite(Number(data.minimo)) ? Number(data.minimo) : MINIMO_VISTO_BUENO,
+    override_bajo_minimo: data.override_bajo_minimo === true,
+    override_por: data.override_por || null,
     catalogo,
   };
 }

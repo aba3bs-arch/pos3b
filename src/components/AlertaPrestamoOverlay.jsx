@@ -183,8 +183,10 @@ export default function AlertaPrestamoOverlay({ supabase, user, sucursal }) {
       porcentaje: Number(evaluacionActiva.porcentaje) || 0,
     }
     : { completo: false, aprobado: false, porcentaje: 0 };
-  const puedeVisto = cal.completo && cal.aprobado;
+  // El gerente puede dar visto bueno aunque el % esté bajo el mínimo (criterio propio).
+  const puedeVisto = cal.completo;
   const puedeRechazar = cal.completo && !cargandoEval;
+  const vistoBajoMinimo = cal.completo && !cal.aprobado;
 
   const recordar = (minutos) => {
     const hasta = recordarPrestamo(user?.id, prestamo.id, minutos);
@@ -253,17 +255,17 @@ export default function AlertaPrestamoOverlay({ supabase, user, sucursal }) {
           {paso === 'visto' && (
             <div style={{ marginTop: '0.75rem' }}>
               <p className="muted" style={{ margin: '0 0 0.45rem', fontSize: '0.8rem' }}>
-                Evaluación automática. Con {MINIMO_VISTO_BUENO}% o más puedes dar visto bueno o rechazar;
-                debajo de {MINIMO_VISTO_BUENO}% solo puedes rechazar.
+                Evaluación automática (referencia {MINIMO_VISTO_BUENO}%). Puedes dar visto bueno o rechazar
+                según tu criterio, aunque el porcentaje esté bajo.
               </p>
               {cargandoEval && !evaluacionActiva ? (
                 <p className="muted" style={{ margin: 0 }}>Calculando evaluación…</p>
               ) : (
                 <EvaluacionVistoBuenoResumen evaluacion={evaluacionActiva || prestamo.evaluacion_visto_bueno} />
               )}
-              {cal.completo && !puedeVisto ? (
-                <p style={{ margin: '0.45rem 0 0', fontSize: '0.8rem', color: 'var(--danger, #c0392b)' }}>
-                  Quedó en {cal.porcentaje}%. El visto bueno pide al menos {MINIMO_VISTO_BUENO}%; puedes rechazar la solicitud.
+              {vistoBajoMinimo ? (
+                <p style={{ margin: '0.45rem 0 0', fontSize: '0.8rem', color: '#b45309' }}>
+                  Quedó en {cal.porcentaje}% (bajo {MINIMO_VISTO_BUENO}%). Igual puedes dar visto bueno o rechazar.
                 </p>
               ) : null}
             </div>
@@ -284,7 +286,6 @@ export default function AlertaPrestamoOverlay({ supabase, user, sucursal }) {
                   className="btn btn-primary"
                   disabled={procesando || cargandoEval || !puedeVisto}
                   onClick={() => void confirmar('visto')}
-                  title={!puedeVisto ? `Requiere al menos ${MINIMO_VISTO_BUENO}%` : undefined}
                 >
                   Dar visto bueno
                 </button>

@@ -175,12 +175,8 @@ export async function darVistoBuenoPrestamo(supabase, prestamoId, { user, nombre
   if (!cal.completo) {
     return { ok: false, error: 'Falta la evaluación automática del empleado para dar el visto bueno.' };
   }
-  if (!cal.aprobado) {
-    return {
-      ok: false,
-      error: `La evaluación es ${cal.porcentaje}%. El visto bueno pide al menos ${MINIMO_VISTO_BUENO}%.`,
-    };
-  }
+  // El 80% es guía: el gerente puede dar visto bueno aunque el porcentaje sea bajo.
+  const overrideBajo = !cal.aprobado;
   const { data: p, error: e0 } = await supabase.from('prestamos').select('*').eq('id', prestamoId).single();
   if (e0 || !p) return { ok: false, error: 'Préstamo no encontrado.' };
   if (p.estado !== ESTADO_VISTO_BUENO && p.estado !== 'pendiente_admin') {
@@ -193,6 +189,8 @@ export async function darVistoBuenoPrestamo(supabase, prestamoId, { user, nombre
     minimo: MINIMO_VISTO_BUENO,
     automatica: evaluacion?.automatica === true || leida?.automatica === true,
     detalle: evaluacion?.detalle || leida?.detalle || null,
+    override_bajo_minimo: overrideBajo || undefined,
+    override_por: overrideBajo ? quien : undefined,
   };
   const { data, error } = await actualizarPrestamo(supabase, prestamoId, {
     estado: ESTADO_ABB_FJBB,
@@ -218,18 +216,23 @@ export async function darVistoBuenoPrestamo(supabase, prestamoId, { user, nombre
   const monto = Number(p.monto_original) || 0;
   const usuarioIds = await idsUsuarios(supabase, [...PATRONES_ABB, ...PATRONES_FJBB]);
   const detalle = textoEvaluacionPrestamo(evaluacionGuardada);
+  const notaOverride = overrideBajo
+    ? ` · visto bueno con evaluación bajo ${MINIMO_VISTO_BUENO}% (criterio de ${quien})`
+    : '';
   await crearNotificacion(supabase, {
     sucursal_id: p.sucursal_id,
     tipo: TIPOS_NOTIF.PRESTAMO_ABB_FJBB,
     ref_tabla: 'prestamos',
     ref_id: p.id,
     titulo: `Préstamo para autorizar · ${p.nombre_empleado}`,
-    mensaje: `$${monto.toFixed(2)} · visto bueno de ${quien} · ${cal.porcentaje}%.\n${detalle}\nFalta autorización de ABB o FJBB. No va a corte.`,
+    mensaje: `$${monto.toFixed(2)} · visto bueno de ${quien} · ${cal.porcentaje}%${notaOverride}.\n${detalle}\nFalta autorización de ABB o FJBB. No va a corte.`,
   }, { usuarioIds });
   return {
     ok: true,
     prestamo: data,
-    mensaje: `Visto bueno registrado (${cal.porcentaje}%). Se avisó a ABB y FJBB para que autoricen el préstamo.`,
+    mensaje: overrideBajo
+      ? `Visto bueno registrado con evaluación ${cal.porcentaje}% (bajo el ${MINIMO_VISTO_BUENO}%, criterio del gerente). Se avisó a ABB y FJBB.`
+      : `Visto bueno registrado (${cal.porcentaje}%). Se avisó a ABB y FJBB para que autoricen el préstamo.`,
   };
 }
 
