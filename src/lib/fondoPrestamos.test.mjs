@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import {
+  ESTADO_ABB_FJBB,
+  darVistoBuenoPrestamo,
   desaprobarPrestamoPorEvaluacion,
   etiquetaMovimientoFondo,
   prestamoEstaRecordado,
@@ -70,8 +72,9 @@ function supabaseFalso(prestamo) {
     const fila = () => (
       tabla === 'prestamos'
         ? { ...prestamo, ...(updates.at(-1)?.estado ? updates.at(-1) : {}) }
-        : { id: 'n1' }
+        : { id: 'n1', nombre: 'Antonio', activo: true }
     );
+    const lista = () => (tabla === 'usuarios' ? [fila()] : [fila()]);
     const q = {
       select() { return q; },
       eq() { return q; },
@@ -85,7 +88,7 @@ function supabaseFalso(prestamo) {
       },
       insert() { return q; },
       single: async () => ({ data: fila(), error: null }),
-      then(ok, fail) { return Promise.resolve({ data: fila(), error: null }).then(ok, fail); },
+      then(ok, fail) { return Promise.resolve({ data: lista(), error: null }).then(ok, fail); },
     };
     return q;
   };
@@ -142,5 +145,24 @@ const alto = await desaprobarPrestamoPorEvaluacion(sb2, 'p2', {
 assert.equal(alto.ok, true);
 assert.equal(sb2.updates.at(-1).estado, 'rechazado');
 assert.equal(sb2.updates.at(-1).evaluacion_visto_bueno.porcentaje, 100);
+
+// El gerente puede dar visto bueno aunque el % esté bajo el mínimo.
+const sb3 = supabaseFalso({
+  id: 'p3',
+  estado: 'pendiente_visto_bueno',
+  nombre_empleado: 'Angela',
+  monto_original: 500,
+  sucursal_id: '3B3',
+});
+const override = await darVistoBuenoPrestamo(sb3, 'p3', {
+  user: gerente,
+  nombre: 'Andrés Marrero',
+  evaluacion: bajo,
+});
+assert.equal(override.ok, true);
+assert.equal(sb3.updates.at(-1).estado, ESTADO_ABB_FJBB);
+assert.equal(sb3.updates.at(-1).evaluacion_visto_bueno.porcentaje, 64);
+assert.equal(sb3.updates.at(-1).evaluacion_visto_bueno.override_bajo_minimo, true);
+assert.equal(sb3.updates.at(-1).evaluacion_visto_bueno.override_por, 'Andrés Marrero');
 
 console.log('fondoPrestamos.test.mjs ok');
