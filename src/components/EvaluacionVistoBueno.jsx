@@ -3,12 +3,30 @@ import {
   FACTORES_EVALUACION_PRESTAMO,
   MINIMO_VISTO_BUENO,
   PUNTAJE_EVALUACION,
-  accionTrasEvaluacion,
   calificarEvaluacionPrestamo,
   etiquetaOpcionEvaluacion,
   leerEvaluacionPrestamo,
 } from '../lib/evaluacionPrestamo.js';
+import { evaluarPrestamoEmpleadoAutomatico } from '../lib/evaluacionPrestamoAuto.js';
 import PortalFlotante from './PortalFlotante.jsx';
+
+function lineaDetalleFactor(id, detalle) {
+  if (!detalle) return '';
+  if (id === 'puntualidad') return `${detalle.retardos ?? 0} retardo(s)`;
+  if (id === 'asistencia') return `${detalle.faltas ?? 0} falta(s) · ${detalle.diasTrabajados ?? 0} día(s) trabajado(s)`;
+  if (id === 'faltantes') {
+    const t = Number(detalle.faltantes?.total) || 0;
+    return `$${t.toFixed(2)} (efectivo $${Number(detalle.faltantes?.efectivo || 0).toFixed(2)} · inv. $${Number(detalle.faltantes?.inventario || 0).toFixed(2)})`;
+  }
+  if (id === 'consumo') return `$${Number(detalle.consumo?.total || 0).toFixed(2)}`;
+  if (id === 'operacion') {
+    const pct = detalle.operacion?.pct;
+    const fuente = detalle.operacion?.fuente || '';
+    if (pct == null) return 'Sin datos recientes (se toma Buena)';
+    return `${pct}% · ${fuente === 'checklist' ? 'checklist' : 'evaluación operativa'}`;
+  }
+  return '';
+}
 
 export function EvaluacionVistoBuenoForm({ value = {}, onChange }) {
   const cal = calificarEvaluacionPrestamo(value);
@@ -44,12 +62,111 @@ export function EvaluacionVistoBuenoForm({ value = {}, onChange }) {
   );
 }
 
-export function VentanaVistoBuenoPrestamo({ prestamo, onCerrar, onConfirmar, onDesaprobar, procesando, error }) {
-  const [value, setValue] = useState({});
-  useEffect(() => { setValue({}); }, [prestamo?.id]);
+export function EvaluacionVistoBuenoResumen({ evaluacion }) {
+  const ev = leerEvaluacionPrestamo(evaluacion);
+  if (!ev) return <p className="muted" style={{ margin: '0.35rem 0 0', fontSize: '0.8rem' }}>Sin evaluación de visto bueno.</p>;
+  const catalogo = ev.catalogo || FACTORES_EVALUACION_PRESTAMO;
+  const ventana = ev.detalle?.ventana;
+  return (
+    <div style={{ marginTop: '0.35rem', fontSize: '0.8rem' }}>
+      <div style={{ fontWeight: 800, color: ev.aprobado ? '#1b7f3a' : 'var(--danger, #c0392b)' }}>
+        Evaluación {ev.porcentaje}%
+        {ev.automatica ? ' · automática' : ''}
+        {ev.aprobado ? ` · cumple ${ev.minimo || MINIMO_VISTO_BUENO}%` : ` · bajo ${ev.minimo || MINIMO_VISTO_BUENO}%`}
+      </div>
+      {ventana ? (
+        <p className="muted" style={{ margin: '0.2rem 0 0', fontSize: '0.75rem' }}>
+          Ventana {ventana.desde} → {ventana.hasta}
+        </p>
+      ) : null}
+      <ul style={{ margin: '0.25rem 0 0', paddingLeft: '1.1rem' }}>
+        {catalogo.map((f) => {
+          const extra = lineaDetalleFactor(f.id, ev.detalle);
+          return (
+            <li key={f.id}>
+              {f.label}: <strong>{etiquetaOpcionEvaluacion(ev.factores[f.id]) || '—'}</strong>
+              {extra ? <span className="muted"> · {extra}</span> : null}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * Ventana de visto bueno: muestra evaluación automática (o la calcula) y deja
+ * la solicitud abierta para rechazar o dar visto bueno (≥ 80%).
+ */
+export function VentanaVistoBuenoPrestamo({
+  prestamo,
+  supabase,
+  onCerrar,
+  onConfirmar,
+  onDesaprobar,
+  procesando,
+  error,
+}) {
+  const [evaluacion, setEvaluacion] = useState(null);
+  const [cargando, setCargando] = useState(false);
+  const [errorLocal, setErrorLocal] = useState('');
+
+  useEffect(() => {
+    let cancel = false;
+    setErrorLocal('');
+    const guardada = leerEvaluacionPrestamo(prestamo?.evaluacion_visto_bueno);
+    if (guardada?.completo) {
+      setEvaluacion({
+        ...guardada,
+        automatica: guardada.automatica !== false,
+        detalle: guardada.detalle,
+      });
+      return undefined;
+    }
+    if (!prestamo || !supabase) {
+      setEvaluacion(null);
+      return undefined;
+    }
+    setCargando(true);
+    (async () => {
+      const res = await evaluarPrestamoEmpleadoAutomatico(supabase, {
+        empleado: {
+          id: prestamo.usuario_id,
+          nombre: prestamo.nombre_empleado,
+          sucursal_id: prestamo.sucursal_id,
+        },
+        sucursal: prestamo.sucursal_id,
+      });
+      if (cancel) return;
+      setCargando(false);
+      if (!res.ok) {
+        setErrorLocal(res.error || 'No se pudo calcular la evaluación.');
+        setEvaluacion(null);
+        return;
+      }
+      setEvaluacion(res.evaluacion);
+      try {
+        await supabase
+          .from('prestamos')
+          .update({ evaluacion_visto_bueno: res.evaluacion })
+          .eq('id', prestamo.id);
+      } catch {
+        /* ignore */
+      }
+    })();
+    return () => { cancel = true; };
+  }, [prestamo?.id, prestamo?.evaluacion_visto_bueno, supabase]);
+
   if (!prestamo) return null;
-  const cal = calificarEvaluacionPrestamo(value);
-  const accion = accionTrasEvaluacion(cal);
+  const cal = evaluacion
+    ? {
+      completo: true,
+      aprobado: evaluacion.aprobado ?? (Number(evaluacion.porcentaje) + 0.001 >= MINIMO_VISTO_BUENO),
+      porcentaje: evaluacion.porcentaje,
+    }
+    : { completo: false, aprobado: false, porcentaje: 0 };
+  const puedeVisto = cal.completo && cal.aprobado;
+
   return (
     <PortalFlotante>
       <div className="anuncio-pos-backdrop" role="dialog" aria-modal="true" aria-labelledby="eval-visto-titulo" style={{ zIndex: 12030 }}>
@@ -60,17 +177,35 @@ export function VentanaVistoBuenoPrestamo({ prestamo, onCerrar, onConfirmar, onD
           <p style={{ margin: '0 0 0.75rem' }}>
             {prestamo.nombre_empleado} · ${Number(prestamo.monto_original || 0).toFixed(2)}
           </p>
-          <EvaluacionVistoBuenoForm value={value} onChange={setValue} />
-          {error ? <p style={{ color: 'var(--danger)', margin: '0.55rem 0 0', fontSize: '0.85rem' }}>{error}</p> : null}
-          <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.85rem' }}>
+          <p className="muted" style={{ margin: '0 0 0.55rem', fontSize: '0.8rem' }}>
+            Evaluación automática (retardos, faltas, faltantes, consumo y checklist).
+            La solicitud queda abierta: puedes rechazar o dar el visto bueno si llega al {MINIMO_VISTO_BUENO}%.
+          </p>
+          {cargando ? (
+            <p className="muted" style={{ margin: 0 }}>Calculando evaluación…</p>
+          ) : (
+            <EvaluacionVistoBuenoResumen evaluacion={evaluacion || prestamo.evaluacion_visto_bueno} />
+          )}
+          {(error || errorLocal) ? (
+            <p style={{ color: 'var(--danger)', margin: '0.55rem 0 0', fontSize: '0.85rem' }}>{error || errorLocal}</p>
+          ) : null}
+          <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.85rem', flexWrap: 'wrap' }}>
             <button
               type="button"
               className="btn btn-primary"
-              disabled={procesando || accion === 'esperar'}
-              onClick={() => (accion === 'desaprobar' ? onDesaprobar?.(value) : onConfirmar?.(value))}
-              style={accion === 'desaprobar' ? { background: '#b91c1c', borderColor: '#b91c1c', color: '#fff' } : undefined}
+              disabled={procesando || cargando || !puedeVisto}
+              onClick={() => onConfirmar?.(evaluacion)}
             >
-              {accion === 'desaprobar' ? 'Desaprobar' : 'Dar visto bueno'}
+              Dar visto bueno
+            </button>
+            <button
+              type="button"
+              className="btn"
+              disabled={procesando || cargando || !cal.completo}
+              onClick={() => onDesaprobar?.(evaluacion)}
+              style={{ background: '#b91c1c', borderColor: '#b91c1c', color: '#fff' }}
+            >
+              Rechazar
             </button>
             <button type="button" className="btn btn-ghost" disabled={procesando} onClick={onCerrar}>
               Cancelar
@@ -79,24 +214,5 @@ export function VentanaVistoBuenoPrestamo({ prestamo, onCerrar, onConfirmar, onD
         </div>
       </div>
     </PortalFlotante>
-  );
-}
-
-export function EvaluacionVistoBuenoResumen({ evaluacion }) {
-  const ev = leerEvaluacionPrestamo(evaluacion);
-  if (!ev) return <p className="muted" style={{ margin: '0.35rem 0 0', fontSize: '0.8rem' }}>Sin evaluación de visto bueno.</p>;
-  return (
-    <div style={{ marginTop: '0.35rem', fontSize: '0.8rem' }}>
-      <div style={{ fontWeight: 800, color: ev.aprobado ? '#1b7f3a' : 'var(--danger, #c0392b)' }}>
-        Evaluación {ev.porcentaje}%
-      </div>
-      <ul style={{ margin: '0.25rem 0 0', paddingLeft: '1.1rem' }}>
-        {FACTORES_EVALUACION_PRESTAMO.map((f) => (
-          <li key={f.id}>
-            {f.label}: <strong>{etiquetaOpcionEvaluacion(ev.factores[f.id]) || '—'}</strong>
-          </li>
-        ))}
-      </ul>
-    </div>
   );
 }

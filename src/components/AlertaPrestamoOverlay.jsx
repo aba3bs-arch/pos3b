@@ -21,8 +21,9 @@ import {
   resumenFondoPrestamos,
 } from '../lib/fondoPrestamos.js';
 import { fmtMonto } from '../lib/consultasUi.js';
-import { accionTrasEvaluacion, calificarEvaluacionPrestamo } from '../lib/evaluacionPrestamo.js';
-import { EvaluacionVistoBuenoForm, EvaluacionVistoBuenoResumen } from './EvaluacionVistoBueno.jsx';
+import { MINIMO_VISTO_BUENO, leerEvaluacionPrestamo } from '../lib/evaluacionPrestamo.js';
+import { evaluarPrestamoEmpleadoAutomatico } from '../lib/evaluacionPrestamoAuto.js';
+import { EvaluacionVistoBuenoResumen } from './EvaluacionVistoBueno.jsx';
 import PortalFlotante from './PortalFlotante.jsx';
 
 function pasoDe(prestamo, user) {
@@ -52,7 +53,8 @@ export default function AlertaPrestamoOverlay({ supabase, user, sucursal }) {
   const [capital, setCapital] = useState(0);
   const [procesando, setProcesando] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
-  const [respuestas, setRespuestas] = useState({});
+  const [evaluacion, setEvaluacion] = useState(null);
+  const [cargandoEval, setCargandoEval] = useState(false);
   const timerRef = useRef(null);
   const puede = puedeDarVistoBuenoPrestamo(user)
     || puedeAutorizarPrestamoAbbFjbb(user)
@@ -115,16 +117,66 @@ export default function AlertaPrestamoOverlay({ supabase, user, sucursal }) {
 
   const prestamoId = prestamo?.id || '';
   useEffect(() => {
-    setRespuestas({});
     setErrorMsg('');
-  }, [prestamoId]);
+    let cancel = false;
+    const paso = pasoDe(prestamo, user);
+    if (!prestamo || paso !== 'visto') {
+      setEvaluacion(null);
+      setCargandoEval(false);
+      return undefined;
+    }
+    const guardada = leerEvaluacionPrestamo(prestamo.evaluacion_visto_bueno);
+    if (guardada?.completo) {
+      setEvaluacion({
+        ...guardada,
+        automatica: guardada.automatica !== false,
+        detalle: guardada.detalle,
+      });
+      setCargandoEval(false);
+      return undefined;
+    }
+    setCargandoEval(true);
+    (async () => {
+      const res = await evaluarPrestamoEmpleadoAutomatico(supabase, {
+        empleado: {
+          id: prestamo.usuario_id,
+          nombre: prestamo.nombre_empleado,
+          sucursal_id: prestamo.sucursal_id,
+        },
+        sucursal: prestamo.sucursal_id,
+      });
+      if (cancel) return;
+      setCargandoEval(false);
+      if (!res.ok) {
+        setErrorMsg(res.error || 'No se pudo calcular la evaluación.');
+        setEvaluacion(null);
+        return;
+      }
+      setEvaluacion(res.evaluacion);
+      try {
+        await supabase
+          .from('prestamos')
+          .update({ evaluacion_visto_bueno: res.evaluacion })
+          .eq('id', prestamo.id);
+      } catch {
+        /* ignore */
+      }
+    })();
+    return () => { cancel = true; };
+  }, [prestamoId, prestamo, supabase, user]);
 
   if (!prestamo) return null;
   const paso = pasoDe(prestamo, user);
   if (!paso) return null;
-  const calificacion = calificarEvaluacionPrestamo(respuestas);
   const monto = Number(prestamo.monto_original) || 0;
   const alcanza = capital + 0.001 >= monto;
+  const cal = evaluacion
+    ? {
+      completo: true,
+      aprobado: evaluacion.aprobado ?? (Number(evaluacion.porcentaje) + 0.001 >= MINIMO_VISTO_BUENO),
+    }
+    : { completo: false, aprobado: false };
+  const puedeVisto = cal.completo && cal.aprobado;
 
   const recordar = (minutos) => {
     const hasta = recordarPrestamo(user?.id, prestamo.id, minutos);
@@ -135,19 +187,21 @@ export default function AlertaPrestamoOverlay({ supabase, user, sucursal }) {
     timerRef.current = setTimeout(() => { void cargar(); }, espera);
   };
 
-  const confirmar = async () => {
+  const confirmar = async (accion) => {
     if (procesando) return;
     setErrorMsg('');
     setProcesando(true);
-    const opts = { user, nombre: user?.nombre, evaluacion: respuestas };
-    const accion = paso === 'visto' ? accionTrasEvaluacion(calificacion) : paso;
-    const res = accion === 'desaprobar'
-      ? await desaprobarPrestamoPorEvaluacion(supabase, prestamo.id, opts)
-      : accion === 'visto'
-        ? await darVistoBuenoPrestamo(supabase, prestamo.id, opts)
-        : paso === 'autorizar'
-          ? await autorizarPrestamoAbbFjbb(supabase, prestamo.id, opts)
-          : await desembolsarPrestamo(supabase, prestamo.id, opts);
+    const opts = { user, nombre: user?.nombre, evaluacion };
+    let res;
+    if (paso === 'visto' && accion === 'desaprobar') {
+      res = await desaprobarPrestamoPorEvaluacion(supabase, prestamo.id, opts);
+    } else if (paso === 'visto') {
+      res = await darVistoBuenoPrestamo(supabase, prestamo.id, opts);
+    } else if (paso === 'autorizar') {
+      res = await autorizarPrestamoAbbFjbb(supabase, prestamo.id, opts);
+    } else {
+      res = await desembolsarPrestamo(supabase, prestamo.id, opts);
+    }
     setProcesando(false);
     if (!res.ok) {
       setErrorMsg(res.error || 'No se pudo registrar.');
@@ -190,7 +244,14 @@ export default function AlertaPrestamoOverlay({ supabase, user, sucursal }) {
           </div>
           {paso === 'visto' && (
             <div style={{ marginTop: '0.75rem' }}>
-              <EvaluacionVistoBuenoForm value={respuestas} onChange={setRespuestas} />
+              <p className="muted" style={{ margin: '0 0 0.45rem', fontSize: '0.8rem' }}>
+                Evaluación automática. Puedes rechazar o dar visto bueno si llega al {MINIMO_VISTO_BUENO}%.
+              </p>
+              {cargandoEval ? (
+                <p className="muted" style={{ margin: 0 }}>Calculando evaluación…</p>
+              ) : (
+                <EvaluacionVistoBuenoResumen evaluacion={evaluacion || prestamo.evaluacion_visto_bueno} />
+              )}
             </div>
           )}
           {paso === 'autorizar' && <EvaluacionVistoBuenoResumen evaluacion={prestamo.evaluacion_visto_bueno} />}
@@ -201,20 +262,37 @@ export default function AlertaPrestamoOverlay({ supabase, user, sucursal }) {
             </p>
           )}
           {errorMsg && <p style={{ color: 'var(--danger)', margin: '0.55rem 0 0', fontSize: '0.85rem' }}>{errorMsg}</p>}
-          <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.85rem' }}>
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={procesando || (paso === 'desembolso' && !alcanza) || (paso === 'visto' && accionTrasEvaluacion(calificacion) === 'esperar')}
-              onClick={() => void confirmar()}
-              style={paso === 'visto' && accionTrasEvaluacion(calificacion) === 'desaprobar'
-                ? { background: '#b91c1c', borderColor: '#b91c1c', color: '#fff' }
-                : undefined}
-            >
-              {paso === 'visto'
-                ? (accionTrasEvaluacion(calificacion) === 'desaprobar' ? 'Desaprobar' : 'Dar visto bueno')
-                : paso === 'autorizar' ? 'Autorizar' : 'Desembolsar'}
-            </button>
+          <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.85rem', flexWrap: 'wrap' }}>
+            {paso === 'visto' ? (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={procesando || cargandoEval || !puedeVisto}
+                  onClick={() => void confirmar('visto')}
+                >
+                  Dar visto bueno
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={procesando || cargandoEval || !cal.completo}
+                  onClick={() => void confirmar('desaprobar')}
+                  style={{ background: '#b91c1c', borderColor: '#b91c1c', color: '#fff' }}
+                >
+                  Rechazar
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={procesando || (paso === 'desembolso' && !alcanza)}
+                onClick={() => void confirmar(paso)}
+              >
+                {paso === 'autorizar' ? 'Autorizar' : 'Desembolsar'}
+              </button>
+            )}
           </div>
           <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginTop: '0.65rem' }}>
             <button type="button" className="btn btn-ghost" style={{ fontSize: '0.8rem' }} onClick={() => recordar(15)}>Recuérdame en 15 min</button>
