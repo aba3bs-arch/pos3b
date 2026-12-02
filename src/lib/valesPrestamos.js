@@ -35,6 +35,8 @@ import {
 import { asegurarCamposSinReservadoOPin } from './reservadoAdminPrincipal.js';
 import { ESTADOS_PRESTAMO_EMPLEADO_LISTA, ESTADO_VISTO_BUENO, registrarReingresoNomina } from './fondoPrestamos.js';
 import { esPrestamoArrendatario } from './beneficiariosExternos.js';
+import { evaluarPrestamoEmpleadoAutomatico } from './evaluacionPrestamoAuto.js';
+import { textoEvaluacionPrestamo } from './evaluacionPrestamo.js';
 
 /**
  * ¿La tabla realmente no existe? (no confundir con columna faltante).
@@ -799,22 +801,59 @@ export async function registrarPrestamo(supabase, row, opts = {}) {
   if (faltaTabla) return { ok: false, error: AVISO_FALTA_CONTABILIDAD };
   if (error) return { ok: false, error: error.message };
 
-  const prestamo = { ...data, omitir_corte: omitirCorte, area_corte: data.area_corte ?? areaCorte };
+  let prestamo = { ...data, omitir_corte: omitirCorte, area_corte: data.area_corte ?? areaCorte };
 
   if (estado === ESTADO_VISTO_BUENO) {
+    let evaluacionAuto = null;
+    try {
+      const empleadoEval = {
+        id: row.usuario_id || null,
+        nombre: row.nombre_empleado,
+        sucursal_id: row.sucursal_id,
+        ...(opts.empleado || {}),
+      };
+      const ev = await evaluarPrestamoEmpleadoAutomatico(supabase, {
+        empleado: empleadoEval,
+        sucursal: row.sucursal_id,
+        empleados: opts.empleados || null,
+      });
+      if (ev.ok && ev.evaluacion) {
+        evaluacionAuto = ev.evaluacion;
+        const upd = await supabase
+          .from('prestamos')
+          .update({ evaluacion_visto_bueno: evaluacionAuto })
+          .eq('id', prestamo.id)
+          .select('*')
+          .single();
+        if (!upd.error && upd.data) {
+          prestamo = { ...prestamo, ...upd.data, omitir_corte: true };
+        } else {
+          prestamo = { ...prestamo, evaluacion_visto_bueno: evaluacionAuto };
+        }
+      }
+    } catch {
+      /* la solicitud sigue abierta aunque falle la evaluación */
+    }
+    const pctTxt = evaluacionAuto
+      ? ` · evaluación automática ${evaluacionAuto.porcentaje}%`
+      : '';
+    const detalleEval = evaluacionAuto ? `\n${textoEvaluacionPrestamo(evaluacionAuto)}` : '';
     await crearNotificacion(supabase, {
       sucursal_id: row.sucursal_id,
       tipo: TIPOS_NOTIF.PRESTAMO_VISTO_BUENO,
       ref_tabla: 'prestamos',
       ref_id: prestamo.id,
       titulo: `Préstamo · visto bueno · ${row.nombre_empleado}`,
-      mensaje: `$${monto.toFixed(2)} · no va a corte ni a contabilidad. Falta visto bueno del gerente o del administrador principal.`,
+      mensaje: `$${monto.toFixed(2)} · no va a corte ni a contabilidad${pctTxt}. Falta visto bueno o rechazo del gerente o del administrador principal.${detalleEval}`,
     });
     return {
       ok: true,
       prestamo,
       pendiente: true,
-      mensaje: 'Préstamo registrado. No va a corte ni a contabilidad. Falta el visto bueno del gerente o del administrador principal.',
+      evaluacion: evaluacionAuto,
+      mensaje: evaluacionAuto
+        ? `Préstamo registrado. Evaluación automática ${evaluacionAuto.porcentaje}%. Queda abierto para visto bueno o rechazo.`
+        : 'Préstamo registrado. No va a corte ni a contabilidad. Falta el visto bueno del gerente o del administrador principal.',
       areaCorte: null,
       omitirCorte: true,
     };

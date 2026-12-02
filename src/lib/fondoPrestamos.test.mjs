@@ -98,10 +98,10 @@ function supabaseFalso(prestamo) {
 
 const bajo = {
   puntualidad: 'deficiente',
-  atencion: 'por_mejorar',
+  asistencia: 'deficiente',
+  faltantes: 'buena',
+  consumo: 'buena',
   operacion: 'buena',
-  valores: 'buena',
-  inventarios: 'deficiente',
 };
 const sb = supabaseFalso({
   id: 'p1',
@@ -118,18 +118,29 @@ const des = await desaprobarPrestamoPorEvaluacion(sb, 'p1', {
 assert.equal(des.ok, true);
 assert.equal(sb.updates[0].estado, 'rechazado');
 assert.equal(sb.updates[0].saldo, 0);
-assert.equal(sb.updates[0].evaluacion_visto_bueno.porcentaje, 56);
+assert.equal(sb.updates[0].evaluacion_visto_bueno.porcentaje, 64);
 
-const alto = await desaprobarPrestamoPorEvaluacion(sb, 'p1', {
+// Con evaluación alta también se puede rechazar (solicitud abierta).
+const sb2 = supabaseFalso({
+  id: 'p2',
+  estado: 'pendiente_visto_bueno',
+  nombre_empleado: 'Ana',
+  monto_original: 500,
+  sucursal_id: '3B3',
+});
+const alto = await desaprobarPrestamoPorEvaluacion(sb2, 'p2', {
   user: gerente,
   evaluacion: {
     puntualidad: 'excelente',
-    atencion: 'excelente',
+    asistencia: 'excelente',
+    faltantes: 'excelente',
+    consumo: 'excelente',
     operacion: 'excelente',
-    valores: 'excelente',
-    inventarios: 'excelente',
+    automatica: true,
   },
 });
-assert.equal(alto.ok, false);
+assert.equal(alto.ok, true);
+assert.equal(sb2.updates.at(-1).estado, 'rechazado');
+assert.equal(sb2.updates.at(-1).evaluacion_visto_bueno.porcentaje, 100);
 
 console.log('fondoPrestamos.test.mjs ok');

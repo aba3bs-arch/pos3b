@@ -854,6 +854,8 @@ export default function ValesPrestamos({ supabase, sucursal, user, irAPendientes
         areaCorte: omitirCorte ? null : prestEmpForm.areaCorte,
         omitirCorte,
         cadenaFondo: !arr,
+        empleado: emp || null,
+        empleados: empleadosPrestamo,
       },
     );
     if (!res.ok) return alert(res.error);
@@ -3480,6 +3482,7 @@ export default function ValesPrestamos({ supabase, sucursal, user, irAPendientes
       )}
       <VentanaVistoBuenoPrestamo
         prestamo={prestamoEnEvaluacion}
+        supabase={supabase}
         procesando={evalProcesando}
         error={evalError}
         onCerrar={() => { if (!evalProcesando) setPrestamoEnEvaluacion(null); }}

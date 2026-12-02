@@ -4,6 +4,7 @@ import { crearNotificacion, marcarNotificacionAtendida, TIPOS_NOTIF } from './co
 import {
   MINIMO_VISTO_BUENO,
   calificarEvaluacionPrestamo,
+  leerEvaluacionPrestamo,
   textoEvaluacionPrestamo,
 } from './evaluacionPrestamo.js';
 
@@ -165,9 +166,14 @@ export async function darVistoBuenoPrestamo(supabase, prestamoId, { user, nombre
     return { ok: false, error: 'El visto bueno lo da el gerente o el administrador principal.' };
   }
   if (!supabase || !prestamoId) return { ok: false, error: 'Préstamo inválido.' };
-  const cal = calificarEvaluacionPrestamo(evaluacion?.factores || evaluacion || {});
+  const leida = leerEvaluacionPrestamo(
+    evaluacion?.factores
+      ? evaluacion
+      : (evaluacion && typeof evaluacion === 'object' ? { factores: evaluacion, ...evaluacion } : evaluacion),
+  );
+  const cal = leida?.completo ? leida : calificarEvaluacionPrestamo(evaluacion?.factores || evaluacion || {});
   if (!cal.completo) {
-    return { ok: false, error: 'Califica los 5 factores para dar el visto bueno.' };
+    return { ok: false, error: 'Falta la evaluación automática del empleado para dar el visto bueno.' };
   }
   if (!cal.aprobado) {
     return {
@@ -185,6 +191,8 @@ export async function darVistoBuenoPrestamo(supabase, prestamoId, { user, nombre
     factores: cal.factores,
     porcentaje: cal.porcentaje,
     minimo: MINIMO_VISTO_BUENO,
+    automatica: evaluacion?.automatica === true || leida?.automatica === true,
+    detalle: evaluacion?.detalle || leida?.detalle || null,
   };
   const { data, error } = await actualizarPrestamo(supabase, prestamoId, {
     estado: ESTADO_ABB_FJBB,
@@ -225,21 +233,25 @@ export async function darVistoBuenoPrestamo(supabase, prestamoId, { user, nombre
   };
 }
 
-/** Evaluación completa por debajo del mínimo: el préstamo se rechaza y no sigue a ABB/FJBB. */
+/**
+ * Rechazo en el paso de visto bueno.
+ * Con evaluación automática la solicitud queda abierta: se puede rechazar aunque
+ * el porcentaje llegue al mínimo (criterio del gerente).
+ */
 export async function desaprobarPrestamoPorEvaluacion(supabase, prestamoId, { user, nombre, evaluacion } = {}) {
   if (!puedeDarVistoBuenoPrestamo(user)) {
     return { ok: false, error: 'La desaprobación la da el gerente o el administrador principal.' };
   }
   if (!supabase || !prestamoId) return { ok: false, error: 'Préstamo inválido.' };
+  const leida = leerEvaluacionPrestamo(
+    evaluacion?.factores
+      ? evaluacion
+      : (evaluacion && typeof evaluacion === 'object' ? { factores: evaluacion, ...evaluacion } : evaluacion),
+  );
   const cal = calificarEvaluacionPrestamo(evaluacion?.factores || evaluacion || {});
-  if (!cal.completo) {
-    return { ok: false, error: 'Califica los 5 factores para desaprobar.' };
-  }
-  if (cal.aprobado) {
-    return {
-      ok: false,
-      error: `La evaluación es ${cal.porcentaje}%. Con ${MINIMO_VISTO_BUENO}% o más se da el visto bueno.`,
-    };
+  const calFinal = leida?.completo ? leida : cal;
+  if (!calFinal.completo) {
+    return { ok: false, error: 'Falta la evaluación del empleado para rechazar.' };
   }
   const { data: p, error: e0 } = await supabase.from('prestamos').select('*').eq('id', prestamoId).single();
   if (e0 || !p) return { ok: false, error: 'Préstamo no encontrado.' };
@@ -247,11 +259,15 @@ export async function desaprobarPrestamoPorEvaluacion(supabase, prestamoId, { us
     return { ok: false, error: 'Este préstamo no está esperando visto bueno.' };
   }
   const quien = nombre || user?.nombre || 'Gerente';
-  const motivo = `Evaluación ${cal.porcentaje}%. El visto bueno pide al menos ${MINIMO_VISTO_BUENO}%.`;
+  const motivo = calFinal.aprobado
+    ? `Rechazado por ${quien} con evaluación ${calFinal.porcentaje}% (mínimo ${MINIMO_VISTO_BUENO}%).`
+    : `Evaluación ${calFinal.porcentaje}%. El visto bueno pide al menos ${MINIMO_VISTO_BUENO}%.`;
   const evaluacionGuardada = {
-    factores: cal.factores,
-    porcentaje: cal.porcentaje,
+    factores: calFinal.factores,
+    porcentaje: calFinal.porcentaje,
     minimo: MINIMO_VISTO_BUENO,
+    automatica: evaluacion?.automatica === true || leida?.automatica === true,
+    detalle: evaluacion?.detalle || leida?.detalle || null,
     desaprobado: true,
   };
   const { data, error } = await actualizarPrestamo(supabase, prestamoId, {

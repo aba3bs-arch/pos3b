@@ -1,5 +1,5 @@
 /** Mínimo para dar visto bueno y pasar el préstamo a ABB o FJBB. */
-export const MINIMO_VISTO_BUENO = 85;
+export const MINIMO_VISTO_BUENO = 80;
 
 /** Cada factor vale igual. Excelente 100, Buena 80, Deficiente o Por mejorar 40. */
 export const PUNTAJE_EVALUACION = {
@@ -14,7 +14,37 @@ const OPCION_BUENA = { id: 'buena', label: 'Buena' };
 const OPCION_DEFICIENTE = { id: 'deficiente', label: 'Deficiente' };
 const OPCION_POR_MEJORAR = { id: 'por_mejorar', label: 'Por mejorar' };
 
+/** Factores automáticos (retardos, faltas, faltantes, consumo, checklist). */
 export const FACTORES_EVALUACION_PRESTAMO = [
+  {
+    id: 'puntualidad',
+    label: 'Puntualidad (retardos)',
+    opciones: [OPCION_EXCELENTE, OPCION_BUENA, OPCION_DEFICIENTE],
+  },
+  {
+    id: 'asistencia',
+    label: 'Asistencia (faltas)',
+    opciones: [OPCION_EXCELENTE, OPCION_BUENA, OPCION_DEFICIENTE],
+  },
+  {
+    id: 'faltantes',
+    label: 'Faltantes',
+    opciones: [OPCION_EXCELENTE, OPCION_BUENA, OPCION_DEFICIENTE],
+  },
+  {
+    id: 'consumo',
+    label: 'Consumo',
+    opciones: [OPCION_EXCELENTE, OPCION_BUENA, OPCION_DEFICIENTE],
+  },
+  {
+    id: 'operacion',
+    label: 'Evaluación operativa (checklist)',
+    opciones: [OPCION_EXCELENTE, OPCION_BUENA, OPCION_POR_MEJORAR],
+  },
+];
+
+/** Factores manuales previos (solo para leer evaluaciones ya guardadas). */
+export const FACTORES_EVALUACION_PRESTAMO_LEGACY = [
   {
     id: 'puntualidad',
     label: 'Puntualidad y asistencia',
@@ -42,13 +72,55 @@ export const FACTORES_EVALUACION_PRESTAMO = [
   },
 ];
 
+function catalogoFactoresPara(factoresObj) {
+  if (!factoresObj || typeof factoresObj !== 'object') return FACTORES_EVALUACION_PRESTAMO;
+  const keys = Object.keys(factoresObj).filter((k) => factoresObj[k]);
+  const tieneNuevos = FACTORES_EVALUACION_PRESTAMO.every((f) => keys.includes(f.id) || f.id in factoresObj);
+  if (tieneNuevos && ('asistencia' in factoresObj || 'faltantes' in factoresObj || 'consumo' in factoresObj)) {
+    return FACTORES_EVALUACION_PRESTAMO;
+  }
+  const tieneLegacy = FACTORES_EVALUACION_PRESTAMO_LEGACY.every((f) => f.id in factoresObj);
+  if (tieneLegacy) return FACTORES_EVALUACION_PRESTAMO_LEGACY;
+  return FACTORES_EVALUACION_PRESTAMO;
+}
+
 export function etiquetaOpcionEvaluacion(opcionId) {
   const id = String(opcionId || '');
-  for (const factor of FACTORES_EVALUACION_PRESTAMO) {
+  for (const factor of [...FACTORES_EVALUACION_PRESTAMO, ...FACTORES_EVALUACION_PRESTAMO_LEGACY]) {
     const hit = factor.opciones.find((o) => o.id === id);
     if (hit) return hit.label;
   }
   return '';
+}
+
+/**
+ * Promedio de los factores del catálogo indicado.
+ * @returns {{ factores: object, porcentaje: number, completo: boolean, aprobado: boolean }}
+ */
+export function calificarEvaluacionPrestamo(respuestas = {}, catalogo = FACTORES_EVALUACION_PRESTAMO) {
+  const factoresDef = Array.isArray(catalogo) && catalogo.length
+    ? catalogo
+    : FACTORES_EVALUACION_PRESTAMO;
+  const factores = {};
+  let suma = 0;
+  let completo = true;
+  for (const factor of factoresDef) {
+    const opcion = String(respuestas?.[factor.id] || '');
+    const puntos = PUNTAJE_EVALUACION[opcion];
+    const valida = factor.opciones.some((o) => o.id === opcion) && Number.isFinite(puntos);
+    if (!valida) completo = false;
+    else suma += puntos;
+    factores[factor.id] = valida ? opcion : '';
+  }
+  const porcentaje = completo
+    ? Math.round((suma / factoresDef.length) * 10) / 10
+    : 0;
+  return {
+    factores,
+    porcentaje,
+    completo,
+    aprobado: completo && porcentaje + 0.001 >= MINIMO_VISTO_BUENO,
+  };
 }
 
 export function leerEvaluacionPrestamo(raw) {
@@ -64,37 +136,15 @@ export function leerEvaluacionPrestamo(raw) {
   if (!data || typeof data !== 'object') return null;
   const factores = data.factores && typeof data.factores === 'object' ? data.factores : null;
   if (!factores) return null;
-  const cal = calificarEvaluacionPrestamo(factores);
+  const catalogo = catalogoFactoresPara(factores);
+  const cal = calificarEvaluacionPrestamo(factores, catalogo);
   return {
     ...cal,
     porcentaje: Number.isFinite(Number(data.porcentaje)) ? Number(data.porcentaje) : cal.porcentaje,
-  };
-}
-
-/**
- * Promedio de los 5 factores. Sin las 5 calificaciones, no aprueba.
- * @returns {{ factores: object, porcentaje: number, completo: boolean, aprobado: boolean }}
- */
-export function calificarEvaluacionPrestamo(respuestas = {}) {
-  const factores = {};
-  let suma = 0;
-  let completo = true;
-  for (const factor of FACTORES_EVALUACION_PRESTAMO) {
-    const opcion = String(respuestas?.[factor.id] || '');
-    const puntos = PUNTAJE_EVALUACION[opcion];
-    const valida = factor.opciones.some((o) => o.id === opcion) && Number.isFinite(puntos);
-    if (!valida) completo = false;
-    else suma += puntos;
-    factores[factor.id] = valida ? opcion : '';
-  }
-  const porcentaje = completo
-    ? Math.round((suma / FACTORES_EVALUACION_PRESTAMO.length) * 10) / 10
-    : 0;
-  return {
-    factores,
-    porcentaje,
-    completo,
-    aprobado: completo && porcentaje + 0.001 >= MINIMO_VISTO_BUENO,
+    automatica: data.automatica === true,
+    detalle: data.detalle && typeof data.detalle === 'object' ? data.detalle : null,
+    minimo: Number.isFinite(Number(data.minimo)) ? Number(data.minimo) : MINIMO_VISTO_BUENO,
+    catalogo,
   };
 }
 
@@ -107,11 +157,14 @@ export function accionTrasEvaluacion(cal) {
 export function textoEvaluacionPrestamo(evaluacion) {
   const ev = leerEvaluacionPrestamo(evaluacion) || evaluacion;
   if (!ev?.factores) return '';
-  const lineas = FACTORES_EVALUACION_PRESTAMO.map((f) => {
+  const catalogo = ev.catalogo || catalogoFactoresPara(ev.factores);
+  const lineas = catalogo.map((f) => {
     const etiqueta = etiquetaOpcionEvaluacion(ev.factores[f.id]);
     return etiqueta ? `${f.label}: ${etiqueta}` : null;
   }).filter(Boolean);
   const pct = Number(ev.porcentaje);
-  const cabeza = Number.isFinite(pct) ? `Evaluación ${pct}%` : 'Evaluación';
+  const cabeza = Number.isFinite(pct)
+    ? `Evaluación ${pct}%${ev.automatica ? ' (automática)' : ''}`
+    : 'Evaluación';
   return [cabeza, ...lineas].join('\n');
 }
