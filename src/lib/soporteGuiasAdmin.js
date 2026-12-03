@@ -40,9 +40,9 @@ export const GUIAS_MODULOS = [
     modulos: ['Contratación'],
     claves: [
       ['contratacion', 5], ['vacante', 6], ['vacantes', 6], ['postulacion', 6], ['postulaciones', 6], ['aspirante', 5], ['candidato', 5], ['bolsa de trabajo', 7],
-      ['copiar enlace', 6], ['marcar entrevista', 7], ['guardar seguimiento', 7],
+      ['copiar enlace', 6], ['marcar entrevista', 7], ['guardar seguimiento', 7], ['revision', 7], ['revisar postulacion', 8], ['evaluacion', 5],
     ],
-    texto: 'Contabilidad → «Contratación» (Administrador). Marca las tiendas con vacante y usa «Copiar enlace» para compartir el portal de aspirantes. Abre una postulación y usa «Guardar seguimiento», «Marcar entrevista», «Aceptar» o «Rechazar». «Dar de alta en RH ABA3B» precarga el expediente y «Redirigir» la pasa a otro administrador.',
+    texto: 'Contabilidad → «Contratación» (Administrador). Marca las tiendas con vacante y usa «Copiar enlace» para compartir el portal de aspirantes. Abre una postulación y usa «Revisión» / «Revisar postulación» para leer datos, perfil laboral y FA3B-003 completa. También «Guardar seguimiento», «Marcar entrevista», «Aceptar» o «Rechazar». «Dar de alta en RH ABA3B» precarga el expediente y «Redirigir» la pasa a otro administrador.',
   },
   {
     id: 'configuracion',

@@ -21,7 +21,9 @@ import {
   FORM_CONTRATACION_VACIO,
   formRhDesdeSolicitudContratacion,
   calificarEvaluacionFa3b003,
+  detalleRevisionEvaluacion,
   listarPreguntasEvaluacionFa3b003,
+  textoOpcionEvaluacion,
   validarPerfilLaboral,
   decidirEstadoPostulacion,
   NOTA_HONESTIDAD_EVALUACION,
@@ -217,5 +219,25 @@ assert.equal(EVALUACION_SEGUNDOS_POR_PREGUNTA, 90, '90 s por pregunta: suficient
 assert.ok(EVALUACION_SEGUNDOS_POR_PREGUNTA < 120, 'evitar 2–3 min por pregunta');
 assert.equal(validarRespuestasEvaluacion({}).ok, true, 'en blanco cuenta como incorrecta al calificar, no bloquea envío');
 assert.equal(validarRespuestasEvaluacion(null).ok, false);
+
+// —— Revisión admin de evaluación ——
+const preguntaS1 = listarPreguntasEvaluacionFa3b003().find((p) => p.id === 's1q1');
+assert.equal(textoOpcionEvaluacion(preguntaS1, 'a'), '32');
+assert.equal(textoOpcionEvaluacion(preguntaS1, ''), 'Sin respuesta');
+
+const rev = detalleRevisionEvaluacion({
+  evaluacion_pct: perfecta.score_pct,
+  evaluacion_califica: true,
+  evaluacion: perfecta,
+});
+assert.equal(rev.sinDatos, false);
+assert.equal(rev.sinRespuestas, false);
+assert.equal(rev.califica, true);
+assert.equal(rev.secciones.length, 4);
+assert.equal(rev.secciones[0].items[0].respuestaTexto, '32');
+assert.equal(rev.secciones[0].items[0].ok, true);
+
+const revVacia = detalleRevisionEvaluacion({});
+assert.equal(revVacia.sinDatos, true);
 
 console.log('contratacion.test.mjs OK');

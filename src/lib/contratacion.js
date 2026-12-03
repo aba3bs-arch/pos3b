@@ -502,6 +502,67 @@ export function calificarEvaluacionFa3b003(respuestas = {}) {
   };
 }
 
+/** Texto legible de una opción de FA3B-003 (id → enunciado). */
+export function textoOpcionEvaluacion(pregunta, respuestaId) {
+  if (respuestaId == null || respuestaId === '') return 'Sin respuesta';
+  const opt = (pregunta?.opciones || []).find((o) => String(o.id) === String(respuestaId));
+  return opt?.texto || String(respuestaId);
+}
+
+/**
+ * Arma la revisión completa de FA3B-003 para el admin:
+ * secciones, pregunta, respuesta del aspirante y si fue correcta.
+ */
+export function detalleRevisionEvaluacion(solicitud) {
+  const ev = solicitud?.evaluacion && typeof solicitud.evaluacion === 'object'
+    ? solicitud.evaluacion
+    : null;
+  const respuestas = ev?.respuestas && typeof ev.respuestas === 'object' ? ev.respuestas : {};
+  const detalleMap = new Map(
+    (Array.isArray(ev?.detalle) ? ev.detalle : []).map((d) => [d.id, d]),
+  );
+
+  const secciones = EVALUACION_FA3B003.secciones.map((sec) => ({
+    id: sec.id,
+    titulo: sec.titulo,
+    gate: Boolean(sec.gate),
+    items: sec.preguntas.map((p) => {
+      const d = detalleMap.get(p.id);
+      const respId = d?.respuesta ?? respuestas[p.id] ?? null;
+      const ok = d?.ok != null ? Boolean(d.ok) : respuestaAceptada(p, respId);
+      return {
+        id: p.id,
+        texto: p.texto,
+        respuestaId: respId,
+        respuestaTexto: textoOpcionEvaluacion(p, respId),
+        ok,
+      };
+    }),
+  }));
+
+  const tieneDetalle = secciones.some((s) => s.items.some((it) => it.respuestaId != null && it.respuestaId !== ''));
+  const pct = solicitud?.evaluacion_pct != null
+    ? Number(solicitud.evaluacion_pct)
+    : (ev?.score_pct != null ? Number(ev.score_pct) : null);
+  const califica = solicitud?.evaluacion_califica != null
+    ? Boolean(solicitud.evaluacion_califica)
+    : (ev?.califica != null ? Boolean(ev.califica) : null);
+
+  return {
+    codigo: DOC_EVALUACION_CONTRATACION,
+    pct: Number.isFinite(pct) ? pct : null,
+    califica,
+    primeras5_correctas: ev?.primeras5_correctas ?? null,
+    primeras5_todas_mal: Boolean(ev?.primeras5_todas_mal),
+    correctas: ev?.correctas ?? null,
+    total: ev?.total ?? listarPreguntasEvaluacionFa3b003().length,
+    motivo: ev?.motivo || null,
+    secciones,
+    sinDatos: !ev && pct == null,
+    sinRespuestas: !tieneDetalle,
+  };
+}
+
 export function perfilLaboralVacio() {
   return { ...FORM_CONTRATACION_VACIO.perfil_laboral };
 }
