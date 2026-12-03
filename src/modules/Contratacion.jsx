@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../components/Icon.jsx';
 import EstatusContratacionAdmin from '../components/EstatusContratacionAdmin.jsx';
+import RevisionPostulacionModal from '../components/RevisionPostulacionModal.jsx';
 import { etiquetaEtapaActual } from '../lib/contratacionEstatus.js';
 import { esAdministradorPrincipal } from '../lib/adminPrincipal.js';
 import {
@@ -44,6 +45,7 @@ export default function Contratacion({ supabase, user, onNavigate }) {
   const [adminDestinoId, setAdminDestinoId] = useState('');
   const [guardando, setGuardando] = useState(false);
   const [copiado, setCopiado] = useState(false);
+  const [revisionAbierta, setRevisionAbierta] = useState(false);
   const [vacantesAbiertas, setVacantesAbiertas] = useState(() => leerVacantesAbiertasContratacion());
   const sucursalesOpts = useMemo(() => opcionesSucursalesContratacion(), []);
   /** Evita que un fetch viejo pise la selección actual al cambiar de aspirante. */
@@ -265,7 +267,10 @@ export default function Contratacion({ supabase, user, onNavigate }) {
               <button
                 key={row.id}
                 type="button"
-                onClick={() => setSel(row)}
+                onClick={() => {
+                  setRevisionAbierta(false);
+                  setSel(row);
+                }}
                 style={{
                   display: 'block',
                   width: '100%',
@@ -310,12 +315,24 @@ export default function Contratacion({ supabase, user, onNavigate }) {
                     }}
                   />
                 ) : null}
-                <div style={{ minWidth: 0 }}>
-                  <h3 style={{ margin: 0 }}>{nombreCompletoAspirante(sel)}</h3>
-                  <p className="muted" style={{ margin: '0.25rem 0 0', fontSize: '0.85rem' }}>
-                    {etiquetaTipoContratacion(sel.tipo)} · {etiquetaEstadoContratacion(sel.estado)}
-                    {sel.asignado_a_nombre ? ` · Asignado: ${sel.asignado_a_nombre}` : ''}
-                  </p>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', alignItems: 'flex-start', justifyContent: 'space-between' }}>
+                    <div style={{ minWidth: 0 }}>
+                      <h3 style={{ margin: 0 }}>{nombreCompletoAspirante(sel)}</h3>
+                      <p className="muted" style={{ margin: '0.25rem 0 0', fontSize: '0.85rem' }}>
+                        {etiquetaTipoContratacion(sel.tipo)} · {etiquetaEstadoContratacion(sel.estado)}
+                        {sel.asignado_a_nombre ? ` · Asignado: ${sel.asignado_a_nombre}` : ''}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-gold btn-sm"
+                      title="Lee la postulación completa, perfil laboral y evaluación FA3B-003"
+                      onClick={() => setRevisionAbierta(true)}
+                    >
+                      <Icon name="file" size={14} /> Revisión
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -358,19 +375,33 @@ export default function Contratacion({ supabase, user, onNavigate }) {
                     background: sel.evaluacion_califica ? 'rgba(34,197,94,0.08)' : 'rgba(185,28,28,0.06)',
                     border: '1px solid var(--border, #eee)',
                     fontSize: '0.85rem',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: '0.45rem',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
                   }}
                 >
-                  <strong>{DOC_EVALUACION_CONTRATACION}:</strong>{' '}
-                  {sel.evaluacion_pct != null ? `${sel.evaluacion_pct}%` : '—'}
-                  {' · '}
-                  {sel.evaluacion_califica ? 'Califica' : 'No califica'}
-                  {sel.evaluacion?.primeras5_todas_mal ? ' · primeras 5 mal' : ''}
-                  {sel.evaluacion?.primeras5_correctas != null
-                    ? ` · primeras 5: ${sel.evaluacion.primeras5_correctas}/5`
-                    : ''}
-                  {sel.evaluacion?.motivo ? (
-                    <div className="muted" style={{ marginTop: '0.25rem', fontSize: '0.8rem' }}>{sel.evaluacion.motivo}</div>
-                  ) : null}
+                  <div style={{ minWidth: 0, flex: '1 1 180px' }}>
+                    <strong>{DOC_EVALUACION_CONTRATACION}:</strong>{' '}
+                    {sel.evaluacion_pct != null ? `${sel.evaluacion_pct}%` : '—'}
+                    {' · '}
+                    {sel.evaluacion_califica ? 'Califica' : 'No califica'}
+                    {sel.evaluacion?.primeras5_todas_mal ? ' · primeras 5 mal' : ''}
+                    {sel.evaluacion?.primeras5_correctas != null
+                      ? ` · primeras 5: ${sel.evaluacion.primeras5_correctas}/5`
+                      : ''}
+                    {sel.evaluacion?.motivo ? (
+                      <div className="muted" style={{ marginTop: '0.25rem', fontSize: '0.8rem' }}>{sel.evaluacion.motivo}</div>
+                    ) : null}
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => setRevisionAbierta(true)}
+                  >
+                    Ver evaluación completa
+                  </button>
                 </div>
               )}
 
@@ -514,6 +545,12 @@ export default function Contratacion({ supabase, user, onNavigate }) {
           )}
         </div>
       </div>
+
+      <RevisionPostulacionModal
+        abierto={revisionAbierta && Boolean(sel)}
+        solicitud={sel}
+        onCerrar={() => setRevisionAbierta(false)}
+      />
     </div>
   );
 }
