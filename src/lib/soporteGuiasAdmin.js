@@ -265,7 +265,7 @@ export const GUIAS_MODULOS = [
     claves: [
       ['rc virtual', 7], ['rc garage', 7], ['rc abarrotes', 7], ['recibo recolecciones', 10], ['recibir recolecciones rc', 12], ['recibir recoleccion', 8], ['recibir recolecciones', 8], ['liquidar rc', 6], ['generar gasto', 5], ['pagare rc', 6],
     ],
-    texto: 'Contabilidad → «RC Virtual», «RC Garage» o «RC Abarrotes». Expande al recolector, revisa con «Ver ticket», y pulsa «Recibir $…» para agrupar la recepción; por línea puedes «Liquidar» o «Eliminar». Los pagarés están en la pestaña «Pagaré»: «Ticket», «Ticket ×2» y «Recibir» cuando llega el efectivo en tránsito. El administrador usa «Generar gasto» → «Confirmar gasto».',
+    texto: 'Contabilidad → «RC Virtual», «RC Garage» o «RC Abarrotes». Expande al recolector, revisa con «Ver ticket», y pulsa «Recibir $…» para agrupar la recepción; por línea puedes «Liquidar» o «Eliminar». Los pagarés están en la pestaña «Pagaré»: «Ticket», «Ticket ×2» y «Recibir» cuando llega el efectivo en tránsito. El administrador, el administrador principal o un gerente usan «Generar gasto» → «Confirmar gasto».',
   },
   {
     id: 'ie_libros',

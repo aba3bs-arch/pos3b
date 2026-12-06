@@ -3,12 +3,12 @@ import {
   claveRecolectorRVirtual,
   entregarCustodiaAAbb,
   esDestinoFinalRc,
-  esUsuarioAmr,
   etiquetaDestinoFinalRc,
   etiquetaIeRc,
   etiquetaModuloRc,
   fmtMonto,
   generarGastoRecoleccionRcVirtual,
+  puedeGenerarGastoRecoleccionRcVirtual,
   imprimirTicketRcVirtual,
   eliminarRecoleccionRcVirtual,
   liquidarRecoleccionRcVirtual,
@@ -79,7 +79,7 @@ export default function PanelRVirtual({ supabase, user, area = 'virtual', pestan
   const ieLbl = etiquetaIeRc(areaInicial);
   const moduloLbl = etiquetaModuloRc(areaInicial);
   const adminEsDestinoFinal = esDestinoFinalRc(adminNombre, areaInicial);
-  const adminEsAmr = esUsuarioAmr(adminNombre);
+  const adminPuedeGenerarGasto = puedeGenerarGastoRecoleccionRcVirtual(user);
   const adminPuedeEliminar = puedeEliminarPagare(adminNombre);
   const adminPuedeRecibir = puedeRecibirPagare(adminNombre);
   const miClave = claveRecolectorRVirtual(adminNombre);
@@ -368,7 +368,7 @@ export default function PanelRVirtual({ supabase, user, area = 'virtual', pestan
 
 
   const abrirGasto = (it) => {
-    if (!adminEsAmr || !it?.origenId) return;
+    if (!adminPuedeGenerarGasto || !it?.origenId) return;
     setGastoModal(it);
     setGastoMonto('');
     setGastoDesc('');
@@ -385,6 +385,7 @@ export default function PanelRVirtual({ supabase, user, area = 'virtual', pestan
       monto: gastoMonto,
       descripcion: gastoDesc,
       usuarioNombre: adminNombre,
+      user,
     });
     setTrabajando('');
     if (!res.ok) {
@@ -430,8 +431,8 @@ export default function PanelRVirtual({ supabase, user, area = 'virtual', pestan
             </>
           )}
           <strong> Liquidar / borrar</strong> en cada línea: si aún no pasó a {ieLbl}, registra ingresos y egresos pendientes; luego sale de la bandeja.
-          {adminEsAmr
-            ? ' Como AMR puedes Generar gasto sobre una recolección: se descuenta del efectivo y queda registrado en la misma línea.'
+          {adminPuedeGenerarGasto
+            ? ' Como administrador o gerente puedes Generar gasto sobre una recolección: se descuenta del efectivo y queda registrado en la misma línea.'
             : ''}
           {adminEsDestinoFinal
             ? ` Tú eres ${destinoLbl}: al recibir quedan en tu cuenta`
@@ -929,7 +930,7 @@ export default function PanelRVirtual({ supabase, user, area = 'virtual', pestan
                                             {imprimiendo === String(it.origenId) ? 'Abriendo…' : 'Ver ticket'}
                                           </button>
                                         ) : null}
-                                        {adminEsAmr && it.origen === 'corte' && it.origenId ? (
+                                        {adminPuedeGenerarGasto && it.origen === 'corte' && it.origenId ? (
                                           <button
                                             type="button"
                                             className="btn btn-ghost"

@@ -18,15 +18,33 @@ import {
   resolverOCrearCuentaRt,
   transferirEntreCuentasRt,
 } from './rtCuentas.js';
+import { normalizarRol, tienePrivilegiosCompletos } from './roles.js';
 
 function round2(n) {
   return Math.round((Number(n) || 0) * 100) / 100;
 }
 
-/** Usuario AMR / Andrés: puede generar gastos sobre recolecciones en RC Virtual. */
+/** Alias histórico AMR / Andrés / Marrero (misma persona). */
 export function esUsuarioAmr(nombre) {
-  return nombreCoincidePatrones(nombre, ['amr', 'andres', 'andrés']);
+  return nombreCoincidePatrones(nombre, ['amr', 'andres', 'andrés', 'marrero']);
 }
+
+/**
+ * Quién puede «Generar gasto» sobre una recolección en RC Virtual / Garage / Abarrotes:
+ * administrador (incl. principal), gerente, AMR / Andrés.
+ */
+export function puedeGenerarGastoRecoleccionRcVirtual(userOrNombre) {
+  if (userOrNombre == null || userOrNombre === '') return false;
+  if (typeof userOrNombre === 'string') {
+    return esUsuarioAmr(userOrNombre);
+  }
+  if (tienePrivilegiosCompletos(userOrNombre)) return true;
+  if (esUsuarioAmr(userOrNombre.nombre)) return true;
+  return normalizarRol(userOrNombre.rol) === 'Gerente';
+}
+
+export const AVISO_SOLO_ADMIN_GERENTE_GASTO_RC =
+  'Solo el administrador, el administrador principal o un gerente pueden generar gastos sobre recolecciones.';
 
 export const AVISO_FALTA_R_VIRTUAL =
   'Ejecuta en Supabase: supabase/fix_r_virtual_custodia.sql para RC Virtual.';
@@ -754,12 +772,6 @@ export async function liquidarRecoleccionRcVirtual(supabase, { origenId, adminNo
 }
 
 /**
- * AMR genera un gasto descontándolo del efectivo de una recolección pendiente en RC Virtual.
- * El bruto para IE (efectivo + gastos) se mantiene; el gasto queda registrado en la misma línea.
- * Si la recolección ya está aprobada en IE, el egreso aparece al recargar el panel.
- */
-
-/**
  * Eliminar / rechazar recolección en RC Virtual (AMR, ABB, JLBB, FJBB).
  * Sale de la bandeja sin registrar ingresos en IE VIRTUAL.
  */
@@ -816,15 +828,23 @@ export async function eliminarRecoleccionRcVirtual(supabase, { origenId, adminNo
   return { ok: true, origenId: id, monto: montoCorteRecoleccion(row) };
 }
 
+/**
+ * Genera un gasto descontándolo del efectivo de una recolección pendiente en RC.
+ * Admin / admin principal / gerente (y AMR). El bruto para IE (efectivo + gastos) se mantiene.
+ */
 export async function generarGastoRecoleccionRcVirtual(supabase, {
   origenId,
   monto,
   descripcion,
   usuarioNombre,
+  user = null,
 } = {}) {
   if (!supabase) return { ok: false, error: 'Sin conexión.' };
-  if (!esUsuarioAmr(usuarioNombre)) {
-    return { ok: false, error: 'Solo el usuario AMR puede generar gastos sobre recolecciones.' };
+  const actor = user && typeof user === 'object'
+    ? user
+    : { nombre: usuarioNombre, rol: null };
+  if (!puedeGenerarGastoRecoleccionRcVirtual(actor)) {
+    return { ok: false, error: AVISO_SOLO_ADMIN_GERENTE_GASTO_RC };
   }
   const id = String(origenId || '').trim();
   if (!id) return { ok: false, error: 'Indica la recolección.' };
@@ -832,6 +852,7 @@ export async function generarGastoRecoleccionRcVirtual(supabase, {
   if (!(m > 0)) return { ok: false, error: 'Indica un monto mayor a cero.' };
   const desc = String(descripcion || '').trim();
   if (!desc) return { ok: false, error: 'Describe el gasto.' };
+  const nombreActor = String(usuarioNombre || actor.nombre || '').trim() || 'Admin';
 
   const { data: row, error: errGet } = await supabase
     .from('cortes_contabilidad_cierres')
@@ -870,11 +891,11 @@ export async function generarGastoRecoleccionRcVirtual(supabase, {
         subcategoria: mod === 'abarrotes' ? 'RC ABARROTES' : 'RC VIRTUAL',
         comentario,
         monto: m,
-        usuario_nombre: usuarioNombre || 'AMR',
+        usuario_nombre: nombreActor,
         cerrado: true,
         estado_aprobacion: 'aprobado',
-        solicitado_por: usuarioNombre || null,
-        aprobado_por: usuarioNombre || null,
+        solicitado_por: nombreActor,
+        aprobado_por: nombreActor,
         aprobado_at: new Date().toISOString(),
       },
     ])
