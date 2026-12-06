@@ -8,12 +8,14 @@ import {
   esRecoleccionGarageDeAgosto,
   esRecoleccionTemporalGarage,
   esRecoleccionYaEnIeVirtual,
+  esUsuarioAmr,
   etiquetaDestinoFinalRc,
   etiquetaIeRc,
   etiquetaModuloRc,
   itemBandejaDesdeCorte,
   normalizarAreaRc,
   omitirRecoleccionBandejaGarage,
+  puedeGenerarGastoRecoleccionRcVirtual,
 } from './rVirtual.js';
 
 assert.equal(normalizarAreaRc('garage'), 'garage');
@@ -226,5 +228,38 @@ assert.equal(custodiaEsDeArea({ tipo_item: 'Recolección Garage' }, 'virtual'), 
 assert.equal(custodiaEsDeArea({ tipo_item: 'Recolección Abarrotes' }, 'abarrotes'), true);
 assert.equal(custodiaEsDeArea({ tipo_item: 'Recolección Abarrotes' }, 'virtual'), false);
 assert.equal(custodiaEsDeArea({ tipo_item: 'Préstamo entre áreas' }, 'virtual'), true);
+
+assert.equal(esUsuarioAmr('AMR'), true);
+assert.equal(esUsuarioAmr('Andrés Marrero'), true);
+assert.equal(esUsuarioAmr('Marrero'), true);
+assert.equal(esUsuarioAmr('Francisco'), false);
+
+assert.equal(puedeGenerarGastoRecoleccionRcVirtual('AMR'), true);
+assert.equal(puedeGenerarGastoRecoleccionRcVirtual({
+  rol: 'Administrador',
+  nombre: 'Administrador principal',
+  es_admin_principal: true,
+}), true);
+assert.equal(puedeGenerarGastoRecoleccionRcVirtual({
+  rol: 'Administrador',
+  nombre: 'Francisco',
+}), true);
+assert.equal(puedeGenerarGastoRecoleccionRcVirtual({
+  rol: 'Gerente',
+  nombre: 'Luis Gerente',
+}), true);
+assert.equal(puedeGenerarGastoRecoleccionRcVirtual({
+  rol: 'Gerente',
+  nombre: 'Andrés Marrero',
+}), true);
+assert.equal(puedeGenerarGastoRecoleccionRcVirtual({
+  rol: 'Cajero',
+  nombre: 'Juan',
+}), false);
+assert.equal(puedeGenerarGastoRecoleccionRcVirtual({
+  rol: 'Supervisor',
+  nombre: 'Ana',
+}), false);
+assert.equal(puedeGenerarGastoRecoleccionRcVirtual(null), false);
 
 console.log('rVirtual.test.mjs ok');
