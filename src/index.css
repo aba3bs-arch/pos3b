@@ -2938,25 +2938,11 @@ table.data th {
   --navidad-marca: url("/navidad-marca.svg");
 }
 
-[data-tema='navidad'] .app-shell,
-[data-tema='navidad'] .login-shell {
-  position: relative;
-  isolation: isolate;
-}
-
-[data-tema='navidad'] .app-shell {
-  background: var(--surface);
-  color: var(--text);
-}
-
-[data-tema='navidad'] .login-shell {
-  background: var(--login-bg);
-}
-
-[data-tema='navidad'] .app-shell::before,
-[data-tema='navidad'] .login-shell::before {
+/* La marca va fija detrás de toda la app. No se pinta dentro del menú:
+   el cajón es position:fixed y un ::before en el shell lo angostaba y lo tapaba. */
+[data-tema='navidad']::before {
   content: '';
-  position: absolute;
+  position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
@@ -2966,11 +2952,19 @@ table.data th {
   opacity: 0.16;
 }
 
-[data-tema='navidad'] .app-sidebar,
-[data-tema='navidad'] .app-main,
-[data-tema='navidad'] .login-card {
+[data-tema='navidad'] .app-shell,
+[data-tema='navidad'] .login-shell {
   position: relative;
   z-index: 1;
+}
+
+[data-tema='navidad'] .app-shell {
+  background: transparent;
+  color: var(--text);
+}
+
+[data-tema='navidad'] .login-shell {
+  background: var(--login-bg);
 }
 
 [data-tema='navidad'] .login-card,

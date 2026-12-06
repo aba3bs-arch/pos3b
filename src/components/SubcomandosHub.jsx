@@ -30,6 +30,7 @@ export default function SubcomandosHub({ titulo, subtitulo, items, onSelect, col
               type="button"
               className="card subcmd-hub-btn"
               onClick={() => onSelect(item.id)}
+              onPointerDown={() => sonidoMenuNavegacion()}
               onMouseEnter={() => sonidoMenuNavegacion()}
               title={ayuda}
               aria-label={`${item.label}. ${ayuda}`}

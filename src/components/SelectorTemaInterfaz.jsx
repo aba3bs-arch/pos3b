@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { sonidoMenuNavegacion } from '../lib/sonidosPos.js';
 import {
   EVENTO_TEMA_INTERFAZ,
   TEMAS_INTERFAZ,
@@ -45,6 +46,8 @@ export default function SelectorTemaInterfaz({ compact = false }) {
             key={t.id}
             type="button"
             className={`tema-card${activo ? ' tema-card--activo' : ''}`}
+            onPointerDown={() => sonidoMenuNavegacion(t.id)}
+            onMouseEnter={() => sonidoMenuNavegacion(t.id)}
             onClick={() => elegir(t.id)}
             title={t.desc}
           >
