@@ -10,8 +10,18 @@ function ctx() {
       return null;
     }
   }
-  if (audioCtx?.state === 'suspended') audioCtx.resume().catch(() => {});
   return audioCtx;
+}
+
+function gestoDeAudio() {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.userActivation) {
+      return navigator.userActivation.isActive;
+    }
+  } catch {
+    /* ignore */
+  }
+  return true;
 }
 
 function tono(freq, dur = 0.08, vol = 0.12, type = 'sine') {
@@ -30,15 +40,102 @@ function tono(freq, dur = 0.08, vol = 0.12, type = 'sine') {
   o.stop(t + dur);
 }
 
-export function sonidoMenuNavegacion() {
-  if (!leerConfigAudio().sonidoMenu) return;
-  tono(520, 0.06, 0.1);
-  setTimeout(() => tono(680, 0.05, 0.08), 40);
+/** Un motivo distinto por carátula. Navidad camina una frase de campanas. */
+const MOTIVOS_MENU = {
+  clasico: { tipo: 'par', onda: 'sine', vol: 0.2, notas: [520, 680] },
+  nocturno: { tipo: 'nota', onda: 'sine', vol: 0.16, dur: 0.18, notas: [196, 233, 175, 220] },
+  garage: { tipo: 'nota', onda: 'square', vol: 0.09, dur: 0.06, notas: [147, 196, 165, 220] },
+  virtual: { tipo: 'nota', onda: 'triangle', vol: 0.16, dur: 0.09, notas: [659, 784, 988, 1175] },
+  minimal: { tipo: 'nota', onda: 'sine', vol: 0.12, dur: 0.04, notas: [1320] },
+  mostrador: { tipo: 'nota', onda: 'triangle', vol: 0.16, dur: 0.12, notas: [349, 440, 523, 392] },
+  navidad: { tipo: 'campana', vol: 0.18, dur: 0.32, notas: [523, 659, 587, 784, 523, 698, 659, 880] },
+};
+
+let pasoMenu = 0;
+let ultimoMenu = 0;
+
+export function motivoMenuDeTema(id) {
+  return MOTIVOS_MENU[id] || MOTIVOS_MENU.clasico;
 }
 
-/** Desbloquea AudioContext tras un gesto (abrir cámara); en iOS/Android hace falta. */
+function temaActivo() {
+  try {
+    return document.documentElement?.getAttribute('data-tema') || 'clasico';
+  } catch {
+    return 'clasico';
+  }
+}
+
+function campana(freq, dur = 0.26, vol = 0.07) {
+  const c = ctx();
+  if (!c) return;
+  const t = c.currentTime;
+  const g = c.createGain();
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  g.connect(c.destination);
+  [freq, freq * 2.01].forEach((f, i) => {
+    const o = c.createOscillator();
+    o.type = i === 0 ? 'sine' : 'triangle';
+    o.frequency.value = f;
+    o.connect(g);
+    o.start(t);
+    o.stop(t + dur);
+  });
+}
+
+function reproducirMotivo(motivo) {
+  const ahora = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  if (ahora - ultimoMenu < 80) return;
+  ultimoMenu = ahora;
+  if (motivo.tipo === 'par') {
+    tono(motivo.notas[0], 0.07, motivo.vol, motivo.onda);
+    setTimeout(() => tono(motivo.notas[1], 0.06, motivo.vol * 0.85, motivo.onda), 45);
+    return;
+  }
+  const nota = motivo.notas[pasoMenu % motivo.notas.length];
+  pasoMenu += 1;
+  if (motivo.tipo === 'campana') campana(nota, motivo.dur, motivo.vol);
+  else tono(nota, motivo.dur, motivo.vol, motivo.onda);
+}
+
+/**
+ * Sonido al pasar el mouse o al pulsar un comando.
+ * `temaId` opcional: la tarjeta de carátula suena con SU motivo, no con el tema ya activo.
+ * El navegador ignora el audio hasta un clic; el primer pase del mouse no suena, el clic sí.
+ */
+export function sonidoMenuNavegacion(temaId) {
+  if (!leerConfigAudio().sonidoMenu) return;
+  const c = ctx();
+  if (!c) return;
+  const motivo = motivoMenuDeTema(temaId || temaActivo());
+  if (c.state === 'running') {
+    reproducirMotivo(motivo);
+    return;
+  }
+  if (!gestoDeAudio()) return;
+  c.resume()
+    .then(() => {
+      if (c.state === 'running') reproducirMotivo(motivo);
+    })
+    .catch(() => {});
+}
+
+/** Desbloquea AudioContext tras un gesto (clic, abrir cámara); en iOS/Android hace falta. */
 export function prepararAudioPos() {
-  ctx();
+  const c = ctx();
+  if (c?.state === 'suspended') c.resume().catch(() => {});
+}
+
+let audioDesbloqueado = false;
+
+/** El primer clic de la sesión deja el audio listo para los pases del mouse. */
+export function instalarDesbloqueoAudio() {
+  if (audioDesbloqueado || typeof window === 'undefined') return;
+  audioDesbloqueado = true;
+  const unlock = () => prepararAudioPos();
+  window.addEventListener('pointerdown', unlock, { passive: true });
+  window.addEventListener('keydown', unlock);
 }
 
 function vibrarEscaneo() {

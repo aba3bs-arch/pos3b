@@ -29,6 +29,7 @@ export default function AppSidebarNav({
           key={m}
           type="button"
           onClick={() => ir(m)}
+          onPointerDown={() => vista !== m && sonidoMenuNavegacion()}
           onMouseEnter={() => vista !== m && sonidoMenuNavegacion()}
           className={`btn btn-ghost nav-btn${vista === m ? ' nav-btn-active' : ''}`}
           style={{ color: vista === m ? colorDeModulo(m) : 'var(--muted)' }}
@@ -41,6 +42,7 @@ export default function AppSidebarNav({
         <button
           type="button"
           onClick={() => ir(VISTA_HUB_ESTADISTICAS)}
+          onPointerDown={() => vista !== VISTA_HUB_ESTADISTICAS && !estadisticasActiva && sonidoMenuNavegacion()}
           onMouseEnter={() => vista !== VISTA_HUB_ESTADISTICAS && !estadisticasActiva && sonidoMenuNavegacion()}
           className={`btn btn-ghost nav-btn${estadisticasActiva ? ' nav-btn-active' : ''}`}
           style={{ color: estadisticasActiva ? COLOR_ESTADISTICAS : 'var(--muted)' }}
@@ -53,6 +55,7 @@ export default function AppSidebarNav({
         <button
           type="button"
           onClick={() => ir(subContabilidad.length === 1 ? subContabilidad[0] : VISTA_HUB_CONTABILIDAD)}
+          onPointerDown={() => vista !== VISTA_HUB_CONTABILIDAD && !contabilidadActiva && sonidoMenuNavegacion()}
           onMouseEnter={() => vista !== VISTA_HUB_CONTABILIDAD && !contabilidadActiva && sonidoMenuNavegacion()}
           className={`btn btn-ghost nav-btn${contabilidadActiva ? ' nav-btn-active' : ''}`}
           style={{ color: contabilidadActiva ? COLOR_CONTABILIDAD : 'var(--muted)' }}

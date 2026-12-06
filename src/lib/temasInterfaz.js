@@ -7,6 +7,12 @@ export const TEMA_DEFAULT = 'clasico';
 /** Carátulas / interfaces disponibles en el POS. */
 export const TEMAS_INTERFAZ = [
   {
+    id: 'navidad',
+    label: 'Navidad',
+    desc: 'Verde, rojo y dorado — la carátula queda detrás del texto',
+    accent: '#166534',
+  },
+  {
     id: 'clasico',
     label: 'Clásico 3B',
     desc: 'Dorado, azul y oliva — identidad Las 3B',
