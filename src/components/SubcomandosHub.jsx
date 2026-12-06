@@ -1,5 +1,6 @@
 import React from 'react';
 import Icon from './Icon.jsx';
+import { sonidoMenuNavegacion } from '../lib/sonidosPos.js';
 
 /** Lista de botones; al elegir uno se muestra su contenido en el módulo padre.
  *  `desc` visible siempre; `ayuda` (más detalle) aparece al pasar el mouse. */
@@ -29,6 +30,7 @@ export default function SubcomandosHub({ titulo, subtitulo, items, onSelect, col
               type="button"
               className="card subcmd-hub-btn"
               onClick={() => onSelect(item.id)}
+              onMouseEnter={() => sonidoMenuNavegacion()}
               title={ayuda}
               aria-label={`${item.label}. ${ayuda}`}
             >
