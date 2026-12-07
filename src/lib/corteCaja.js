@@ -417,6 +417,7 @@ export async function guardarCorte(supabase, corte, usuarioId = null) {
       turnoId: corte.turno_id,
       turnoNombre: corte.turno_nombre,
       totalVentas: corte.totalVentas ?? corte.total_ventas,
+      electronico: corte.electronico,
     });
   } catch (err) {
     syncAbarrotes = { ok: false, error: err?.message || String(err) };
@@ -507,6 +508,7 @@ export async function corregirCorte(supabase, corte, usuarioId = null, corteId =
       turnoId: corte.turno_id,
       turnoNombre: corte.turno_nombre,
       totalVentas: corte.totalVentas ?? corte.total_ventas,
+      electronico: corte.electronico,
       clavesReemplazar,
     });
   } catch (err) {
