@@ -313,6 +313,23 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
     lecturaOk.current = true;
     let nextEstado = estRes.estado || {};
     const nextGastos = gasRes.data || [];
+    if (modulo === 'abarrotes') {
+      try {
+        const { hidratarVentaAbarrotesDesdeCortesCaja } = await import('../corteCajaSyncAbarrotes.js');
+        const hid = await hidratarVentaAbarrotesDesdeCortesCaja(
+          supabase,
+          sucursal,
+          nextEstado,
+          histRes.data || [],
+        );
+        if (hid?.cambio && hid.estado) {
+          nextEstado = hid.estado;
+          await guardarEstadoCorte(supabase, sucursal, modulo, nextEstado);
+        }
+      } catch (err) {
+        console.warn('[abarrotes-venta]', err);
+      }
+    }
     if (modulo === 'virtual' && !nextEstado.turno_sesion) {
       const sesion = resolverTurnoSesion(nextEstado, nextGastos);
       if (sesion) {

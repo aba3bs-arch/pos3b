@@ -10,6 +10,9 @@ import {
   turnoCanonVentaPos,
   estadoSinVentasYaCerradas,
   turnoVentaYaCerrado,
+  ventaPendientePorCorteCaja,
+  aplicarPendienteEnEstadoAbierto,
+  tarjetaPendientePorCorteCaja,
 } from './corteCajaSyncAbarrotes.js';
 
 test('clave estable por fecha y turno', () => {
@@ -322,4 +325,63 @@ test('clavesReemplazar quita la clave vieja al corregir', () => {
   assert.equal(corr.venta, 518);
   assert.equal(corr.venta_pos_por_corte['2026-11-25|uuid-viejo'], undefined);
   assert.equal(corr.venta_pos_por_corte['2026-11-25|diurno'], 518);
+});
+
+test('3B2: el nocturno corregido se ve en el corte abierto si el cierre solo tomó el diurno', () => {
+  const cierres = [
+    {
+      folio: 'AB-259',
+      created_at: '2026-12-07T04:56:50Z',
+      turno: 'Turno nocturno',
+      detalle: {
+        tipo_cierre: 'cierre_operativo',
+        venta: 1470,
+        venta_pos_por_corte: { '2026-12-06|diurno': 1470, '2026-12-06|nocturno': 519 },
+      },
+    },
+    {
+      folio: 'AB-258',
+      created_at: '2026-12-06T13:59:26Z',
+      detalle: {
+        tipo_cierre: 'cierre_operativo',
+        venta: 2539,
+        venta_pos_por_corte: { '2026-12-05|nocturno': 2539 },
+      },
+    },
+    {
+      folio: 'CGA-00024',
+      created_at: '2026-12-07T06:59:59Z',
+      turno: 'Corte general',
+      detalle: { tipo_cierre: 'cierre_diario', venta: 4093, venta_pos_por_corte: {} },
+    },
+  ];
+  const cortes = [
+    { fecha: '2026-12-06', turno_id: 'diurno', turno_nombre: 'Turno diurno', total_ventas: 1470, created_at: '2026-12-07T04:55:11Z' },
+    { fecha: '2026-12-06', turno_id: 'nocturno', turno_nombre: 'Turno nocturno', total_ventas: 1890, electronico: 231, created_at: '2026-12-07T04:54:01Z' },
+    { fecha: '2026-12-05', turno_id: 'nocturno', total_ventas: 2539, created_at: '2026-12-06T13:58:31Z' },
+  ];
+  const pendiente = ventaPendientePorCorteCaja(cortes, cierres);
+  assert.deepEqual(pendiente, { '2026-12-06|nocturno': 1890 });
+  assert.equal(tarjetaPendientePorCorteCaja(cortes, pendiente, cierres), 231);
+  assert.equal(turnoVentaYaCerrado('2026-12-06|nocturno', cierres), false);
+  assert.equal(turnoVentaYaCerrado('2026-12-06|diurno', cierres), true);
+  const { estado, cambio } = aplicarPendienteEnEstadoAbierto(
+    { folio: 'AB-260', venta: 0, tarjeta: 0, venta_pos_por_corte: {}, caja_anterior: -5873 },
+    pendiente,
+    231,
+  );
+  assert.equal(cambio, true);
+  assert.equal(estado.venta, 1890);
+  assert.equal(estado.tarjeta, 231);
+  assert.equal(estado.caja_anterior, -5873);
+  assert.equal(estado.venta_pos_por_corte['2026-12-06|nocturno'], 1890);
+});
+
+test('una venta capturada a mano no se pisa con el corte de caja', () => {
+  const { estado, cambio } = aplicarPendienteEnEstadoAbierto(
+    { venta: 500, venta_pos_por_corte: {} },
+    { '2026-12-06|nocturno': 1890 },
+  );
+  assert.equal(cambio, false);
+  assert.equal(estado.venta, 500);
 });
