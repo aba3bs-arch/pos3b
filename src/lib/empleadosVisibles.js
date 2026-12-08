@@ -1,6 +1,6 @@
 import { listarSucursalesOperativas, normalizarCodigoTienda, esSucursalNoVenta } from '../constants/sucursales.js';
 import { BENEFICIARIOS_VALES, slugBeneficiarioVale, AREAS_CONTABILIDAD } from './contabilidadConstants.js';
-import { normalizarRol, puedeGestionarUsuarios } from './roles.js';
+import { esAndresMarrero, normalizarRol, puedeGestionarUsuarios } from './roles.js';
 import {
   esTurnoAmbos,
   parseTurnoHorario,
@@ -15,6 +15,17 @@ import {
 
 /** Máximo de empleados fijos (tipo tienda) activos por sucursal operativa. */
 export const MAX_EMPLEADOS_POR_TIENDA = 2;
+
+/**
+ * Andrés Marrero (ficha con apellido), no el alias «AMR» ni el admin principal oculto.
+ * Debe poder salir como beneficiario de vales/préstamos aunque el rol o tipo estén mal tipados.
+ */
+export function esFichaAndresMarreroVisible(empleado) {
+  if (!empleado || empleado.activo === false) return false;
+  if (empleado.es_admin_principal === true) return false;
+  if (esFichaAmrAlias(empleado)) return false;
+  return esAndresMarrero(empleado);
+}
 
 /** Módulos de corte donde Misael / Luis Enrique aparecen en EMPLEADO (con PIN en consumo). */
 export const MODULOS_CORTE_CONSUMO_PIN = new Set(['abarrotes', 'virtual']);
@@ -177,6 +188,8 @@ export function empleadosParaPrestamosEmpleado(empleados, sucursalActiva, actorR
     return (empleados || [])
       .filter((e) => {
         if (!e || e.activo === false || esFichaAmrAlias(e)) return false;
+        if (e.es_admin_principal === true) return false;
+        if (esFichaAndresMarreroVisible(e)) return true;
         if (normalizarRol(e.rol) === 'Administrador') return false;
         const tipo = resolverTipoEmpleado(e);
         return tipo === 'tienda' || tipo === 'indirecto';
@@ -187,6 +200,7 @@ export function empleadosParaPrestamosEmpleado(empleados, sucursalActiva, actorR
   return (empleados || [])
     .filter((e) => {
       if (!e || e.activo === false || esFichaAmrAlias(e)) return false;
+      if (e.es_admin_principal === true) return false;
       if (normalizarRol(e.rol) === 'Administrador') return false;
       if (resolverTipoEmpleado(e) !== 'tienda') return false;
       return normalizarCodigoTienda(e.sucursal_id) === suc;
@@ -244,6 +258,8 @@ export function resolverTipoEmpleado(e) {
     .toLowerCase();
   const suc = normalizarCodigoTienda(e?.sucursal_id);
   const rol = normalizarRol(e?.rol);
+  // Andrés Marrero (ficha visible) opera desde MAIN; no tratarlo como piso.
+  if (esFichaAndresMarreroVisible({ ...e, activo: true })) return 'indirecto';
   if (suc && !esSucursalNoVenta(suc) && rol !== 'Administrador') {
     if (rol === 'Cajero' || rol === 'Repartidor') return 'tienda';
     // Turno de piso en tienda operativa: no ocultar aunque el alta diga indirecto.
@@ -832,6 +848,7 @@ export function empleadosParaNominaGlobal(empleados, { bajasEnPeriodo = null } =
  * Catálogo de beneficiarios para vales:
  * - fijos históricos (Luis Enrique / Misael / Gonzalo) con área de corte por defecto
  * - todo el personal indirecto / MAIN activo (sin administradores)
+ * - Andrés Marrero (ficha visible; el alias AMR sigue oculto)
  */
 export function listarBeneficiariosVales(empleados = []) {
   const out = [];
@@ -850,8 +867,10 @@ export function listarBeneficiariosVales(empleados = []) {
 
   for (const e of empleados || []) {
     if (!e || e.activo === false || esFichaAmrAlias(e)) continue;
-    if (normalizarRol(e.rol) === 'Administrador') continue;
-    if (!esEmpleadoIndirectoOMain(e)) continue;
+    if (e.es_admin_principal === true) continue;
+    const esAndres = esFichaAndresMarreroVisible(e);
+    if (!esAndres && normalizarRol(e.rol) === 'Administrador') continue;
+    if (!esAndres && !esEmpleadoIndirectoOMain(e)) continue;
     const areaRaw = String(e.nomina_pagador || '').toLowerCase();
     const area = AREAS_CONTABILIDAD.includes(areaRaw) ? areaRaw : null;
     // Preferir id fijo si coincide con placeholder
