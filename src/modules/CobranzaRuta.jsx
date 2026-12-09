@@ -291,6 +291,16 @@ export default function CobranzaRuta({ supabase, user, sucursal, embedded = fals
     return Math.round(n * 100) / 100;
   }, [montoPagarStr]);
 
+  // Al marcar/desmarcar folios, proponer el total como monto editable.
+  // El cajero baja ese número para un cobro parcial (FIFO); vacío = aún no hay selección.
+  useEffect(() => {
+    if (!(totalFoliosSel > 0) || !idsSeleccionados.length) {
+      setMontoPagarStr('');
+      return;
+    }
+    setMontoPagarStr(String(totalFoliosSel));
+  }, [totalFoliosSel, idsSeleccionados.length]);
+
   const toggleFolio = (id) => {
     const sid = String(id);
     setFoliosSel((prev) => {
@@ -357,8 +367,10 @@ export default function CobranzaRuta({ supabase, user, sucursal, embedded = fals
     if (!grupoSel || !idsSeleccionados.length) {
       return alert('Marca al menos un folio para pagar.');
     }
-    const monto = montoPagarNum > 0 ? montoPagarNum : totalFoliosSel;
-    if (!(monto > 0)) return;
+    if (!(montoPagarNum > 0)) {
+      return alert('Ingresa el monto a cobrar (puedes bajarlo para un abono parcial).');
+    }
+    const monto = montoPagarNum;
     if (monto > totalFoliosSel + 0.009) {
       return alert(`El monto no puede superar los folios marcados (${fmtMonto(totalFoliosSel)}).`);
     }
@@ -478,8 +490,8 @@ export default function CobranzaRuta({ supabase, user, sucursal, embedded = fals
         <p className="muted" style={{ margin: '0.35rem 0 0', fontSize: '0.85rem' }}>
           Cajero: <strong>{cajero.nombre || '—'}</strong>.
           {verTodasLasTiendas
-            ? ' Central: toca una tienda, marca folios y/o escribe un monto (parcial FIFO).'
-            : ` Créditos de ${tiendaLabelActiva || sucActiva}: marca folios y/o escribe un monto (parcial FIFO).`}
+            ? ' Central: toca una tienda, marca folios y edita el Monto si solo vas a cobrar una parte (parcial FIFO).'
+            : ` Créditos de ${tiendaLabelActiva || sucActiva}: marca folios y edita el Monto si solo vas a cobrar una parte (parcial FIFO).`}
           {puedeEliminar ? ' · Admin: puedes eliminar folios marcados por error.' : ''}
         </p>
       </div>
@@ -734,10 +746,10 @@ export default function CobranzaRuta({ supabase, user, sucursal, embedded = fals
                 ? `${idsSeleccionados.length} · ${fmtMonto(totalFoliosSel)}`
                 : '—'}
             </strong>
-            {grupoSel && (montoPagarNum > 0 ? montoPagarNum : totalFoliosSel) > 0 ? (
+            {grupoSel && montoPagarNum > 0 ? (
               <>
                 {' · '}Después:{' '}
-                {fmtMonto(Math.max(0, Math.round((totalTienda - (montoPagarNum > 0 ? montoPagarNum : totalFoliosSel)) * 100) / 100))}
+                {fmtMonto(Math.max(0, Math.round((totalTienda - montoPagarNum) * 100) / 100))}
               </>
             ) : null}
           </span>
@@ -752,20 +764,21 @@ export default function CobranzaRuta({ supabase, user, sucursal, embedded = fals
               whiteSpace: 'nowrap',
               margin: 0,
             }}
-            title="Opcional · vacío = total marcado"
+            title="Edita este monto para cobrar solo una parte (abono parcial FIFO)"
           >
             Monto
             <input
               type="number"
               className="input"
+              inputMode="decimal"
               min="0"
               step="0.01"
-              max={totalFoliosSel || undefined}
               value={montoPagarStr}
               disabled={!grupoSel || !idsSeleccionados.length || guardando}
               onChange={(e) => setMontoPagarStr(e.target.value)}
-              style={{ width: 100, padding: '0.28rem 0.4rem', fontSize: '0.85rem' }}
-              placeholder={totalFoliosSel > 0 ? String(totalFoliosSel) : '0.00'}
+              style={{ width: 110, padding: '0.28rem 0.4rem', fontSize: '0.85rem' }}
+              placeholder="0.00"
+              aria-label="Monto a cobrar; bájalo para un abono parcial"
             />
           </label>
 
@@ -782,15 +795,18 @@ export default function CobranzaRuta({ supabase, user, sucursal, embedded = fals
           <button
             type="button"
             className="btn btn-primary btn-sm"
-            disabled={guardando || eliminando || !idsSeleccionados.length || !(totalFoliosSel > 0)}
+            disabled={guardando || eliminando || !idsSeleccionados.length || !(montoPagarNum > 0)}
             onClick={() => void pagar()}
             style={{ flexShrink: 0 }}
+            title={
+              montoPagarNum > 0 && montoPagarNum < totalFoliosSel - 0.001
+                ? 'Cobro parcial: el resto de los folios marcados queda pendiente'
+                : undefined
+            }
           >
             {guardando
               ? 'Enviando…'
-              : montoPagarNum > 0
-                ? `Solicitar cobro ${fmtMonto(montoPagarNum)}`
-                : `Solicitar cobro ${idsSeleccionados.length || 0}`}
+              : `Solicitar cobro ${fmtMonto(montoPagarNum || 0)}`}
           </button>
           {puedeEliminar && (
             <button
