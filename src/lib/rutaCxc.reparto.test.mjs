@@ -49,6 +49,21 @@ function cargo(id, monto, created_at) {
   assert.equal(r.partes[0].monto, 17.1);
 }
 
+// Monto fijo $1000 sobre dos folios de $1200: liquida el más viejo y deja $200 en el otro.
+{
+  const r = repartirMontoEntreCargos([
+    cargo('f1', 700, '2026-03-01T10:00:00Z'),
+    cargo('f2', 500, '2026-03-02T10:00:00Z'),
+  ], 1000);
+  assert.equal(r.ok, true);
+  assert.equal(r.partes.length, 2);
+  assert.deepEqual(
+    r.partes.map((p) => [p.cargo.id, p.monto, p.parcial]),
+    [['f1', 700, false], ['f2', 300, true]],
+  );
+  assert.equal(r.montoAplicado, 1000);
+}
+
 assert.equal(puedeEliminarCreditosRuta('Administrador'), true);
 assert.equal(puedeEliminarCreditosRuta('Cajero'), false);
 assert.equal(puedeEliminarCreditosRuta('Gerente'), false);

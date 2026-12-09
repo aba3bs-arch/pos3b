@@ -186,7 +186,12 @@ export default function CobranzaRuta({ supabase, user, sucursal, embedded = fals
   }, [cajero, cargarSolicitudes]);
 
   const idsEnAprobacion = useMemo(
-    () => new Set(solicitudes.filter(solicitudRequiereAccion).flatMap((x) => (x.movimiento_ids || []).map(String))),
+    () => new Set(solicitudes.filter(solicitudRequiereAccion).flatMap((x) => {
+      const raw = x.movimiento_ids;
+      if (Array.isArray(raw)) return raw.map(String);
+      if (raw == null || raw === '') return [];
+      return [String(raw)];
+    })),
     [solicitudes],
   );
 
@@ -250,19 +255,27 @@ export default function CobranzaRuta({ supabase, user, sucursal, embedded = fals
     [grupos, selTienda],
   );
 
-  // Al desplegar una tienda: marcar todos los folios (sin pisar si el usuario ya desmarcó alguno).
+  // Al desplegar una tienda: marcar los folios cobrables (varios juntos OK).
+  // No incluye los que ya esperan PIN del vendedor.
   useEffect(() => {
     if (!grupoSel?.items?.length) return;
     setFoliosSel((prev) => {
-      const ids = grupoSel.items.map((x) => String(x.id));
+      const ids = grupoSel.items
+        .map((x) => String(x.id))
+        .filter((id) => !idsEnAprobacion.has(id));
+      if (!ids.length) return prev.size ? new Set() : prev;
       const mismos = ids.length === prev.size && ids.every((id) => prev.has(id));
       if (mismos) return prev;
       const algunoDeTienda = ids.some((id) => prev.has(id));
-      if (algunoDeTienda && prev.size > 0 && prev.size < ids.length) return prev;
+      // Conserva una selección parcial hecha a mano (p. ej. 2 o 3 folios).
+      if (algunoDeTienda && prev.size > 0 && prev.size < ids.length) {
+        const limpia = new Set([...prev].filter((id) => ids.includes(id)));
+        return limpia.size === prev.size ? prev : limpia;
+      }
       if (prev.size === 0 || !algunoDeTienda) return new Set(ids);
       return prev;
     });
-  }, [grupoSel]);
+  }, [grupoSel, idsEnAprobacion]);
 
   const itemsMarcados = useMemo(() => {
     if (!grupoSel) return [];
@@ -324,7 +337,7 @@ export default function CobranzaRuta({ supabase, user, sucursal, embedded = fals
 
   const seleccionarTodosFolios = () => {
     if (!grupoSel) return;
-    marcarTodosFolios(grupoSel.items);
+    marcarTodosFolios(grupoSel.items.filter((m) => !idsEnAprobacion.has(String(m.id))));
   };
 
   const limpiarFoliosSel = () => setFoliosSel(new Set());
@@ -378,25 +391,38 @@ export default function CobranzaRuta({ supabase, user, sucursal, embedded = fals
     if (!grupoSel || !idsSeleccionados.length) {
       return alert('Marca al menos un folio para pagar.');
     }
+    // Varios folios juntos: si alguno ya espera PIN, se cobra el resto.
+    const idsLibres = idsSeleccionados.filter((id) => !idsEnAprobacion.has(String(id)));
+    const omitidos = idsSeleccionados.length - idsLibres.length;
+    if (!idsLibres.length) {
+      return alert('Todos los folios marcados ya esperan la aprobación del vendedor. Cancélalos en Solicitudes o desmárcalos.');
+    }
+    const itemsLibres = itemsMarcados.filter((m) => idsLibres.some((id) => String(id) === String(m.id)));
+    const totalLibres = Math.round(itemsLibres.reduce((s, m) => s + (Number(m.monto) || 0), 0) * 100) / 100;
     if (!(montoPagarNum > 0)) {
       return alert('Ingresa el monto a cobrar (puedes bajarlo para un abono parcial).');
     }
-    const monto = montoPagarNum;
-    if (monto > totalFoliosSel + 0.009) {
-      return alert(`El monto no puede superar los folios marcados (${fmtMonto(totalFoliosSel)}).`);
+    let monto = montoPagarNum;
+    if (omitidos > 0 && monto > totalLibres + 0.009) monto = totalLibres;
+    if (monto > totalLibres + 0.009) {
+      return alert(`El monto no puede superar los folios marcados (${fmtMonto(totalLibres)}).`);
     }
-    if (idsSeleccionados.some((id) => idsEnAprobacion.has(String(id)))) {
-      return alert('Alguno de los folios marcados ya espera la aprobación del vendedor. Cancela esa solicitud o desmárcalo.');
-    }
-    if (!confirm(
+    if (omitidos > 0) {
+      if (!confirm(
+        `${omitidos} folio(s) ya están en aprobación y se omitirán.\n`
+        + `Se solicitará el cobro de ${idsLibres.length} folio(s) por ${fmtMonto(monto)}. ¿Continuar?`,
+      )) return;
+    } else if (!confirm(
       `¿Solicitar el cobro de ${fmtMonto(monto)} de ${grupoSel.label}?\n`
-      + `${idsSeleccionados.length} folio(s) marcado(s) · ${fmtMonto(totalFoliosSel)}`
-      + (monto < totalFoliosSel - 0.001 ? ' · parcial FIFO' : '')
+      + `${idsLibres.length} folio(s) marcado(s) · ${fmtMonto(totalLibres)}`
+      + (monto < totalLibres - 0.001
+        ? `\nParcial FIFO: se descuenta ${fmtMonto(monto)} y queda ${fmtMonto(Math.round((totalLibres - monto) * 100) / 100)} en los folios.`
+        : '')
       + `\nSaldo tienda ${fmtMonto(totalTienda)}\n\n`
       + 'El vendedor de ruta recibirá un aviso y debe aprobarlo con su PIN. '
       + 'Hasta entonces no se registra gasto, efectivo ni abono.',
     )) return;
-    const firma = JSON.stringify([idsSeleccionados.map(String).sort(), monto, grupoSel.id || sucActiva, cajero?.nombre]);
+    const firma = JSON.stringify([idsLibres.map(String).sort(), monto, grupoSel.id || sucActiva, cajero?.nombre]);
     if (solicitudPago.current?.firma !== firma) {
       solicitudPago.current = { firma, id: crypto.randomUUID() };
     }
@@ -406,13 +432,13 @@ export default function CobranzaRuta({ supabase, user, sucursal, embedded = fals
     try {
       const sucPago = grupoSel.id || sucActiva;
       const sol = await solicitarCobroCreditos(supabase, {
-        movimientoIds: idsSeleccionados, monto, sucursal: sucPago, cajeroUser: cajero,
+        movimientoIds: idsLibres, monto, sucursal: sucPago, cajeroUser: cajero,
       });
       if (!sol.ok) {
         r = sol;
       } else if (sol.modo === 'directo') {
         r = await pagarCreditosRutaConPin(supabase, {
-          movimientoIds: idsSeleccionados,
+          movimientoIds: idsLibres,
           sucursal: sucPago,
           cajeroUser: cajero,
           montoPagar: monto,
@@ -431,7 +457,12 @@ export default function CobranzaRuta({ supabase, user, sucursal, embedded = fals
     solicitudPago.current = null;
     if (r.solicitadas) {
       const quienes = [...new Set(r.solicitadas.map((x) => x.vendedor_nombre).filter(Boolean))].join(', ');
-      alert(`Solicitud enviada a ${quienes || 'el vendedor'} por ${fmtMonto(monto)} · ${grupoSel.label}.\nEl pago se registra cuando el vendedor lo apruebe con su PIN.`);
+      const nFolios = r.solicitadas.reduce((s, x) => s + (Array.isArray(x.movimiento_ids) ? x.movimiento_ids.length : (x.folios?.length || 0)), 0);
+      alert(
+        `Solicitud enviada a ${quienes || 'el vendedor'} por ${fmtMonto(monto)} · ${grupoSel.label}`
+        + (nFolios > 1 ? ` · ${nFolios} folios juntos` : '')
+        + '.\nEl pago se registra cuando el vendedor lo apruebe con su PIN.',
+      );
       setFoliosSel(new Set());
       setMontoPagarStr('');
       await cargarSolicitudes();
@@ -501,8 +532,8 @@ export default function CobranzaRuta({ supabase, user, sucursal, embedded = fals
         <p className="muted" style={{ margin: '0.35rem 0 0', fontSize: '0.85rem' }}>
           Cajero: <strong>{cajero.nombre || '—'}</strong>.
           {verTodasLasTiendas
-            ? ' Central: toca una tienda, marca folios y edita el Monto si solo vas a cobrar una parte (parcial FIFO).'
-            : ` Créditos de ${tiendaLabelActiva || sucActiva}: marca folios y edita el Monto si solo vas a cobrar una parte (parcial FIFO).`}
+            ? ' Central: toca una tienda, marca 2 o 3 folios (o todos) y cóbralos juntos; baja el Monto solo si es abono parcial.'
+            : ` Créditos de ${tiendaLabelActiva || sucActiva}: marca 2 o 3 folios (o todos) y cóbralos juntos; baja el Monto solo si es abono parcial.`}
           {puedeEliminar ? ' · Admin: puedes eliminar folios marcados por error.' : ''}
         </p>
       </div>
@@ -759,8 +790,16 @@ export default function CobranzaRuta({ supabase, user, sucursal, embedded = fals
             </strong>
             {grupoSel && montoPagarNum > 0 ? (
               <>
-                {' · '}Después:{' '}
+                {' · '}Tienda:{' '}
                 {fmtMonto(Math.max(0, Math.round((totalTienda - montoPagarNum) * 100) / 100))}
+                {montoPagarNum < totalFoliosSel - 0.001 ? (
+                  <>
+                    {' · '}Queda en folios:{' '}
+                    <strong style={{ color: '#0f766e' }}>
+                      {fmtMonto(Math.round((totalFoliosSel - montoPagarNum) * 100) / 100)}
+                    </strong>
+                  </>
+                ) : null}
               </>
             ) : null}
           </span>
@@ -775,7 +814,7 @@ export default function CobranzaRuta({ supabase, user, sucursal, embedded = fals
               whiteSpace: 'nowrap',
               margin: 0,
             }}
-            title="Edita este monto para cobrar solo una parte (abono parcial FIFO)"
+            title="Monto fijo a cobrar: se descuenta de los folios marcados en orden (FIFO). Ej. $1000 de $1200 deja $200 en el último folio."
           >
             Monto
             <input
@@ -789,7 +828,7 @@ export default function CobranzaRuta({ supabase, user, sucursal, embedded = fals
               onChange={(e) => setMontoPagarStr(e.target.value)}
               style={{ width: 110, padding: '0.28rem 0.4rem', fontSize: '0.85rem' }}
               placeholder="0.00"
-              aria-label="Monto a cobrar; bájalo para un abono parcial"
+              aria-label="Monto fijo a cobrar; se descuenta FIFO de los folios marcados"
             />
           </label>
 
