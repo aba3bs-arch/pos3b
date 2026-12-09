@@ -82,6 +82,29 @@ export function agruparPartesPorVendedor(partes, vendedorPorCargo) {
 
 export const esCreditoDeRecoleccion = (cargo) => String(cargo?.carga_id || '').startsWith('rec:');
 
+/**
+ * Normaliza `movimiento_ids` de una solicitud (jsonb / array / un solo id).
+ * Varios folios juntos deben llegar completos al pago atómico.
+ */
+export function idsMovimientoDeSolicitud(solicitud) {
+  const raw = solicitud?.movimiento_ids ?? solicitud?.movimientoIds;
+  if (Array.isArray(raw)) return [...new Set(raw.map(String).filter(Boolean))];
+  if (raw == null || raw === '') return [];
+  if (typeof raw === 'string') {
+    const t = raw.trim();
+    if (t.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(t);
+        if (Array.isArray(parsed)) return [...new Set(parsed.map(String).filter(Boolean))];
+      } catch {
+        /* texto suelto */
+      }
+    }
+    return t ? [t] : [];
+  }
+  return [String(raw)].filter(Boolean);
+}
+
 const REF_TABLA_APROB = 'ruta_cxc_aprobaciones';
 
 function normNombrePersona(s) {
@@ -288,8 +311,8 @@ export async function solicitarCobroCreditos(supabase, {
     if (!agrupado.ok) return agrupado;
 
     const abiertas = await listarSolicitudesAbiertasSucursal(supabase, suc);
-    const enUso = new Set(abiertas.flatMap((s) => (s.movimiento_ids || []).map(String)));
-    const choque = agrupado.grupos.flatMap((g) => g.movimientoIds).find((id) => enUso.has(id));
+    const enUso = new Set(abiertas.flatMap((s) => idsMovimientoDeSolicitud(s)));
+    const choque = agrupado.grupos.flatMap((g) => g.movimientoIds).find((id) => enUso.has(String(id)));
     if (choque) {
       return { ok: false, error: 'Ya hay una solicitud de cobro esperando aprobación para alguno de esos folios. Espera la respuesta del vendedor o cancélala.' };
     }
@@ -297,8 +320,9 @@ export async function solicitarCobroCreditos(supabase, {
     const filas = agrupado.grupos.map((g) => ({
       sucursal_id: suc,
       tienda: etiquetaTienda(suc) || suc,
-      movimiento_ids: g.movimientoIds,
-      folios: g.folios,
+      // jsonb array explícito: varios folios del mismo vendedor en una sola solicitud.
+      movimiento_ids: [...g.movimientoIds],
+      folios: [...g.folios],
       monto: g.monto,
       total_folios: g.totalFolios,
       parcial: g.parcial,
@@ -422,14 +446,22 @@ export async function aprobarSolicitudCobro(supabase, { solicitudId, pin, sesion
   }
   if (!reclamada) return { ok: false, error: 'La solicitud ya fue respondida.' };
 
+  const movimientoIds = idsMovimientoDeSolicitud(solicitud);
+  if (!movimientoIds.length) {
+    await supabase.from('ruta_cxc_aprobaciones').update({ estado: 'pendiente', resuelta_por: null, resuelta_at: null })
+      .eq('id', solicitud.id).eq('estado', 'aprobada').is('aplicada_at', null);
+    return { ok: false, error: 'La solicitud no trae folios para cobrar. Cancélala y vuelve a solicitar el cobro.' };
+  }
+
   let pago;
   try {
     pago = await pagar(supabase, {
-      movimientoIds: solicitud.movimiento_ids,
+      movimientoIds,
       sucursal: solicitud.sucursal_id,
       cajeroUser: { id: solicitud.cajero_id, nombre: solicitud.cajero_nombre },
       montoPagar: Number(solicitud.monto),
-      solicitudId: solicitud.pago_id,
+      // pago_id es el id idempotente; si falta (filas viejas), usar el id de la solicitud.
+      solicitudId: solicitud.pago_id || solicitud.id,
     });
   } catch (e) {
     pago = { ok: false, error: e?.message || String(e) };

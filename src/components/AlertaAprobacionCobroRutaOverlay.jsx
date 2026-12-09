@@ -107,7 +107,12 @@ export default function AlertaAprobacionCobroRutaOverlay({ supabase, user, sesio
   const visibles = lista.filter((s) => !pospuestas.current.has(s.id));
   if (!visibles.length) return null;
   const actual = visibles[0];
-  const folios = (actual.folios || []).slice(0, 6).join(', ') + ((actual.folios || []).length > 6 ? '…' : '');
+  const listaFolios = Array.isArray(actual.folios) ? actual.folios : [];
+  const nFolios = Math.max(
+    listaFolios.length,
+    Array.isArray(actual.movimiento_ids) ? actual.movimiento_ids.length : 0,
+  );
+  const folios = listaFolios.slice(0, 6).join(', ') + (listaFolios.length > 6 ? '…' : '');
   const requiereReintento = actual.estado === 'aprobada';
 
   const responder = async (aprobar) => {
@@ -149,10 +154,16 @@ export default function AlertaAprobacionCobroRutaOverlay({ supabase, user, sesio
           </h2>
           <p style={{ margin: 0, lineHeight: 1.5 }}>
             El cajero <strong>{actual.cajero_nombre}</strong> quiere cobrar a <strong>{actual.tienda || actual.sucursal_id}</strong>
-            {' '}un crédito de tus ventas. Tú recolectarás ese efectivo.
+            {nFolios > 1
+              ? ` ${nFolios} créditos de tus ventas juntos`
+              : ' un crédito de tus ventas'}
+            . Tú recolectarás ese efectivo.
           </p>
           <div style={{ marginTop: '0.75rem', padding: '0.65rem 0.75rem', borderRadius: 10, background: 'rgba(15,118,110,0.08)', fontSize: '0.85rem' }}>
-            <div><strong>{folios}</strong></div>
+            <div>
+              <strong>{folios || '—'}</strong>
+              {nFolios > 1 ? <span className="muted"> · {nFolios} folios</span> : null}
+            </div>
             <div className="muted">
               Cobro {fmtMonto(actual.monto)} de {fmtMonto(actual.total_folios)}{actual.parcial ? ' · pago parcial' : ''}
             </div>

@@ -66,6 +66,13 @@ const other=await cargo(50,{sucursal:'3B10'});
 await assert.rejects(()=>pagar([other],50),/sucursal seleccionada/);
 const noRep=await cargo(50,{vendedor:'Desconocido'});
 await assert.rejects(()=>pagar([noRep],50),/recolector válido/);
+// Monto fijo sobre varios folios: $1000 de $1200 deja $200 en el más nuevo.
+const fViejo=await cargo(700,{vendedor:'Luis Enrique'});
+const fNuevo=await cargo(500,{vendedor:'Luis Enrique'});
+assert.equal((await pagar([fViejo,fNuevo],1000)).ok,true);
+assert.equal(await scalar(`select estatus n from ruta_cxc_movimientos where id='${fViejo}'`),'pagado');
+assert.equal(await scalar(`select monto n from ruta_cxc_movimientos where id='${fNuevo}'`),'200.00');
+assert.equal(await scalar(`select estatus n from ruta_cxc_movimientos where id='${fNuevo}'`),'pendiente');
 // Nombre corto del vendedor → recolector Panel RT (prefijo, como el POS).
 const porNombre=await cargo(25,{vendedor:'Luis Enrique'});
 assert.equal((await pagar([porNombre],25)).ok,true);

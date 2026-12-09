@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   agruparPartesPorVendedor, aliasesDeSesion, aprobarSolicitudCobro, cancelarSolicitudCobro,
-  idsPushDestinatariosVendedor, listarSolicitudesDeVendedor, resolverVendedoresDeCargos,
-  rechazarSolicitudCobro, solicitarCobroCreditos, solicitudEsDelVendedor, solicitudRequiereAccion,
+  idsMovimientoDeSolicitud, idsPushDestinatariosVendedor, listarSolicitudesDeVendedor,
+  resolverVendedoresDeCargos, rechazarSolicitudCobro, solicitarCobroCreditos,
+  solicitudEsDelVendedor, solicitudRequiereAccion,
 } from './rutaCxcAprobacion.js';
 
 function dbEnMemoria(inicial = {}) {
@@ -94,6 +95,13 @@ test('resolver: carga_id no-uuid no tumba el lote; usa venta o nombre del cargo'
   assert.equal(mapa.get('b')?.ref, 'rep_luis');
 });
 
+test('idsMovimientoDeSolicitud: array, jsonb-string y un solo id', () => {
+  assert.deepEqual(idsMovimientoDeSolicitud({ movimiento_ids: ['a', 'b', 'a'] }), ['a', 'b']);
+  assert.deepEqual(idsMovimientoDeSolicitud({ movimiento_ids: '["x","y"]' }), ['x', 'y']);
+  assert.deepEqual(idsMovimientoDeSolicitud({ movimiento_ids: 'solo' }), ['solo']);
+  assert.deepEqual(idsMovimientoDeSolicitud({}), []);
+});
+
 test('solicitar: crea una solicitud por vendedor y no registra ningún pago', async () => {
   const db = dbEnMemoria({ ruta_cxc_movimientos: [cargo('a', 100), cargo('bb', 50)] });
   const r = await solicitarCobroCreditos(db, { movimientoIds: ['a', 'bb'], monto: 130, sucursal: 'Fusión', cajeroUser: cajero }, {
@@ -106,6 +114,63 @@ test('solicitar: crea una solicitud por vendedor y no registra ningún pago', as
   assert.deepEqual([s1.sucursal_id, s1.monto, s1.estado, s1.cajero_nombre, s1.vendedor_nombre], ['FUSION', 100, 'pendiente', 'Ana', 'Luis']);
   assert.deepEqual([s2.monto, s2.parcial, s2.movimiento_ids], [30, true, ['bb']]);
   assert.ok(db.t.ruta_cxc_movimientos.every((m) => m.estatus === 'pendiente'));
+});
+
+test('solicitar: 3 folios del mismo vendedor van juntos en una sola solicitud', async () => {
+  const db = dbEnMemoria({
+    ruta_cxc_movimientos: [cargo('a', 40), cargo('b', 50), cargo('c', 60)],
+  });
+  const r = await solicitarCobroCreditos(db, {
+    movimientoIds: ['a', 'b', 'c'], monto: 150, sucursal: 'FUSION', cajeroUser: cajero,
+  }, {
+    resolverVendedores: resolver({ a: luis, b: luis, c: luis }),
+    avisar: async () => ({ ok: true }),
+  });
+  assert.equal(r.ok, true);
+  assert.equal(r.solicitudes.length, 1);
+  const s = r.solicitudes[0];
+  assert.equal(s.monto, 150);
+  assert.deepEqual(s.movimiento_ids.sort(), ['a', 'b', 'c']);
+  assert.equal(s.folios.length, 3);
+  assert.equal(s.parcial, false);
+});
+
+test('solicitar: monto fijo $1000 sobre $1200 deja parcial FIFO en una solicitud', async () => {
+  const db = dbEnMemoria({
+    ruta_cxc_movimientos: [
+      cargo('a', 700, { created_at: '2026-03-01T10:00:00Z' }),
+      cargo('b', 500, { created_at: '2026-03-02T10:00:00Z' }),
+    ],
+  });
+  const r = await solicitarCobroCreditos(db, {
+    movimientoIds: ['a', 'b'], monto: 1000, sucursal: 'FUSION', cajeroUser: cajero,
+  }, {
+    resolverVendedores: resolver({ a: luis, b: luis }),
+    avisar: async () => ({ ok: true }),
+  });
+  assert.equal(r.ok, true);
+  assert.equal(r.solicitudes.length, 1);
+  const s = r.solicitudes[0];
+  assert.equal(s.monto, 1000);
+  assert.equal(s.total_folios, 1200);
+  assert.equal(s.parcial, true);
+  assert.deepEqual(s.movimiento_ids.sort(), ['a', 'b']);
+});
+
+test('aprobar: pasa todos los movimiento_ids del lote al pago', async () => {
+  const db = dbEnMemoria({
+    ruta_cxc_aprobaciones: [nuevaSolicitud({
+      movimiento_ids: ['a', 'b', 'c'], monto: 150, total_folios: 150, folios: ['VR-a', 'VR-b', 'VR-c'],
+    })],
+  });
+  const llamadas = [];
+  const r = await aprobarSolicitudCobro(db, { solicitudId: 's1', pin: '1234', sesion: sesionLuis }, {
+    verificarPin: pinOk,
+    pagar: async (_sb, args) => { llamadas.push(args); return { ok: true, id: args.solicitudId }; },
+  });
+  assert.equal(r.ok, true);
+  assert.deepEqual(llamadas[0].movimientoIds.sort(), ['a', 'b', 'c']);
+  assert.equal(llamadas[0].montoPagar, 150);
 });
 
 test('solicitar: avisa al vendedor (push) por cada solicitud creada', async () => {
