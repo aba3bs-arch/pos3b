@@ -3,6 +3,9 @@
 -- Este archivo crea lo que falte y activa el cobro. La última consulta lista
 -- transito_efectivo, ruta_cxc_movimientos y ruta_cxc_pagos_solicitudes.
 -- Seguro para volver a ejecutar. No borra ni reconstruye movimientos históricos.
+-- Incluye ruta_cxc_resolver_repartidor: misma regla que el POS (id / nombre /
+-- UUID de usuario → camión → Panel RT) para que «Aprobar cobro» no falle con
+-- «No hay recolector válido» cuando el vendedor está enlazado solo por camión.
 
 create table if not exists public.ruta_cxc_movimientos (
   id uuid primary key default gen_random_uuid(),
@@ -185,6 +188,101 @@ language sql immutable strict set search_path = public as $$
     substring(c from '^(3B[0-9]+)'), c) from codigo;
 $$;
 
+-- Misma normalización de nombre que usa el POS (rutaTransito.resolverRepartidorId).
+create or replace function public.ruta_cxc_norm_persona(p text) returns text
+language sql immutable set search_path = public as $$
+  select nullif(
+    lower(regexp_replace(translate(upper(trim(coalesce(p, ''))), 'ÁÉÍÓÚÜÑ', 'AEIOUUN'), '\s+', ' ', 'g')),
+    ''
+  );
+$$;
+
+-- Camiones: el cobro atómico resuelve usuario POS → repartidor Panel RT.
+create table if not exists public.ruta_camiones (
+  id uuid primary key default gen_random_uuid(),
+  codigo text not null,
+  placa text,
+  alias text,
+  usuario_id text,
+  repartidor_id text,
+  activo boolean not null default true,
+  notas text,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+alter table public.ruta_camiones enable row level security;
+drop policy if exists cxc_pagos_camiones on public.ruta_camiones;
+create policy cxc_pagos_camiones on public.ruta_camiones
+  for all to anon, authenticated using (true) with check (true);
+grant select on public.ruta_camiones to anon, authenticated;
+
+-- Resuelve repartidores.id igual que el JS del aviso/aprobación (id, nombre, UUID→camión).
+create or replace function public.ruta_cxc_resolver_repartidor(
+  p_vendedor_id text,
+  p_vendedor_nombre text
+) returns text
+language plpgsql stable security invoker set search_path = public as $$
+declare
+  prefer text := regexp_replace(trim(coalesce(p_vendedor_id, '')), '^rt:', '', 'i');
+  nom_norm text := public.ruta_cxc_norm_persona(p_vendedor_nombre);
+  hit text;
+  slug text;
+  base text;
+begin
+  if prefer <> '' then
+    select r.id into hit from public.repartidores r
+      where r.id = prefer and r.activo is distinct from false limit 1;
+    if hit is not null then return hit; end if;
+    base := case when prefer ~* '^rep_' then substr(prefer, 5) else prefer end;
+    slug := 'rep_' || left(regexp_replace(regexp_replace(lower(base), '[^a-z0-9]+', '_', 'g'), '^_|_$', '', 'g'), 40);
+    if slug <> 'rep_' and slug is distinct from prefer then
+      select r.id into hit from public.repartidores r
+        where r.id = slug and r.activo is distinct from false limit 1;
+      if hit is not null then return hit; end if;
+    end if;
+  end if;
+
+  if nom_norm is not null then
+    select r.id into hit from public.repartidores r
+      where r.activo is distinct from false
+        and (
+          public.ruta_cxc_norm_persona(r.nombre) = nom_norm
+          or public.ruta_cxc_norm_persona(r.nombre) like nom_norm || ' %'
+          or nom_norm like public.ruta_cxc_norm_persona(r.nombre) || ' %'
+        )
+      order by
+        (public.ruta_cxc_norm_persona(r.nombre) = nom_norm) desc,
+        length(public.ruta_cxc_norm_persona(r.nombre)),
+        r.id
+      limit 1;
+    if hit is not null then return hit; end if;
+    slug := 'rep_' || left(regexp_replace(regexp_replace(nom_norm, '[^a-z0-9]+', '_', 'g'), '^_|_$', '', 'g'), 40);
+    if slug <> 'rep_' then
+      select r.id into hit from public.repartidores r
+        where r.id = slug and r.activo is distinct from false limit 1;
+      if hit is not null then return hit; end if;
+    end if;
+  end if;
+
+  -- Usuario POS (uuid) → camión activo → recolector Panel RT.
+  if prefer ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+    select r.id into hit
+      from public.ruta_camiones c
+      join public.repartidores r on r.id = c.repartidor_id
+      where c.usuario_id = prefer
+        and c.activo is distinct from false
+        and r.activo is distinct from false
+      order by c.codigo nulls last, c.id
+      limit 1;
+    if hit is not null then return hit; end if;
+  end if;
+
+  return null;
+end;
+$$;
+revoke all on function public.ruta_cxc_resolver_repartidor(text, text) from public;
+grant execute on function public.ruta_cxc_resolver_repartidor(text, text) to anon, authenticated;
+
 -- Impide cargos nuevos duplicados sin borrar ni alterar duplicados históricos.
 create or replace function public.evitar_cargo_ruta_duplicado() returns trigger
 language plpgsql security invoker set search_path = public as $$
@@ -228,6 +326,7 @@ declare
   rec_id uuid;
   rep_id text;
   vendedor text;
+  vendedor_nom text;
   gasto_id_nuevo uuid;
   transito_id_nuevo uuid;
   resultado jsonb;
@@ -295,15 +394,26 @@ begin
       end if;
       rep_id := ficha.repartidor_id;
     else
-      select c.vendedor_id into vendedor from public.ruta_cargas c where c.id::text=cargo.carga_id;
-      -- Usa el vendedor del cargo/carga, nunca el nombre del cajero que paga.
-      select r.id into rep_id from public.repartidores r
-        where r.activo is distinct from false and
-          (r.id=regexp_replace(coalesce(vendedor,''),'^rt:','')
-           or r.id=cargo.usuario_nombre
-           or public.ruta_cxc_codigo(r.nombre)=public.ruta_cxc_codigo(cargo.usuario_nombre))
-        order by (r.id=regexp_replace(coalesce(vendedor,''),'^rt:','')) desc, r.id limit 1;
-      if rep_id is null then raise exception 'No hay recolector válido para el vendedor del crédito %; revisa Panel RT y la carga',folio; end if;
+      -- Misma resolución que el aviso/aprobación del POS (id, nombre, UUID→camión).
+      -- Nunca usa el nombre del cajero que solicita el cobro.
+      vendedor := null;
+      vendedor_nom := null;
+      select c.vendedor_id, c.vendedor_nombre into vendedor, vendedor_nom
+        from public.ruta_cargas c where c.id::text = cargo.carga_id;
+      if nullif(trim(coalesce(vendedor_nom, '')), '') is null and cargo.venta_id is not null then
+        select v.vendedor_nombre into vendedor_nom
+          from public.ruta_ventas v where v.id::text = cargo.venta_id;
+      end if;
+      rep_id := public.ruta_cxc_resolver_repartidor(
+        vendedor,
+        coalesce(nullif(trim(coalesce(vendedor_nom, '')), ''), cargo.usuario_nombre)
+      );
+      if rep_id is null then
+        rep_id := public.ruta_cxc_resolver_repartidor(cargo.usuario_nombre, cargo.usuario_nombre);
+      end if;
+      if rep_id is null then
+        raise exception 'No hay recolector válido para el vendedor del crédito %; revisa Panel RT y la carga', folio;
+      end if;
     end if;
     etiqueta := case when rec_id is not null then 'CREDITO COBRADO' else 'credito liquidado' end
       || case when parcial then ' parcial' else '' end;
