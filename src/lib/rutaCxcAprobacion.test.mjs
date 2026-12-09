@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   agruparPartesPorVendedor, aliasesDeSesion, aprobarSolicitudCobro, cancelarSolicitudCobro,
-  idsPushDestinatariosVendedor, listarSolicitudesDeVendedor,
+  idsPushDestinatariosVendedor, listarSolicitudesDeVendedor, resolverVendedoresDeCargos,
   rechazarSolicitudCobro, solicitarCobroCreditos, solicitudEsDelVendedor, solicitudRequiereAccion,
 } from './rutaCxcAprobacion.js';
 
@@ -10,6 +10,8 @@ function dbEnMemoria(inicial = {}) {
   const t = {
     ruta_cxc_movimientos: [],
     ruta_cxc_aprobaciones: [],
+    ruta_cargas: [],
+    ruta_ventas: [],
     ruta_camiones: [],
     usuarios: [],
     ...inicial,
@@ -68,7 +70,28 @@ test('agrupa por vendedor y el reparto parcial conserva el total', () => {
   const g = agruparPartesPorVendedor(partes, new Map([['a', luis], ['bb', marta]]));
   assert.equal(g.grupos.length, 2);
   assert.deepEqual(g.grupos.map((x) => [x.ref, x.monto, x.parcial]), [['rep_luis', 100, false], ['rep_marta', 30, true]]);
-  assert.equal(agruparPartesPorVendedor(partes, new Map([['a', luis]])).ok, false);
+  const sinVend = agruparPartesPorVendedor(partes, new Map([['a', luis]]));
+  assert.equal(sinVend.ok, false);
+  assert.match(sinVend.error, /Panel RT|Camiones/);
+});
+
+test('resolver: carga_id no-uuid no tumba el lote; usa venta o nombre del cargo', async () => {
+  const ventaId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+  const db = dbEnMemoria({
+    ruta_cargas: [],
+    ruta_ventas: [{ id: ventaId, vendedor_nombre: 'Luis Pérez', carga_id: null }],
+  });
+  const cargos = [
+    cargo('a', 40, { carga_id: 'texto-invalido', venta_id: ventaId, usuario_nombre: null }),
+    cargo('b', 20, { carga_id: null, usuario_nombre: 'Luis Pérez' }),
+  ];
+  const mapa = await resolverVendedoresDeCargos(db, cargos, {
+    resolverRepartidor: async (_sb, id, nombre) => (
+      String(nombre || '').includes('Luis') ? { ok: true, id: 'rep_luis' } : { ok: false, error: 'no' }
+    ),
+  });
+  assert.equal(mapa.get('a')?.ref, 'rep_luis');
+  assert.equal(mapa.get('b')?.ref, 'rep_luis');
 });
 
 test('solicitar: crea una solicitud por vendedor y no registra ningún pago', async () => {
