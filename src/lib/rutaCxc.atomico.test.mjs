@@ -11,14 +11,15 @@ create table ruta_cxc_movimientos (
  venta_id text,carga_id text,metodo_pago text,notas text,usuario_nombre text,created_at timestamptz default now(),
  estatus text default 'pendiente',pagado_por text,pagado_at timestamptz,gasto_id uuid,folio_venta text);
 create table repartidores(id text primary key,nombre text,activo boolean default true);
-create table ruta_cargas(id uuid primary key,vendedor_id text);
-create table ruta_ventas(id uuid primary key,estado_credito text,transito_id text,folio text,cliente_id text,created_at timestamptz default now(),metodo_pago text,total numeric,articulos jsonb default '[]');
+create table ruta_cargas(id uuid primary key,vendedor_id text,vendedor_nombre text);
+create table ruta_ventas(id uuid primary key,estado_credito text,transito_id text,folio text,cliente_id text,created_at timestamptz default now(),metodo_pago text,total numeric,articulos jsonb default '[]',vendedor_nombre text);
+create table ruta_camiones(id uuid primary key default gen_random_uuid(),codigo text,usuario_id text,repartidor_id text,activo boolean default true);
 create table cortes_contabilidad_gastos(id uuid primary key default gen_random_uuid(),sucursal_id text,modulo text,
  categoria text,subcategoria text,comentario text,monto numeric check(monto>0),usuario_nombre text,cerrado boolean);
 create table transito_efectivo(id uuid primary key default gen_random_uuid(),sucursal_origen text,
  repartidor_id text references repartidores(id),cajero_nombre text,monto numeric check(monto>0),num_traspaso varchar(50),foto_url text,
  estatus text,tipo_movimiento text,descripcion_gasto text,fecha_hora timestamptz,usuario_liquida text);
-insert into repartidores values('rep_luis','Luis',true);
+insert into repartidores values('rep_luis','Luis Enrique Mada Osuna',true);
 `);
 const migration=await readFile(new URL('../../supabase/fix_ruta_cxc_pagos_atomicos.sql',import.meta.url),'utf8');
 await db.exec(migration);
@@ -65,6 +66,23 @@ const other=await cargo(50,{sucursal:'3B10'});
 await assert.rejects(()=>pagar([other],50),/sucursal seleccionada/);
 const noRep=await cargo(50,{vendedor:'Desconocido'});
 await assert.rejects(()=>pagar([noRep],50),/recolector válido/);
+// Nombre corto del vendedor → recolector Panel RT (prefijo, como el POS).
+const porNombre=await cargo(25,{vendedor:'Luis Enrique'});
+assert.equal((await pagar([porNombre],25)).ok,true);
+assert.equal(await scalar(`select repartidor_id n from transito_efectivo order by fecha_hora desc nulls last,id desc limit 1`),'rep_luis');
+// Carga con UUID de usuario POS + camión → mismo recolector (antes fallaba al aprobar PIN).
+const uidPos='7b22096d-6820-4ba4-8b93-f0392db4b610';
+const cargaUuid=crypto.randomUUID();
+const ventaUuid=crypto.randomUUID();
+await db.query(`insert into ruta_camiones(codigo,usuario_id,repartidor_id,activo) values('CAM-1',$1,'rep_luis',true)`,[uidPos]);
+await db.query('insert into ruta_cargas(id,vendedor_id,vendedor_nombre) values($1,$2,$3)',[cargaUuid,uidPos,'Otro Alias']);
+await db.query('insert into ruta_ventas(id,estado_credito) values($1,\'pendiente\')',[ventaUuid]);
+const cargoUuid=crypto.randomUUID();
+await db.query(`insert into ruta_cxc_movimientos(id,cliente_tipo,cliente_id,tipo,monto,venta_id,usuario_nombre,carga_id,folio_venta)
+ values($1,'sucursal','Fusión', 'cargo',42,$2,'Otro Alias',$3,'VR-TEST-UUID-C')`,
+ [cargoUuid,ventaUuid,cargaUuid]);
+assert.equal((await pagar([cargoUuid],42)).ok,true);
+assert.equal(await scalar(`select repartidor_id n from transito_efectivo where num_traspaso like 'CXC-%' order by fecha_hora desc nulls last,id desc limit 1`),'rep_luis');
 // Parcial de Recolecciones: la ficha conserva solo el saldo pendiente.
 const tid=crypto.randomUUID();
 await db.query(`insert into transito_efectivo(id,sucursal_origen,repartidor_id,cajero_nombre,monto,estatus,tipo_movimiento)
@@ -99,7 +117,7 @@ await db.exec(await readFile(new URL('../../supabase/auditoria_ruta_cxc.sql',imp
 const limpio = new PGlite();
 await limpio.exec(`create role anon; create role authenticated;`);
 await limpio.exec(migration);
-for (const tabla of ['ruta_cxc_movimientos', 'ruta_cxc_pagos_solicitudes', 'transito_efectivo', 'repartidores', 'cortes_contabilidad_gastos', 'ruta_cargas', 'ruta_ventas']) {
+for (const tabla of ['ruta_cxc_movimientos', 'ruta_cxc_pagos_solicitudes', 'transito_efectivo', 'repartidores', 'cortes_contabilidad_gastos', 'ruta_cargas', 'ruta_ventas', 'ruta_camiones']) {
   assert.equal((await limpio.query(`select to_regclass('public.${tabla}')::text n`)).rows[0].n, tabla);
 }
 await limpio.query(`insert into repartidores(id,nombre) values('rep_luis','Luis')`);
