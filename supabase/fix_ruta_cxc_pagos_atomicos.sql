@@ -502,10 +502,26 @@ exception when others then
   raise notice 'reload schema: %', sqlerrm;
 end $$;
 
-select n.nspname as schema, c.relname as tabla
+-- Resultado visible abajo en el SQL Editor (no uses Table Editor para esto).
+-- Deben salir 4 tablas + la función de cobro. Si falta alguna, vuelve a Run.
+select 'tabla'::text as tipo, c.relname as nombre
 from pg_class c
 join pg_namespace n on n.oid = c.relnamespace
 where n.nspname = 'public'
   and c.relkind = 'r'
-  and c.relname in ('transito_efectivo', 'ruta_cxc_movimientos', 'ruta_cxc_pagos_solicitudes')
-order by c.relname;
+  and c.relname in (
+    'transito_efectivo',
+    'ruta_cxc_movimientos',
+    'ruta_cxc_pagos_solicitudes',
+    'ruta_camiones'
+  )
+union all
+select 'funcion', p.proname
+from pg_proc p
+join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public'
+  and p.proname in (
+    'pagar_creditos_ruta_atomico',
+    'ruta_cxc_resolver_repartidor'
+  )
+order by 1, 2;

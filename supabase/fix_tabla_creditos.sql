@@ -99,11 +99,12 @@ exception when others then
   raise notice 'reload schema: %', sqlerrm;
 end $$;
 
--- Resultado visible en el SQL Editor. Deben salir estas 3 tablas.
-select n.nspname as schema, c.relname as tabla
+-- Resultado visible abajo en el SQL Editor (Table Editor no lista el script).
+-- Deben salir estas 3 tablas. Luego corre fix_ruta_cxc_pagos_atomicos.sql.
+select 'tabla'::text as tipo, c.relname as nombre
 from pg_class c
 join pg_namespace n on n.oid = c.relnamespace
 where n.nspname = 'public'
   and c.relkind = 'r'
   and c.relname in ('transito_efectivo', 'ruta_cxc_movimientos', 'ruta_cxc_pagos_solicitudes')
-order by c.relname;
+order by 2;
