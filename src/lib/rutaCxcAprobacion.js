@@ -56,7 +56,14 @@ export function agruparPartesPorVendedor(partes, vendedorPorCargo) {
   const grupos = new Map();
   for (const p of partes) {
     const v = vendedorPorCargo.get(String(p.cargo.id));
-    if (!v) return { ok: false, error: `No se identificó al vendedor del folio ${p.cargo.folio_venta || p.cargo.venta_id || p.cargo.id}.` };
+    if (!v) {
+      const folio = p.cargo.folio_venta || p.cargo.venta_id || p.cargo.id;
+      return {
+        ok: false,
+        error: `No se identificó al vendedor del folio ${folio}. `
+          + 'Revisa Panel RT → Recolectores y que el camión esté asignado en Venta en Ruta → Camiones.',
+      };
+    }
     if (!grupos.has(v.ref)) grupos.set(v.ref, { ...v, partes: [] });
     grupos.get(v.ref).partes.push(p);
   }
@@ -185,6 +192,8 @@ async function cerrarAvisoCobro(supabase, solicitudId, quien) {
   }
 }
 
+const esUuid = (s) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(s || ''));
+
 async function leerPorIds(supabase, tabla, ids, columnas = '*') {
   const unicos = [...new Set(ids.filter(Boolean).map(String))];
   const filas = [];
@@ -196,23 +205,44 @@ async function leerPorIds(supabase, tabla, ids, columnas = '*') {
   return filas;
 }
 
+/** Solo ids que PostgREST puede comparar contra `ruta_cargas.id` / `ruta_ventas.id` (uuid). */
+function idsUuidValidos(valores) {
+  return [...new Set((valores || []).map((v) => String(v || '').trim()).filter(esUuid))];
+}
+
 /** Vendedor responsable de cada cargo, con la misma regla que usa el pago atómico. */
 export async function resolverVendedoresDeCargos(supabase, cargos, { resolverRepartidor = resolverRepartidorId } = {}) {
-  const cargas = await leerPorIds(supabase, 'ruta_cargas', cargos.map((c) => c.carga_id), 'id,vendedor_id,vendedor_nombre');
+  // Filtrar UUIDs: un carga_id basura en el .in() tumba TODO el cobro (error 22P02).
+  const cargas = await leerPorIds(
+    supabase,
+    'ruta_cargas',
+    idsUuidValidos((cargos || []).map((c) => c.carga_id)),
+    'id,vendedor_id,vendedor_nombre',
+  );
   const porCarga = new Map(cargas.map((c) => [String(c.id), c]));
+  const ventasIds = idsUuidValidos((cargos || []).map((c) => c.venta_id));
+  const ventas = ventasIds.length
+    ? await leerPorIds(supabase, 'ruta_ventas', ventasIds, 'id,vendedor_nombre,carga_id')
+    : [];
+  const porVenta = new Map(ventas.map((v) => [String(v.id), v]));
   const cache = new Map();
   const porCargo = new Map();
   for (const cargo of cargos) {
-    const carga = porCarga.get(String(cargo.carga_id));
+    const carga = porCarga.get(String(cargo.carga_id || ''));
+    const venta = cargo.venta_id ? porVenta.get(String(cargo.venta_id)) : null;
     const vendedorId = carga?.vendedor_id || null;
-    const nombre = carga?.vendedor_nombre || cargo.usuario_nombre || '';
+    const nombre = carga?.vendedor_nombre || venta?.vendedor_nombre || cargo.usuario_nombre || '';
     if (!vendedorId && !nombre) continue;
     const llave = `${vendedorId || ''}|${nombre}`;
     if (!cache.has(llave)) cache.set(llave, await resolverRepartidor(supabase, vendedorId, nombre));
     const rep = cache.get(llave);
     if (!rep?.ok) continue;
-    const aliases = aliasesDeVendedor(vendedorId, rep.id);
-    porCargo.set(String(cargo.id), { ref: normalizarAliasVendedor(rep.id), nombre: carga?.vendedor_nombre || nombre || rep.id, aliases });
+    const aliases = aliasesDeVendedor(vendedorId, rep.id, esUuid(vendedorId) ? vendedorId : null);
+    porCargo.set(String(cargo.id), {
+      ref: normalizarAliasVendedor(rep.id),
+      nombre: carga?.vendedor_nombre || venta?.vendedor_nombre || nombre || rep.id,
+      aliases,
+    });
   }
   return porCargo;
 }

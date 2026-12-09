@@ -122,7 +122,8 @@ export default function CobranzaRuta({ supabase, user, sucursal, embedded = fals
         return id === prev;
       }) ? prev : ''));
     }
-    setMontoPagarStr('');
+    // No vaciar el Monto aquí: si el cajero ya bajó la cifra para un parcial,
+    // un refresh no debe borrársela. La selección (o su limpieza) es quien lo propone.
     setCargando(false);
 
     if (!conSyncFondo || !supabase) return;
@@ -291,15 +292,25 @@ export default function CobranzaRuta({ supabase, user, sucursal, embedded = fals
     return Math.round(n * 100) / 100;
   }, [montoPagarStr]);
 
-  // Al marcar/desmarcar folios, proponer el total como monto editable.
-  // El cajero baja ese número para un cobro parcial (FIFO); vacío = aún no hay selección.
+  // Firma de la selección: solo al marcar/desmarcar se propone el total.
+  // Si el cajero edita el Monto (parcial), no lo pisamos en cada refresh.
+  const seleccionFirma = useMemo(
+    () => (idsSeleccionados.length
+      ? `${idsSeleccionados.map(String).sort().join(',')}|${totalFoliosSel}`
+      : ''),
+    [idsSeleccionados, totalFoliosSel],
+  );
+  const seleccionFirmaPrev = useRef('');
   useEffect(() => {
-    if (!(totalFoliosSel > 0) || !idsSeleccionados.length) {
+    if (!seleccionFirma) {
+      seleccionFirmaPrev.current = '';
       setMontoPagarStr('');
       return;
     }
+    if (seleccionFirmaPrev.current === seleccionFirma) return;
+    seleccionFirmaPrev.current = seleccionFirma;
     setMontoPagarStr(String(totalFoliosSel));
-  }, [totalFoliosSel, idsSeleccionados.length]);
+  }, [seleccionFirma, totalFoliosSel]);
 
   const toggleFolio = (id) => {
     const sid = String(id);
