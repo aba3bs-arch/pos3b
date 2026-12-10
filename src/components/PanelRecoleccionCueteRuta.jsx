@@ -86,7 +86,7 @@ export default function PanelRecoleccionCueteRuta({ supabase, user }) {
         </span>
       </div>
       <p className="muted" style={{ margin: '0.45rem 0 0.75rem', fontSize: '0.82rem' }}>
-        Acumulado = ventas de cuetes a precio de venta − recolecciones.
+        Acumulado = ventas de cuetes desde que se agregó inventario − recolecciones de esa sucursal.
         Cada recolección deja registro de quién recolectó y carga gasto <strong>PROVEEDORES / CUETES</strong> en Abarrotes.
       </p>
 

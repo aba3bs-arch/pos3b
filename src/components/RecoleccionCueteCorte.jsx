@@ -111,7 +111,7 @@ export default function RecoleccionCueteCorte({ supabase, sucursal, user, onReco
       }}
     >
       <div style={{ fontSize: '0.78rem', fontWeight: 800, letterSpacing: '0.04em', color: 'var(--brand-blue)' }}>
-        CUETES · ACUMULADO (PRECIO VENTA)
+        CUETES · DESDE INVENTARIO (PRECIO VENTA)
       </div>
       <div
         style={{
@@ -125,7 +125,7 @@ export default function RecoleccionCueteCorte({ supabase, sucursal, user, onReco
         {cargando && !ventas && !recolectado ? '…' : fmtCorte(pendiente)}
       </div>
       <div className="muted" style={{ fontSize: '0.72rem', marginTop: '0.25rem' }}>
-        Ventas {fmtCorte(ventas)} − recolectado {fmtCorte(recolectado)}
+        Ventas desde inventario {fmtCorte(ventas)} − recolectado {fmtCorte(recolectado)}
       </div>
 
       {error ? (
