@@ -507,6 +507,7 @@ export default function VentaEnRuta({ supabase, user, inventario = [], onNavigat
           <p className="muted" style={{ margin: '0 0 0.75rem', fontSize: '0.85rem' }}>
             Recibe del repartidor el efectivo en tránsito de ventas del camión y créditos cobrados
             (Pendientes por liquidar). Los cobros de servicio van en la pestaña RC Servicios.
+            Los pagarés de CEDIS van en la pestaña Pagaré CEDIS.
             Para cerrar la carga del camión usa Consultas → Cargas → Liquidar, o el corte de caja.
           </p>
           <div style={{ display: 'flex', gap: '0.35rem', marginBottom: '0.75rem', flexWrap: 'wrap' }}>

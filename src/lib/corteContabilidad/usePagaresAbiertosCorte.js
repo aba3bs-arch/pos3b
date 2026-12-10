@@ -1,8 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
-import { listarPagaresAbiertosParaCorte, pagareEstaAbierto } from '../pagares.js';
+import {
+  listarPagaresAbiertosParaCorte,
+  pagareEstaAbierto,
+  pagarePendienteRecoleccion,
+} from '../pagares.js';
 
 /** Respaldo; Realtime de `pagares` es la vía principal. */
 const POLL_MS = 45_000;
+
+function pagareVisibleEnCorte(p) {
+  return pagareEstaAbierto(p) || pagarePendienteRecoleccion(p);
+}
 
 /**
  * Pagarés abiertos del área/sucursal del corte (hasta que se recolecten).
@@ -27,7 +35,7 @@ export function usePagaresAbiertosCorte(supabase, sucursal, modulo, { enabled = 
       return;
     }
     setError('');
-    setPagares((res.data || []).filter(pagareEstaAbierto));
+    setPagares((res.data || []).filter(pagareVisibleEnCorte));
   }, [enabled, supabase, sucursal, modulo]);
 
   useEffect(() => {

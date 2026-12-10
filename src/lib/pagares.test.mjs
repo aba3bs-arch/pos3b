@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   ACREEDOR_PAGARE_LAS_3B,
   etiquetaPagarALas3b,
+  listarSucursalesParaPagare,
   puedeAbonarLiquidarPagare,
   puedeGenerarPagare,
   puedeRecolectarPagare,
@@ -16,7 +17,26 @@ import {
   nombreRecolectorPagare,
   normalizarAreaPagare,
   etiquetaEstadoPagare,
+  sucursalPermitePagare,
+  esPagareCedis,
+  pagareActivoRcRuta,
 } from './pagares.js';
+
+assert.equal(sucursalPermitePagare('3B2'), true);
+assert.equal(sucursalPermitePagare('3B7'), true);
+assert.equal(sucursalPermitePagare('FUSION'), true);
+assert.equal(sucursalPermitePagare('MAIN'), false);
+assert.equal(sucursalPermitePagare('CEDIS'), true);
+assert.equal(sucursalPermitePagare(''), false);
+const sucsPagare = listarSucursalesParaPagare();
+assert.ok(sucsPagare.includes('3B2'));
+assert.ok(sucsPagare.includes('CEDIS'));
+assert.ok(!sucsPagare.includes('MAIN'));
+assert.equal(esPagareCedis({ sucursal_id: 'CEDIS' }), true);
+assert.equal(esPagareCedis({ sucursal_id: '3B2' }), false);
+assert.equal(pagareActivoRcRuta({ sucursal_id: 'CEDIS', estado: 'abierto', saldo: 100 }), true);
+assert.equal(pagareActivoRcRuta({ sucursal_id: '3B2', estado: 'abierto', saldo: 100 }), false);
+assert.equal(pagareActivoRcRuta({ sucursal_id: 'CEDIS', estado: 'cancelado', saldo: 0 }), false);
 
 assert.equal(puedeGenerarPagare('Administrador'), true);
 assert.equal(puedeGenerarPagare('Gerente'), true);
