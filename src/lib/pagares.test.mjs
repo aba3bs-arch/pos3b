@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   ACREEDOR_PAGARE_LAS_3B,
   etiquetaPagarALas3b,
+  listarSucursalesParaPagare,
   puedeAbonarLiquidarPagare,
   puedeGenerarPagare,
   puedeRecolectarPagare,
@@ -16,7 +17,19 @@ import {
   nombreRecolectorPagare,
   normalizarAreaPagare,
   etiquetaEstadoPagare,
+  sucursalPermitePagare,
 } from './pagares.js';
+
+assert.equal(sucursalPermitePagare('3B2'), true);
+assert.equal(sucursalPermitePagare('3B7'), true);
+assert.equal(sucursalPermitePagare('FUSION'), true);
+assert.equal(sucursalPermitePagare('MAIN'), false);
+assert.equal(sucursalPermitePagare('CEDIS'), false);
+assert.equal(sucursalPermitePagare(''), false);
+const sucsPagare = listarSucursalesParaPagare();
+assert.ok(sucsPagare.includes('3B2'));
+assert.ok(!sucsPagare.includes('MAIN'));
+assert.ok(!sucsPagare.includes('CEDIS'));
 
 assert.equal(puedeGenerarPagare('Administrador'), true);
 assert.equal(puedeGenerarPagare('Gerente'), true);

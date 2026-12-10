@@ -114,6 +114,7 @@ import {
   etiquetaPagarALas3b,
   liquidarPagare,
   listarPagares,
+  listarSucursalesParaPagare,
   pagarePendienteCajero,
   pagarePendienteRecoleccion,
   pagareEstaAbierto,
@@ -125,6 +126,7 @@ import {
   registrarPagare,
   saldoPagare,
   montoPendienteRecoleccion,
+  sucursalPermitePagare,
   nombreRecolectorPagare,
   textoPagare,
 } from '../lib/pagares.js';
@@ -407,8 +409,15 @@ export default function ValesPrestamos({ supabase, sucursal, user, irAPendientes
   const areaCorteVale = valeForm.areaCorte || null;
   const sucursalesDestinoVale = useMemo(() => listarSucursalesOperativas(), []);
   const sucursalesCuentaIe = useMemo(() => listarSucursalesParaUI(), []);
-  const sucursalesPagare = useMemo(() => listarSucursalesParaUI(), []);
+  /** Pagarés solo en tiendas de venta (nunca MAIN ni CEDIS). */
+  const sucursalesPagare = useMemo(() => listarSucursalesParaPagare(), []);
   const filtroPagareEfectivo = filtroPagareSucursal || (esMain || vePendientesTodasTiendas ? '' : sucursal);
+  const sucursalPagareFormValue = (() => {
+    const c = pagareForm.sucursal_id || filtroPagareEfectivo || '';
+    if (c && sucursalesPagare.includes(c)) return c;
+    if (sucursal && sucursalesPagare.includes(sucursal)) return sucursal;
+    return '';
+  })();
   const [verHistorialPagares, setVerHistorialPagares] = useState(false);
   const pagaresPorSucursal = useMemo(() => {
     const rows = (pagares || []).filter((p) => {
@@ -1693,8 +1702,13 @@ export default function ValesPrestamos({ supabase, sucursal, user, irAPendientes
             {puedeGenerarPagaresUi && (
               <BannerSucursalDestino
                 tipo="pagare"
-                codigo={pagareForm.sucursal_id || filtroPagareEfectivo || sucursal}
+                codigo={sucursalPagareFormValue}
               />
+            )}
+            {puedeGenerarPagaresUi && (
+              <p className="muted" style={{ margin: '0 0 0.75rem', fontSize: '0.82rem' }}>
+                No se generan pagarés en MAIN ni en CEDIS: elige la tienda de venta (3B2, 3B7, etc.).
+              </p>
             )}
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center', marginBottom: '0.85rem' }}>
               <label className="muted" style={{ fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
@@ -1731,8 +1745,11 @@ export default function ValesPrestamos({ supabase, sucursal, user, irAPendientes
                   e.preventDefault();
                   const monto = parseFloat(String(pagareForm.monto).replace(',', '.'));
                   if (!(monto > 0)) return alert('Monto inválido.');
-                  const sucPag = pagareForm.sucursal_id || filtroPagareEfectivo || sucursal;
-                  if (!sucPag) return alert('Elige la sucursal del pagaré.');
+                  const sucPag = sucursalPagareFormValue || pagareForm.sucursal_id || filtroPagareEfectivo || '';
+                  if (!sucPag) return alert('Elige la sucursal del pagaré (tienda de venta).');
+                  if (!sucursalPermitePagare(sucPag)) {
+                    return alert('No se realizan pagarés en MAIN ni en CEDIS. Elige una tienda de venta.');
+                  }
                   if (pagareForm.area === pagareForm.area_acreedora) {
                     return alert('Elige áreas distintas: quién debe y a quién se paga.');
                   }
@@ -1787,10 +1804,11 @@ export default function ValesPrestamos({ supabase, sucursal, user, irAPendientes
                   <select
                     className="select"
                     style={{ marginTop: 4 }}
-                    value={pagareForm.sucursal_id || filtroPagareEfectivo || sucursal || ''}
+                    value={sucursalPagareFormValue}
                     onChange={(e) => setPagareForm({ ...pagareForm, sucursal_id: e.target.value })}
                     required
                   >
+                    <option value="">— Elige tienda —</option>
                     {sucursalesPagare.map((s) => (
                       <option key={s} value={s}>{etiquetaTienda(s)}</option>
                     ))}

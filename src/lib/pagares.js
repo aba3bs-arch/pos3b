@@ -1,10 +1,26 @@
-import { normalizarCodigoTienda } from '../constants/sucursales.js';
+import {
+  esSucursalNoVenta,
+  listarSucursalesOperativas,
+  normalizarCodigoTienda,
+} from '../constants/sucursales.js';
 import { nombreCoincidePatrones, puedeEliminarRechazarRcVirtual } from './contabilidadConstants.js';
 import { normalizarRol } from './roles.js';
 import { nombreTurnoLegible, turnoActual } from './turnos.js';
 import { esUsuarioCubreTurno } from './cubreTurno.js';
 
 export const AREAS_PAGARE = ['virtual', 'garage', 'abarrotes'];
+
+/** MAIN y CEDIS no operan pagarés (solo tiendas de venta). */
+export function sucursalPermitePagare(codigo) {
+  const c = normalizarCodigoTienda(codigo);
+  if (!c) return false;
+  return !esSucursalNoVenta(c);
+}
+
+/** Sucursales válidas en el selector de pagaré (sin MAIN ni CEDIS). */
+export function listarSucursalesParaPagare() {
+  return listarSucursalesOperativas();
+}
 
 export const ETIQUETA_AREA_PAGARE = {
   virtual: 'Virtual',
@@ -298,6 +314,12 @@ export async function registrarPagare(supabase, payload = {}, opts = {}) {
   }
   const sucursal_id = normalizarCodigoTienda(payload.sucursal_id || payload.sucursal);
   if (!sucursal_id) return { ok: false, error: 'Sucursal requerida.' };
+  if (!sucursalPermitePagare(sucursal_id)) {
+    return {
+      ok: false,
+      error: 'No se realizan pagarés en MAIN ni en el centro de distribución (CEDIS). Elige una tienda de venta.',
+    };
+  }
   const monto = round2(payload.monto);
   if (!(monto > 0.001)) return { ok: false, error: 'Monto del pagaré inválido.' };
 
