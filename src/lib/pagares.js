@@ -1,5 +1,7 @@
 import {
-  esSucursalNoVenta,
+  ALMACEN_CENTRAL,
+  esAlmacenCentral,
+  esCentralAdmin,
   listarSucursalesOperativas,
   normalizarCodigoTienda,
 } from '../constants/sucursales.js';
@@ -10,16 +12,41 @@ import { esUsuarioCubreTurno } from './cubreTurno.js';
 
 export const AREAS_PAGARE = ['virtual', 'garage', 'abarrotes'];
 
-/** MAIN y CEDIS no operan pagarés (solo tiendas de venta). */
+/**
+ * MAIN no opera pagarés.
+ * CEDIS sí: se gestionan en RC/VentaRuta (no en corte de tienda).
+ * Tiendas de venta: sí (alerta en corte + Vales).
+ */
 export function sucursalPermitePagare(codigo) {
   const c = normalizarCodigoTienda(codigo);
   if (!c) return false;
-  return !esSucursalNoVenta(c);
+  if (esCentralAdmin(c)) return false;
+  return true;
 }
 
-/** Sucursales válidas en el selector de pagaré (sin MAIN ni CEDIS). */
+/** Tiendas de venta + CEDIS (sin MAIN). */
 export function listarSucursalesParaPagare() {
-  return listarSucursalesOperativas();
+  const ops = listarSucursalesOperativas();
+  if (ops.includes(ALMACEN_CENTRAL)) return ops;
+  return [...ops, ALMACEN_CENTRAL];
+}
+
+/** Pagaré de CEDIS → se atiende en RC/VentaRuta. */
+export function esPagareCedis(p) {
+  return esAlmacenCentral(p?.sucursal_id);
+}
+
+/** Activo para la pestaña Pagaré de RC/VentaRuta. */
+export function pagareActivoRcRuta(p) {
+  if (!esPagareCedis(p)) return false;
+  const est = String(p?.estado || '').toLowerCase();
+  if (est === 'cancelado' || est === 'recolectado') return false;
+  return (
+    pagareEstaAbierto(p)
+    || pagarePendienteRecoleccion(p)
+    || pagarePendienteCajero(p)
+    || pagareEnTransito(p)
+  );
 }
 
 export const ETIQUETA_AREA_PAGARE = {
@@ -292,7 +319,21 @@ export async function listarPagares(supabase, opts = {}) {
 export async function listarPagaresAbiertosParaCorte(supabase, { sucursal, modulo } = {}) {
   const area = normalizarAreaPagare(modulo);
   if (!supabase || !sucursal || !area) return { ok: true, data: [] };
+  // CEDIS/MAIN no usan alerta de corte: CEDIS se ve en RC/VentaRuta.
+  if (esCentralAdmin(sucursal) || esAlmacenCentral(sucursal)) return { ok: true, data: [] };
   return listarPagares(supabase, { area, sucursal, soloAbiertos: true, limit: 50 });
+}
+
+/** Pagarés de CEDIS para la pestaña Pagaré de RC/VentaRuta. */
+export async function listarPagaresCedisParaRcRuta(supabase, { limit = 100 } = {}) {
+  if (!supabase) return { ok: false, error: 'Sin conexión.', data: [] };
+  const res = await listarPagares(supabase, {
+    sucursal: ALMACEN_CENTRAL,
+    limit,
+    incluirArchivados: false,
+  });
+  if (!res.ok) return res;
+  return { ok: true, data: (res.data || []).filter(pagareActivoRcRuta) };
 }
 
 /**
@@ -317,7 +358,7 @@ export async function registrarPagare(supabase, payload = {}, opts = {}) {
   if (!sucursalPermitePagare(sucursal_id)) {
     return {
       ok: false,
-      error: 'No se realizan pagarés en MAIN ni en el centro de distribución (CEDIS). Elige una tienda de venta.',
+      error: 'No se realizan pagarés en MAIN. Usa una tienda de venta o CEDIS (aparece en RC/VentaRuta).',
     };
   }
   const monto = round2(payload.monto);

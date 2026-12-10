@@ -409,7 +409,7 @@ export default function ValesPrestamos({ supabase, sucursal, user, irAPendientes
   const areaCorteVale = valeForm.areaCorte || null;
   const sucursalesDestinoVale = useMemo(() => listarSucursalesOperativas(), []);
   const sucursalesCuentaIe = useMemo(() => listarSucursalesParaUI(), []);
-  /** Pagarés solo en tiendas de venta (nunca MAIN ni CEDIS). */
+  /** Tiendas de venta + CEDIS (sin MAIN). CEDIS se atiende en RC/VentaRuta. */
   const sucursalesPagare = useMemo(() => listarSucursalesParaPagare(), []);
   const filtroPagareEfectivo = filtroPagareSucursal || (esMain || vePendientesTodasTiendas ? '' : sucursal);
   const sucursalPagareFormValue = (() => {
@@ -1707,7 +1707,7 @@ export default function ValesPrestamos({ supabase, sucursal, user, irAPendientes
             )}
             {puedeGenerarPagaresUi && (
               <p className="muted" style={{ margin: '0 0 0.75rem', fontSize: '0.82rem' }}>
-                No se generan pagarés en MAIN ni en CEDIS: elige la tienda de venta (3B2, 3B7, etc.).
+                No se generan pagarés en MAIN. CEDIS sí: aparecen en <strong>Venta en Ruta → RC/VentaRuta → Pagaré CEDIS</strong>.
               </p>
             )}
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center', marginBottom: '0.85rem' }}>
@@ -1748,7 +1748,7 @@ export default function ValesPrestamos({ supabase, sucursal, user, irAPendientes
                   const sucPag = sucursalPagareFormValue || pagareForm.sucursal_id || filtroPagareEfectivo || '';
                   if (!sucPag) return alert('Elige la sucursal del pagaré (tienda de venta).');
                   if (!sucursalPermitePagare(sucPag)) {
-                    return alert('No se realizan pagarés en MAIN ni en CEDIS. Elige una tienda de venta.');
+                    return alert('No se realizan pagarés en MAIN. Elige una tienda de venta o CEDIS.');
                   }
                   if (pagareForm.area === pagareForm.area_acreedora) {
                     return alert('Elige áreas distintas: quién debe y a quién se paga.');
