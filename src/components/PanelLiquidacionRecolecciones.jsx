@@ -60,6 +60,8 @@ export default function PanelLiquidacionRecolecciones({ supabase, user, embedded
   const [filtroHasta, setFiltroHasta] = useState('');
   const [fechaSellado, setFechaSellado] = useState(() => hoyClaveNogales());
   const [cuentaRtMercancia, setCuentaRtMercancia] = useState(() => cuentaRtMercanciaPorDefecto(user?.nombre));
+  /** Al abrir Pagaré CEDIS desde la alerta, el desglose arranca expandido. */
+  const [pagareDesgloseInicial, setPagareDesgloseInicial] = useState(false);
 
   const esHistorial = modoConsulta === 'historial';
   const esFondo = modoConsulta === 'fondo';
@@ -86,8 +88,9 @@ export default function PanelLiquidacionRecolecciones({ supabase, user, embedded
     }
   };
 
-  const cambiarModoConsulta = (modo) => {
+  const cambiarModoConsulta = (modo, { abrirDesglosePagare = false } = {}) => {
     setModoConsulta(modo);
+    setPagareDesgloseInicial(modo === 'pagare' && abrirDesglosePagare);
     if (modo === 'pendiente') {
       setVista('recolectores');
       setTiendaAbierta(null);
@@ -409,7 +412,25 @@ export default function PanelLiquidacionRecolecciones({ supabase, user, embedded
       </div>
 
       {esFondo && <PanelFondoServicios supabase={supabase} user={user} />}
-      {esPagare && <PagaresCedisRcRuta supabase={supabase} user={user} />}
+      {esPagare && (
+        <PagaresCedisRcRuta
+          supabase={supabase}
+          user={user}
+          expandidoInicial={pagareDesgloseInicial}
+        />
+      )}
+
+      {/* Alerta en Pendientes (recuadro a la derecha de las pestañas): toca → desglose */}
+      {modoConsulta === 'pendiente' && nPagaresCedis > 0 && (
+        <div style={{ maxWidth: 420, margin: '0 0 0.85rem auto' }}>
+          <PagaresCedisRcRuta
+            supabase={supabase}
+            user={user}
+            soloAlerta
+            onAbrirDesglose={() => cambiarModoConsulta('pagare', { abrirDesglosePagare: true })}
+          />
+        </div>
+      )}
 
       {error && !esSoloPanel && <p style={{ color: 'var(--brand-red)', fontSize: '0.85rem' }}>{error}</p>}
 
