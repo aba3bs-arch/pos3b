@@ -28,6 +28,7 @@ import SelectorCalendario from './SelectorCalendario.jsx';
 import HistorialLiquidacionesGlobal from './HistorialLiquidacionesGlobal.jsx';
 import PanelFondoServicios from './PanelFondoServicios.jsx';
 import PagaresCedisRcRuta, { useContadorPagaresCedis } from './PagaresCedisRcRuta.jsx';
+import PanelRecoleccionCueteRuta from './PanelRecoleccionCueteRuta.jsx';
 import PendientesRecolectorTiendas from './PendientesRecolectorTiendas.jsx';
 import InventarioCamionRecolector, { useInventariosCamion } from './InventarioCamionRecolector.jsx';
 
@@ -66,9 +67,10 @@ export default function PanelLiquidacionRecolecciones({ supabase, user, embedded
   const esHistorial = modoConsulta === 'historial';
   const esFondo = modoConsulta === 'fondo';
   const esPagare = modoConsulta === 'pagare';
-  const esSoloPanel = esFondo || esPagare;
+  const esCuete = modoConsulta === 'cuete';
+  const esSoloPanel = esFondo || esPagare || esCuete;
   const { n: nPagaresCedis } = useContadorPagaresCedis(supabase, { enabled: true });
-  const inventariosCamion = useInventariosCamion(supabase, !esHistorial && !esFondo && !esPagare && vista === 'recolectores');
+  const inventariosCamion = useInventariosCamion(supabase, !esHistorial && !esFondo && !esPagare && !esCuete && vista === 'recolectores');
   const fechaLiquidacion = useMemo(() => fmtFechaClave(fechaSellado), [fechaSellado]);
   const repNombre = useMemo(() => repartidores.find((r) => r.id === repLiq)?.nombre || '', [repartidores, repLiq]);
 
@@ -111,7 +113,7 @@ export default function PanelLiquidacionRecolecciones({ supabase, user, embedded
   const cargaSeq = useRef(0);
 
   const cargar = useCallback(async () => {
-    if (!supabase || esHistorial || esPagare) return;
+    if (!supabase || esHistorial || esPagare || esCuete) return;
     const seq = ++cargaSeq.current;
     const vigente = () => seq === cargaSeq.current;
     setError(null);
@@ -167,7 +169,7 @@ export default function PanelLiquidacionRecolecciones({ supabase, user, embedded
     } finally {
       if (vigente()) setCargando(false);
     }
-  }, [supabase, repLiq, esHistorial, esPagare, cargaMovs, presetFecha, filtroDesde, filtroHasta]);
+  }, [supabase, repLiq, esHistorial, esPagare, esCuete, cargaMovs, presetFecha, filtroDesde, filtroHasta]);
 
   const cargarRef = useRef(cargar);
   cargarRef.current = cargar;
@@ -398,10 +400,18 @@ export default function PanelLiquidacionRecolecciones({ supabase, user, embedded
         </button>
         <button
           type="button"
+          className={`btn ${esCuete ? 'btn-primary' : 'btn-ghost'}`}
+          style={{ fontSize: '0.85rem', marginLeft: 'auto' }}
+          onClick={() => cambiarModoConsulta('cuete')}
+          title="Recolecciones de cuetes por tienda"
+        >
+          Cuetes
+        </button>
+        <button
+          type="button"
           className={`btn ${esPagare ? 'btn-primary' : 'btn-ghost'}`}
           style={{
             fontSize: '0.85rem',
-            marginLeft: 'auto',
             border: nPagaresCedis > 0 ? '2px solid var(--brand-gold-dark, #b45309)' : undefined,
           }}
           onClick={() => cambiarModoConsulta('pagare')}
@@ -412,6 +422,7 @@ export default function PanelLiquidacionRecolecciones({ supabase, user, embedded
       </div>
 
       {esFondo && <PanelFondoServicios supabase={supabase} user={user} />}
+      {esCuete && <PanelRecoleccionCueteRuta supabase={supabase} user={user} />}
       {esPagare && (
         <PagaresCedisRcRuta
           supabase={supabase}
