@@ -19,7 +19,7 @@ function lsKey(modulo) {
 /** Categorías de proveedores solo en Corte Abarrotes (no se mueven a IE). */
 export const DEFAULT_PROVEEDORES_ABARROTES = {
   categoria: 'PROVEEDORES',
-  subcategorias: ['PAGO', 'MERCANCIA', 'OTROS'],
+  subcategorias: ['PAGO', 'MERCANCIA', 'CUETES', 'OTROS'],
   fuente: 'proveedores',
 };
 

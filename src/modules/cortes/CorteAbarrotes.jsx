@@ -11,6 +11,7 @@ import { datosImpresionCorteActual, imprimirCorteContabilidad } from '../../lib/
 import { fmtCorte, useCorteContabilidad } from '../../lib/corteContabilidad/useCorteContabilidad.js';
 import { puedeEditarCorteCampo } from '../../lib/corteContabilidad/permisos.js';
 import AlertaPagareAbierto from '../../components/corteContabilidad/AlertaPagareAbierto.jsx';
+import RecoleccionCueteCorte from '../../components/RecoleccionCueteCorte.jsx';
 import { usePagaresAbiertosCorte } from '../../lib/corteContabilidad/usePagaresAbiertosCorte.js';
 import { procesarRifsVencidos } from '../../lib/rifs.js';
 import { fechaCorteSugerida } from '../../lib/corteCaja.js';
@@ -456,6 +457,12 @@ export default function CorteAbarrotes({ supabase, sucursal, user }) {
             supabase={supabase}
             user={user}
             onCambio={recargarPagares}
+          />
+          <RecoleccionCueteCorte
+            supabase={supabase}
+            sucursal={sucursal}
+            user={user}
+            onRecolectado={() => { void recargar(); }}
           />
           <div className="muted" style={{ fontSize: '0.8rem', marginTop: '0.5rem' }}>
             Anterior + subtotal − recolección
