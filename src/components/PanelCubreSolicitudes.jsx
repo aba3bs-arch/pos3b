@@ -6,6 +6,7 @@ import {
   AVISO_FALTA_CUBRE_SOLICITUDES,
   ESTADOS_SOLICITUD_CT,
   GRACIA_PIN_TEMPORAL_CT_MIN,
+  pinValidoHastaEfectivo,
   aceptarSolicitudCt,
   cancelarSolicitudCt,
   listarCatalogoCt,
@@ -83,8 +84,9 @@ function PinTemporalParpadeante({ solicitud }) {
   if (!pinTemporalCtVisible(solicitud)) {
     return <span className="muted">—</span>;
   }
-  const hasta = solicitud.pin_valido_hasta
-    ? new Date(solicitud.pin_valido_hasta).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })
+  const hastaDate = pinValidoHastaEfectivo(solicitud);
+  const hasta = hastaDate
+    ? hastaDate.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })
     : null;
   return (
     <span
