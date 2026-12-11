@@ -451,6 +451,12 @@ export async function listarSolicitudesCt(supabase, opts = {}) {
 /** Gracia tras fin de turno: el PIN temporal se cierra 60 min después. */
 export const GRACIA_PIN_TEMPORAL_CT_MIN = 60;
 
+/**
+ * Cierre por defecto del nocturno cuando no hay horario de tienda ni rango en la etiqueta.
+ * Alineado con plantilla 12×12 (corte ~07:00 Sonora), no con 06:00 del 8×24.
+ */
+export const HORA_FIN_NOCTURNO_DEFAULT = '07:00';
+
 /** Operación en Sonora (sin DST): anclar ventanas de PIN a -07:00. */
 const TZ_PIN_CT = '-07:00';
 
@@ -494,59 +500,177 @@ function sumarDiasYmd(ymd, dias) {
   return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
 }
 
+function parseHoraHm(hora) {
+  const m = String(hora || '').trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+  return { h, m: min };
+}
+
+/** Busca el turno (inicio/fin) en la config local de la sucursal (si existe). */
+export function turnoHorarioDesdeConfig(turnoId, turnoEtiqueta, opts = {}) {
+  if (opts.horaFin) {
+    return {
+      hora_inicio: opts.horaInicio || null,
+      hora_fin: String(opts.horaFin),
+    };
+  }
+
+  const id = String(turnoId || '').toLowerCase().trim();
+  const et = String(turnoEtiqueta || '').toLowerCase();
+  const lista = Array.isArray(opts.turnos) ? opts.turnos : null;
+  if (!lista || !lista.length) return null;
+
+  const porId = id
+    ? lista.find((t) => String(t?.id || '').toLowerCase() === id)
+    : null;
+  if (porId?.hora_fin) {
+    return { hora_inicio: porId.hora_inicio || null, hora_fin: String(porId.hora_fin) };
+  }
+
+  const esNoche = id.includes('noche') || id.includes('nocturn')
+    || et.includes('noche') || et.includes('nocturn');
+  if (esNoche) {
+    const n = lista.find((t) => /nocturn|noche/i.test(String(t?.id || '')));
+    if (n?.hora_fin) return { hora_inicio: n.hora_inicio || null, hora_fin: String(n.hora_fin) };
+  }
+  const esDia = id.includes('diurn') || id.includes('manana') || id.includes('mañana')
+    || et.includes('diurn') || et.includes('mañana') || et.includes('manana');
+  if (esDia) {
+    const d = lista.find((t) => /diurn|manana|mañana/i.test(String(t?.id || '')));
+    if (d?.hora_fin) return { hora_inicio: d.hora_inicio || null, hora_fin: String(d.hora_fin) };
+  }
+  return null;
+}
+
+/** @deprecated usar turnoHorarioDesdeConfig */
+export function horaFinTurnoDesdeConfig(turnoId, turnoEtiqueta, opts = {}) {
+  return turnoHorarioDesdeConfig(turnoId, turnoEtiqueta, opts)?.hora_fin || null;
+}
+
 /**
- * Estima hora de fin del turno a partir de id/etiqueta.
+ * Estima hora de fin del turno a partir de id/etiqueta (y, si hay, horario de tienda).
  * Diurno/mañana/tarde → mismo día; nocturno cruza medianoche.
  * Siempre en horario Sonora (-07:00), no en la zona del navegador/servidor.
+ *
+ * @param {string} fechaYmd
+ * @param {string} [turnoId]
+ * @param {string} [turnoEtiqueta]
+ * @param {{ sucursal?: string, turnos?: Array, horaFin?: string, horaInicio?: string }} [opts]
  */
-export function estimarFinTurnoCt(fechaYmd, turnoId, turnoEtiqueta) {
+export function estimarFinTurnoCt(fechaYmd, turnoId, turnoEtiqueta, opts = {}) {
   const base = normalizarFechaYmd(fechaYmd);
   const id = String(turnoId || '').toLowerCase();
   const et = String(turnoEtiqueta || '').toLowerCase();
   const rango = String(turnoEtiqueta || '').match(
     /(\d{1,2}):(\d{2})\s*[–\-aà]\s*(\d{1,2}):(\d{2})/i,
   );
+
   let hFin = 22;
   let mFin = 0;
   let nextDay = false;
-  if (rango) {
+  let resuelto = false;
+
+  const cfg = turnoHorarioDesdeConfig(turnoId, turnoEtiqueta, opts);
+  if (cfg?.hora_fin) {
+    const p = parseHoraHm(cfg.hora_fin);
+    if (p) {
+      hFin = p.h;
+      mFin = p.m;
+      resuelto = true;
+      const iniCfg = parseHoraHm(cfg.hora_inicio);
+      if (iniCfg) {
+        nextDay = (hFin * 60 + mFin) <= (iniCfg.h * 60 + iniCfg.m);
+      } else if (
+        id.includes('noche') || id.includes('nocturn')
+        || et.includes('noche') || et.includes('nocturn')
+      ) {
+        nextDay = true;
+      } else {
+        nextDay = false;
+      }
+    }
+  }
+
+  if (!resuelto && rango) {
     hFin = Number(rango[3]);
     mFin = Number(rango[4]);
     const ini = Number(rango[1]) * 60 + Number(rango[2]);
     const fin = hFin * 60 + mFin;
     nextDay = fin <= ini;
-  } else if (
-    id.includes('noche') || id.includes('nocturn')
-    || et.includes('noche') || et.includes('nocturn')
-  ) {
-    hFin = 6;
-    mFin = 0;
-    nextDay = true;
-  } else if (id.includes('manana') || id.includes('mañana') || et.includes('mañana') || et.includes('manana')) {
-    hFin = 14;
-    mFin = 0;
-  } else if (id.includes('tarde') || et.includes('tarde')) {
-    hFin = 22;
-    mFin = 0;
-  } else if (id.includes('diurn') || et.includes('diurn')) {
-    hFin = 22;
-    mFin = 0;
+    resuelto = true;
   }
+
+  if (!resuelto) {
+    if (
+      id.includes('noche') || id.includes('nocturn')
+      || et.includes('noche') || et.includes('nocturn')
+    ) {
+      const def = parseHoraHm(HORA_FIN_NOCTURNO_DEFAULT) || { h: 7, m: 0 };
+      hFin = def.h;
+      mFin = def.m;
+      nextDay = true;
+    } else if (id.includes('manana') || id.includes('mañana') || et.includes('mañana') || et.includes('manana')) {
+      hFin = 14;
+      mFin = 0;
+    } else if (id.includes('tarde') || et.includes('tarde')) {
+      hFin = 22;
+      mFin = 0;
+    } else if (id.includes('diurn') || et.includes('diurn')) {
+      // 12×12 típico: diurno 07–19.
+      hFin = 19;
+      mFin = 0;
+    }
+  }
+
   const ymdFin = nextDay ? sumarDiasYmd(base, 1) : base;
   return new Date(`${ymdFin}T${pad2(hFin)}:${pad2(mFin)}:00${TZ_PIN_CT}`);
 }
 
-/** Ventana del PIN temporal: desde 00:00 del día → fin de turno + 60 min (Sonora). */
-export function ventanaPinParaFecha(fechaYmd, turnoId, turnoEtiqueta) {
+/**
+ * Ventana del PIN temporal: desde 00:00 del día → fin de turno + 60 min (Sonora).
+ * @param {string} fechaYmd
+ * @param {string} [turnoId]
+ * @param {string} [turnoEtiqueta]
+ * @param {{ sucursal?: string, turnos?: Array, horaFin?: string, horaInicio?: string }} [opts]
+ */
+export function ventanaPinParaFecha(fechaYmd, turnoId, turnoEtiqueta, opts = {}) {
   const base = normalizarFechaYmd(fechaYmd);
   const desde = new Date(`${base}T00:00:00${TZ_PIN_CT}`);
-  const finTurno = estimarFinTurnoCt(base, turnoId, turnoEtiqueta);
+  const finTurno = estimarFinTurnoCt(base, turnoId, turnoEtiqueta, opts);
   const hasta = new Date(finTurno.getTime() + GRACIA_PIN_TEMPORAL_CT_MIN * 60 * 1000);
   return {
     pin_valido_desde: desde.toISOString(),
     pin_valido_hasta: hasta.toISOString(),
     turno_id: turnoId || null,
   };
+}
+
+/**
+ * Hasta efectivo del PIN: el más holgado entre el guardado y el recalculado
+ * (corrige PINs viejos que usaban cierre nocturno 06:00 en vez del corte 07:00).
+ */
+export function pinValidoHastaEfectivo(solicitud, ahoraOpts = {}) {
+  if (!solicitud) return null;
+  const opts = {
+    sucursal: ahoraOpts.sucursal || solicitud.sucursal_id || null,
+    turnos: ahoraOpts.turnos,
+    horaFin: ahoraOpts.horaFin,
+    horaInicio: ahoraOpts.horaInicio,
+  };
+  const estimado = estimarFinTurnoCt(
+    solicitud.fecha,
+    solicitud.turno_id,
+    solicitud.turno_etiqueta,
+    opts,
+  );
+  const estimadoHasta = new Date(estimado.getTime() + GRACIA_PIN_TEMPORAL_CT_MIN * 60 * 1000);
+  if (!solicitud.pin_valido_hasta) return estimadoHasta;
+  const stored = new Date(solicitud.pin_valido_hasta);
+  if (Number.isNaN(stored.getTime())) return estimadoHasta;
+  return stored.getTime() >= estimadoHasta.getTime() ? stored : estimadoHasta;
 }
 
 /** @deprecated usar ymdHermosillo */
@@ -566,11 +690,8 @@ export function pinTemporalCtVisible(solicitud, ahora = new Date()) {
   const pin = String(solicitud.pin_temporal || '').trim();
   if (!pin) return false;
   const t = ahora instanceof Date ? ahora : new Date(ahora);
-  if (solicitud.pin_valido_hasta && new Date(solicitud.pin_valido_hasta) < t) return false;
-  if (!solicitud.pin_valido_hasta && solicitud.fecha) {
-    const fin = estimarFinTurnoCt(solicitud.fecha, solicitud.turno_id, solicitud.turno_etiqueta);
-    if (t.getTime() > fin.getTime() + GRACIA_PIN_TEMPORAL_CT_MIN * 60 * 1000) return false;
-  }
+  const hasta = pinValidoHastaEfectivo(solicitud);
+  if (hasta && hasta < t) return false;
   return true;
 }
 
@@ -711,7 +832,11 @@ export async function solicitarCt(supabase, payload = {}, opts = {}) {
     };
   }
 
-  const ventana = ventanaPinParaFecha(fecha, payload.turno_id, payload.turno_etiqueta);
+  const ventana = ventanaPinParaFecha(fecha, payload.turno_id, payload.turno_etiqueta, {
+    sucursal: sucursal_id,
+    horaFin: payload.hora_fin || payload.horaFin,
+    horaInicio: payload.hora_inicio || payload.horaInicio,
+  });
   const row = {
     sucursal_id,
     fecha,
@@ -799,7 +924,9 @@ export async function aceptarSolicitudCt(supabase, solicitudId, opts = {}) {
   }
 
   const ahora = new Date().toISOString();
-  const ventana = ventanaPinParaFecha(prev.fecha, prev.turno_id, prev.turno_etiqueta);
+  const ventana = ventanaPinParaFecha(prev.fecha, prev.turno_id, prev.turno_etiqueta, {
+    sucursal: prev.sucursal_id,
+  });
   const payloadFull = {
     estado: 'aceptada',
     pin_temporal: pin,
@@ -1177,7 +1304,8 @@ function resolverPinTemporalEncontrado(rows, sucursalLogin, ahora) {
         ),
       };
     }
-    if (s.pin_valido_hasta && new Date(s.pin_valido_hasta) < ahora) {
+    const hastaEf = pinValidoHastaEfectivo(s);
+    if (hastaEf && hastaEf < ahora) {
       return {
         ok: false,
         razon: 'vencido',

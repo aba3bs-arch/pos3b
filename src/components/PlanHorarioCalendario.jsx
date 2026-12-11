@@ -348,6 +348,10 @@ export default function PlanHorarioCalendario({ supabase, user, sucursal }) {
       : asignarDescansoConCt(plan, sel.filaId, sel.diaId, ct);
     aplicar(nextPlan);
     setCtManual('');
+    const turnoFila = turnoDeFila(fila, leerTurnos(suc));
+    const etiquetaTurno = turnoFila?.hora_inicio && turnoFila?.hora_fin
+      ? `${turnoFila.nombre || fila?.turno_id || 'Turno'} ${turnoFila.hora_inicio}–${turnoFila.hora_fin}`
+      : (fila?.turno_id || null);
     const res = await solicitarCt(
       supabase,
       {
@@ -358,8 +362,10 @@ export default function PlanHorarioCalendario({ supabase, user, sucursal }) {
         empleado_planta_nombre: fila?.nombre || null,
         plan_fila_id: sel.filaId,
         plan_dia: sel.diaId,
-        turno_id: fila?.turno_id || null,
-        turno_etiqueta: fila?.turno_id || null,
+        turno_id: fila?.turno_id || turnoFila?.id || null,
+        turno_etiqueta: etiquetaTurno,
+        hora_inicio: turnoFila?.hora_inicio || null,
+        hora_fin: turnoFila?.hora_fin || null,
         notas: esCambio
           ? `Cambio de CT desde Plan horario · ${fila?.nombre || ''}`
           : `Solicitado desde Plan horario · ${fila?.nombre || ''}`,
