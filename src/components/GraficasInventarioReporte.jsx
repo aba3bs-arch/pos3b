@@ -20,6 +20,8 @@ import {
   paretoDesdeCapturasManuales,
 } from '../lib/resultadoInventario.js';
 import { buildIdActual } from '../lib/appActualizacion.js';
+import VisorTutorialModal from './VisorTutorialModal.jsx';
+import { TUTORIAL_INVENTARIO_GRAFICAS } from '../content/tutorialInventarioGraficas.js';
 
 const COLOR_BONIF = '#c9a227';
 
@@ -246,6 +248,7 @@ export default function GraficasInventarioReporte({
   const [aviso, setAviso] = useState('');
   const [registros, setRegistros] = useState([]);
   const [lineasProducto, setLineasProducto] = useState([]);
+  const [tutorialAbierto, setTutorialAbierto] = useState(false);
 
   const catalogo = inventarioCompleto?.length ? inventarioCompleto : inventario;
 
@@ -344,9 +347,14 @@ export default function GraficasInventarioReporte({
             Build {buildIdActual() || 'sin-id'}
           </p>
         </div>
-        <button type="button" className="btn btn-ghost" onClick={onCerrar}>
-          Cerrar
-        </button>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
+          <button type="button" className="btn btn-ghost" onClick={() => setTutorialAbierto(true)}>
+            <BtnLabel icon="help">Cómo leer</BtnLabel>
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={onCerrar}>
+            Cerrar
+          </button>
+        </div>
       </div>
 
       <div
@@ -480,6 +488,12 @@ export default function GraficasInventarioReporte({
           <BtnLabel icon="chart">Volver</BtnLabel>
         </button>
       </div>
+
+      <VisorTutorialModal
+        abierto={tutorialAbierto}
+        tutorial={TUTORIAL_INVENTARIO_GRAFICAS}
+        onCerrar={() => setTutorialAbierto(false)}
+      />
     </div>
   );
 }

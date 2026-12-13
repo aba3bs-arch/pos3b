@@ -3,6 +3,8 @@ import FiltroPeriodo from './FiltroPeriodo.jsx';
 import { BtnLabel } from './Icon.jsx';
 import PortalFlotante from './PortalFlotante.jsx';
 import GraficasInventarioReporte from './GraficasInventarioReporte.jsx';
+import VisorTutorialModal from './VisorTutorialModal.jsx';
+import { TUTORIAL_INVENTARIO_REPORTE } from '../content/tutorialInventarioReporte.js';
 import { imprimirReporte } from '../lib/impresion.js';
 import { etiquetaTienda, esAlmacenCentral } from '../constants/sucursales.js';
 import { etiquetaDepartamento } from '../lib/departamentos.js';
@@ -242,6 +244,7 @@ export default function ReporteInventario({
 }) {
   /** cerrado | reporte | graficas */
   const [vista, setVista] = useState('cerrado');
+  const [tutorialAbierto, setTutorialAbierto] = useState(false);
   const abierto = vista === 'reporte';
   const [preset, setPreset] = useState('mes');
   const [desde, setDesde] = useState(() => new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10));
@@ -764,7 +767,15 @@ export default function ReporteInventario({
           <button type="button" className="btn btn-gold" onClick={() => setVista('graficas')}>
             <BtnLabel icon="chart">Gráficas</BtnLabel>
           </button>
+          <button type="button" className="btn btn-ghost" onClick={() => setTutorialAbierto(true)}>
+            <BtnLabel icon="help">Cómo leer el reporte</BtnLabel>
+          </button>
         </div>
+        <VisorTutorialModal
+          abierto={tutorialAbierto}
+          tutorial={TUTORIAL_INVENTARIO_REPORTE}
+          onCerrar={() => setTutorialAbierto(false)}
+        />
       </div>
     );
   }
@@ -792,9 +803,14 @@ export default function ReporteInventario({
             {loading ? ' Cargando…' : ''}
           </p>
         </div>
-        <button type="button" className="btn btn-ghost" onClick={() => setVista('cerrado')}>
-          Cerrar
-        </button>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
+          <button type="button" className="btn btn-ghost" onClick={() => setTutorialAbierto(true)}>
+            <BtnLabel icon="help">Cómo leer</BtnLabel>
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={() => setVista('cerrado')}>
+            Cerrar
+          </button>
+        </div>
       </div>
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'flex-end' }}>
@@ -1550,6 +1566,12 @@ export default function ReporteInventario({
           }
         }}
         onGuardar={guardarCorreccion}
+      />
+
+      <VisorTutorialModal
+        abierto={tutorialAbierto}
+        tutorial={TUTORIAL_INVENTARIO_REPORTE}
+        onCerrar={() => setTutorialAbierto(false)}
       />
     </div>
   );
