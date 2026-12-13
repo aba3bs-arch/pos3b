@@ -85,6 +85,9 @@ export const AVISO_FALTA_CORTES =
 export const AVISO_FALTA_SOFT_DELETE_CIERRES =
   'Para recuperar cortes borrados, en Supabase → SQL Editor ejecuta: supabase/fix_contabilidad_completo.sql (incluye soft-delete de cierres).';
 
+/** Solo gastos del turno abierto; sin esto PostgREST corta en 1000 filas y se pierden los más nuevos. */
+const FILTRO_GASTO_ABIERTO = 'cerrado.is.null,cerrado.eq.false';
+
 const PREFIJOS = { virtual: 'V', abarrotes: 'AB', garage: 'G' };
 
 /** Módulos de corte contable (referencia). El anti-duplicado de gastos aplica solo a Abarrotes. */
@@ -188,6 +191,7 @@ export async function buscarGastosDuplicadosEntreModulos(supabase, {
       .in('sucursal_id', sucursalesIdCorteQuery(sid))
       .eq('modulo', 'abarrotes')
       .gte('created_at', desde)
+      .or(FILTRO_GASTO_ABIERTO)
       .order('created_at', { ascending: false })
       .limit(500);
     if (error) {
@@ -604,7 +608,9 @@ export async function listarGastosTurno(supabase, sucursal, modulo) {
     .select('*')
     .in('sucursal_id', vars)
     .eq('modulo', modulo)
-    .order('created_at', { ascending: true });
+    .or(FILTRO_GASTO_ABIERTO)
+    .order('created_at', { ascending: true })
+    .limit(5000);
   if (error && faltaTabla(error, 'cortes_contabilidad_gastos')) {
     try {
       const raw = localStorage.getItem(lsKey(sid, modulo, 'gastos'));
@@ -1093,7 +1099,9 @@ export async function limpiarGastosTurno(supabase, sucursal, modulo, idsOpcional
     .from('cortes_contabilidad_gastos')
     .select('id, cerrado')
     .in('sucursal_id', vars)
-    .eq('modulo', modulo);
+    .eq('modulo', modulo)
+    .or(FILTRO_GASTO_ABIERTO)
+    .limit(5000);
 
   if (eList) {
     if (faltaTabla(eList, 'cortes_contabilidad_gastos')) {
@@ -1122,7 +1130,9 @@ export async function limpiarGastosTurno(supabase, sucursal, modulo, idsOpcional
     .from('cortes_contabilidad_gastos')
     .select('id, cerrado')
     .in('sucursal_id', vars)
-    .eq('modulo', modulo);
+    .eq('modulo', modulo)
+    .or(FILTRO_GASTO_ABIERTO)
+    .limit(5000);
 
   if (eCheck) return { ok: false, error: eCheck.message, count: (updated || []).length };
 
@@ -1185,7 +1195,9 @@ export async function cerrarGastosHuerfanosTrasCierre(supabase, sucursal, modulo
       .from('cortes_contabilidad_gastos')
       .select('id, cerrado')
       .in('sucursal_id', vars)
-      .eq('modulo', modulo),
+      .eq('modulo', modulo)
+      .or(FILTRO_GASTO_ABIERTO)
+      .limit(5000),
     supabase
       .from('cortes_contabilidad_cierres')
       .select('id, folio, turno, detalle, created_at')
