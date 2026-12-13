@@ -41,6 +41,48 @@ export default function VisorTutorialModal({ tutorial, abierto, onCerrar, titulo
 
   if (!abierto || !tutorial) return null;
 
+  if (tutorial.pagina) {
+    return (
+      <PortalFlotante>
+        <div
+          className="anuncio-pos-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={tutorial.titulo}
+          style={{ zIndex: 13000 }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) onCerrar?.();
+          }}
+        >
+          <div
+            className="card"
+            style={{
+              width: 'min(1040px, 96vw)',
+              height: 'min(92vh, 900px)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.5rem',
+              padding: '0.75rem 0.85rem',
+              boxShadow: '0 16px 48px rgba(0,0,0,0.35)',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
+              <h2 style={{ margin: 0, color: 'var(--brand-blue)', fontSize: '1.05rem' }}>{tutorial.titulo}</h2>
+              <button type="button" className="btn btn-ghost" onClick={onCerrar} style={{ flexShrink: 0 }}>
+                {tituloAccion}
+              </button>
+            </div>
+            <iframe
+              title={tutorial.titulo}
+              src={tutorial.pagina}
+              style={{ flex: 1, width: '100%', border: '1px solid var(--border)', borderRadius: 12, background: '#fff' }}
+            />
+          </div>
+        </div>
+      </PortalFlotante>
+    );
+  }
+
   const total = secciones.length;
   const idx = Math.min(Math.max(0, paso), Math.max(0, total - 1));
   const seccion = secciones[idx];

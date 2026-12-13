@@ -1,0 +1,1179 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cómo leer el reporte de inventario</title>
+  <link rel="stylesheet" href="/tutorial-inventario/tutorial.css">
+</head>
+<body>
+  <div class="app">
+    <header class="top">
+      <div>
+        <p class="marca">POS CONTROL 3B · Tutorial</p>
+        <h1>Cómo leer el reporte de inventario</h1>
+        <p class="frase">De los filtros a la firma del bono: recorre el reporte con pantallas reales, haz las cuentas tú mismo y practica antes de usarlo.</p>
+      </div>
+      <div class="modo">
+        <button type="button" class="btn on" id="btn-pasos">Paso a paso</button>
+        <button type="button" class="btn" id="btn-todo">Ver todo</button>
+      </div>
+    </header>
+    <div class="progreso"><i id="barra"></i></div>
+    <nav class="riel" id="riel" aria-label="Pasos"></nav>
+
+    <section class="paso" data-titulo="Para qué sirve">
+      <div class="ficha">
+        <p class="kicker">Paso 1</p>
+        <h2>El detalle de lo que se contó</h2>
+        <p>En <strong>Reportes → Inventario (auditoría)</strong> pulsa <strong>Reporte de inventario</strong>. Muestra, por <strong>tienda y departamento</strong>, qué se contó, cuánto faltó y cuánto sobró, y de ahí sale el <strong>% de merma</strong> y el resultado para el bono.</p>
+        <p class="demo-nota">Las pantallas de este tutorial usan datos de ejemplo (tienda 3B5 Lomas Dos). Tus números serán distintos, pero se leen igual.</p>
+      </div>
+      <div data-visor="menu"></div>
+      <div class="ficha">
+        <h3>¿Qué necesitas? Toca una pregunta</h3>
+        <div class="tres">
+          <button type="button" class="mini" data-ir="3"><b>¿Cuánta merma tiene mi tienda?</b><span>Pasos 3 y 4</span></button>
+          <button type="button" class="mini" data-ir="5"><b>¿Qué producto falta?</b><span>Pasos 5 y 7</span></button>
+          <button type="button" class="mini" data-ir="8"><b>¿Cómo se calcula el bono?</b><span>Pasos 8 y 9</span></button>
+        </div>
+      </div>
+    </section>
+
+    <section class="paso" data-titulo="Filtros">
+      <div class="ficha">
+        <p class="kicker">Paso 2</p>
+        <h2>Antes de leer, elige qué quieres ver</h2>
+        <p>Los cuatro filtros de arriba cambian <strong>todo</strong> el reporte. Toca los números.</p>
+      </div>
+      <div data-visor="filtros"></div>
+    </section>
+
+    <section class="paso" data-titulo="Merma total">
+      <div class="ficha">
+        <p class="kicker">Paso 3</p>
+        <h2>Merma contra el inventario total</h2>
+        <p>El primer recuadro responde: <em>¿qué parte de todo mi inventario se perdió?</em></p>
+      </div>
+      <div data-visor="merma"></div>
+      <div class="lab">
+        <span class="etq">Laboratorio</span>
+        <h3>Calcula el % de merma total</h3>
+        <div class="lab-grid">
+          <div>
+            <div class="campo"><label for="m_inv">Inventario total (sistema)</label><input type="number" id="m_inv" value="240288" min="0" step="100"></div>
+            <div class="campo"><label for="m_fal">Merma (faltante)</label><input type="number" id="m_fal" value="5435" min="0" step="50"></div>
+            <div class="campo"><label><input type="checkbox" id="m_todas"> Dejé la tienda en "Todas"</label></div>
+          </div>
+          <div>
+            <div class="res"><div><small>% merma total</small><b class="rojo" id="m_pct"></b></div><div><small>Qué significa</small><b style="font-size:.85rem" id="m_txt"></b></div></div>
+            <div class="formula" id="m_form"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="paso" data-titulo="Tarjetas">
+      <div class="ficha">
+        <p class="kicker">Paso 4</p>
+        <h2>Las tarjetas de resumen</h2>
+        <p>Nueve tarjetas cuentan la historia completa del conteo. Recórrelas con las flechas o con el recorrido automático.</p>
+      </div>
+      <div data-visor="kpis"></div>
+      <div class="lab">
+        <span class="etq">Laboratorio</span>
+        <h3>Cuadra el conteo y compara los dos %</h3>
+        <p>Mueve los controles. El inventario del sistema es $240,288.00.</p>
+        <div class="lab-grid">
+          <div>
+            <div class="campo"><label for="k_cob">Cobertura (qué parte del inventario se contó) <output id="k_cobO"></output></label><input type="range" id="k_cob" min="20" max="100" step="5" value="100"></div>
+            <div class="campo"><label for="k_fal">Faltante <output id="k_falO"></output></label><input type="range" id="k_fal" min="0" max="12000" step="100" value="5400"></div>
+            <div class="campo"><label for="k_sob">Sobrante <output id="k_sobO"></output></label><input type="range" id="k_sob" min="0" max="2000" step="50" value="150"></div>
+          </div>
+          <div>
+            <div class="res">
+              <div><small>Inv. teórico contado</small><b class="azul" id="k_teo"></b></div>
+              <div><small>Inv. contado</small><b class="azul" id="k_con"></b></div>
+              <div><small>% merma total (÷ inv. sistema)</small><b class="rojo" id="k_pt"></b></div>
+              <div><small>% merma contado (÷ teórico contado)</small><b class="rojo" id="k_pc"></b></div>
+            </div>
+            <div class="formula" id="k_form"></div>
+          </div>
+        </div>
+        <div class="aviso azul" id="k_nota"></div>
+      </div>
+    </section>
+
+    <section class="paso" data-titulo="La tabla">
+      <div class="ficha">
+        <p class="kicker">Paso 5</p>
+        <h2>Departamento por departamento, producto por producto</h2>
+        <p>Debajo de las tarjetas hay un bloque por <strong>departamento</strong>. Cada fila es un producto contado.</p>
+      </div>
+      <div data-visor="tabla"></div>
+      <div class="lab">
+        <span class="etq">Laboratorio</span>
+        <h3>Calculadora de una línea</h3>
+        <p>Cambia el inventario teórico y lo contado. Mira la diferencia, su color y el % de merma.</p>
+        <div class="lab-grid">
+          <div>
+            <div class="campo"><label for="l_teo">Inv. teórico (sistema)</label><input type="number" id="l_teo" value="342" min="0"></div>
+            <div class="campo"><label for="l_con">Contado</label><input type="number" id="l_con" value="322" min="0"></div>
+            <div class="campo"><label for="l_pre">Precio de venta por pieza ($)</label><input type="number" id="l_pre" value="48" min="0" step="0.5"></div>
+          </div>
+          <div>
+            <div class="res">
+              <div><small>Diferencia</small><b id="l_dif"></b></div>
+              <div><small>% merma de la línea</small><b id="l_pct"></b></div>
+              <div><small>Tipo</small><b id="l_tipo" style="font-size:.95rem"></b></div>
+              <div><small>Valor de la diferencia</small><b id="l_val"></b></div>
+            </div>
+            <div class="formula" id="l_form"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="paso" data-titulo="Reglas de oro">
+      <div class="ficha">
+        <p class="kicker">Paso 6</p>
+        <h2>Cuatro reglas que evitan malas lecturas</h2>
+        <p>Toca cada tarjeta para voltearla.</p>
+      </div>
+      <div class="flips">
+        <button type="button" class="flip"><span class="in"><span class="f"><b>Faltante y sobrante NO se netean</b><small>Toca para voltear</small></span><span class="b"><b>Cada uno por separado</b>Si un producto falta 20 y otro sobra 6, no se restan: el faltante sigue siendo 20 y el sobrante 6. Así un sobrante no esconde una pérdida.</span></span></button>
+        <button type="button" class="flip"><span class="in"><span class="f"><b>Sin tienda no hay % merma total</b><small>Toca para voltear</small></span><span class="b"><b>Elige una tienda</b>El % merma total divide entre el inventario del sistema <em>de una tienda</em>. Con "Todas" no se puede calcular ni guardar el resultado.</span></span></button>
+        <button type="button" class="flip"><span class="in"><span class="f"><b>Rojo = falta · Dorado = sobra</b><small>Toca para voltear</small></span><span class="b"><b>Los colores cuentan la historia</b>Diferencias negativas en rojo (faltante). Positivas en dorado con signo +. Cero se muestra sin diferencia.</span></span></button>
+        <button type="button" class="flip"><span class="in"><span class="f"><b>El teórico es el del momento del conteo</b><small>Toca para voltear</small></span><span class="b"><b>No es el stock de hoy</b>"Inv. teórico" es lo que el sistema decía al contar. Por eso, si corriges una cantidad con Editar, el stock actual se ajusta al valor contado.</span></span></button>
+      </div>
+    </section>
+
+    <section class="paso" data-titulo="Corregir conteo">
+      <div class="ficha">
+        <p class="kicker">Paso 7</p>
+        <h2>Corregir una cantidad contada</h2>
+        <p>Si alguien capturó mal una cantidad, pulsa <strong>Editar</strong> en la fila. Pueden hacerlo Administrador, Gerente, Supervisor, Auditor y Repartidor.</p>
+      </div>
+      <div data-visor="corregir"></div>
+      <div class="lab">
+        <span class="etq">Laboratorio</span>
+        <h3>¿Cómo cambia la línea si corriges?</h3>
+        <p>Aceite Nutrioli 900ml: teórico 342, contado registrado 322. Mueve la nueva cantidad.</p>
+        <div class="lab-grid">
+          <div>
+            <div class="campo"><label for="c_nue">Nueva cantidad contada <output id="c_nueO"></output></label><input type="range" id="c_nue" min="280" max="360" step="1" value="332"></div>
+          </div>
+          <div>
+            <div class="res">
+              <div><small>Antes</small><b class="rojo">−20 · 5.85%</b></div>
+              <div><small>Después</small><b id="c_des"></b></div>
+            </div>
+            <div class="formula" id="c_form"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="paso" data-titulo="Para el bono">
+      <div class="ficha">
+        <p class="kicker">Paso 8</p>
+        <h2>Resultado de inventario (para bono)</h2>
+        <p>Aquí el auditor captura <strong>tres datos</strong> de la revisión de la tienda. De ahí salen el faltante neto y el % de merma que se usa para el bono. <strong>No altera el stock.</strong> Solo Administrador o Auditor pueden capturar.</p>
+      </div>
+      <div data-visor="resultado"></div>
+      <div class="lab">
+        <span class="etq">Laboratorio</span>
+        <h3>Calcula el resultado del bono</h3>
+        <div class="lab-grid">
+          <div>
+            <div class="campo"><label for="b_tot">1. Total de inventario ($)</label><input type="number" id="b_tot" value="248000" min="0" step="1000"></div>
+            <div class="campo"><label for="b_fal">2. Faltante de inventario ($)</label><input type="number" id="b_fal" value="9800" min="0" step="100"></div>
+            <div class="campo"><label for="b_bon">Bonificación ($)</label><input type="number" id="b_bon" value="1500" min="0" step="100"></div>
+          </div>
+          <div>
+            <div class="res">
+              <div><small>Faltante neto</small><b class="rojo" id="b_neto"></b></div>
+              <div><small>3. Inv. después del ajuste</small><b class="azul" id="b_des"></b></div>
+              <div><small>4. Merma / diferencia %</small><b class="rojo" id="b_pct"></b></div>
+              <div><small>Lectura</small><b style="font-size:.85rem" id="b_txt"></b></div>
+            </div>
+            <div class="formula" id="b_form"></div>
+          </div>
+        </div>
+        <div class="aviso">Este % (3.35%) es distinto del 2.26% del paso 3 a propósito: aquel usa el inventario <em>del sistema</em>; este usa el <em>total que capturó el auditor</em>.</div>
+      </div>
+    </section>
+
+    <section class="paso" data-titulo="Firmas y guardar">
+      <div class="ficha">
+        <p class="kicker">Paso 9</p>
+        <h2>Firmar y guardar</h2>
+        <p>Debajo del cálculo van <strong>tres firmas con PIN</strong>. El PIN nunca se muestra ni se guarda: solo queda el nombre.</p>
+      </div>
+      <div data-visor="firmas"></div>
+      <div class="lab">
+        <span class="etq">Laboratorio</span>
+        <h3>Practica las firmas</h3>
+        <p>Toca el PIN de una persona para firmar en el siguiente campo libre. Prueba firmar dos veces con la misma persona.</p>
+        <div class="ctl" style="justify-content:flex-start" id="f_btns"></div>
+        <div id="f_slots" style="margin-top:.7rem"></div>
+        <div class="reto-fb" id="f_msg" style="margin-top:.6rem">Aún no hay firmas.</div>
+      </div>
+      <div data-visor="guardados"></div>
+    </section>
+
+    <section class="paso" data-titulo="Reto">
+      <div class="ficha">
+        <p class="kicker">Paso 10</p>
+        <h2>Ponte a prueba sobre las pantallas reales</h2>
+        <p>Cada reto te pide <strong>tocar un lugar exacto</strong> de la imagen. Hay pistas si te atoras.</p>
+      </div>
+      <div data-reto="r1"></div>
+      <div data-reto="r2"></div>
+      <div data-reto="r3"></div>
+    </section>
+
+    <section class="paso" data-titulo="Evaluación">
+      <div class="ficha" id="quiz"></div>
+    </section>
+
+    <div class="pie">
+      <button type="button" class="btn" id="prev">← Anterior</button>
+      <button type="button" class="btn primary" id="next">Siguiente →</button>
+    </div>
+  </div>
+
+  <script>
+/*SHOTS:BEGIN*/
+const SHOTS = {
+ "menu": {
+  "img": "tutorial-inventario/menu.jpg",
+  "w": 1048,
+  "h": 192,
+  "pos": {
+   "titulo": [
+    0.0334,
+    0.1615,
+    0.9332,
+    0.1719
+   ],
+   "reporte": [
+    0.0334,
+    0.5739,
+    0.2201,
+    0.2593
+   ],
+   "graficas": [
+    0.2535,
+    0.5739,
+    0.123,
+    0.2593
+   ],
+   "texto": [
+    0.0334,
+    0.3208,
+    0.9332,
+    0.2188
+   ]
+  }
+ },
+ "g-encabezado": {
+  "img": "tutorial-inventario/g-encabezado.jpg",
+  "w": 998,
+  "h": 293,
+  "pos": {
+   "titulo": [
+    0.01,
+    0.0341,
+    0.7296,
+    0.1897
+   ],
+   "cerrar": [
+    0.8984,
+    0.0341,
+    0.0916,
+    0.1767
+   ],
+   "comoleerlo": [
+    0.01,
+    0.2512,
+    0.98,
+    0.2102
+   ],
+   "periodo": [
+    0.01,
+    0.4887,
+    0.433,
+    0.346
+   ],
+   "resumen": [
+    0.4471,
+    0.7528,
+    0.5429,
+    0.0819
+   ],
+   "chips": [
+    0.01,
+    0.862,
+    0.98,
+    0.1016
+   ]
+  }
+ },
+ "g-pareto1": {
+  "img": "tutorial-inventario/g-pareto1.jpg",
+  "w": 998,
+  "h": 390,
+  "pos": {
+   "titulo": [
+    0.0351,
+    0.0855,
+    0.9299,
+    0.0744
+   ],
+   "leyenda": [
+    0.0351,
+    0.2131,
+    0.9299,
+    0.0615
+   ],
+   "neto": [
+    0.0416,
+    0.2767,
+    0.063,
+    0.0526
+   ],
+   "bonif": [
+    0.0351,
+    0.3165,
+    0.0762,
+    0.0872
+   ],
+   "barra": [
+    0.0351,
+    0.3908,
+    0.0762,
+    0.4051
+   ],
+   "dorado": [
+    0.0351,
+    0.3909,
+    0.0762,
+    0.0794
+   ],
+   "tienda": [
+    0.0351,
+    0.7831,
+    0.0762,
+    0.0845
+   ],
+   "pct": [
+    0.0591,
+    0.8548,
+    0.0281,
+    0.0538
+   ],
+   "primera": [
+    0.0351,
+    0.2767,
+    0.0762,
+    0.632
+   ],
+   "sincaptura": [
+    0.5624,
+    0.6895,
+    0.0762,
+    0.2192
+   ],
+   "grafica": [
+    0.0351,
+    0.2767,
+    0.9299,
+    0.6422
+   ]
+  }
+ },
+ "g-pareto2": {
+  "img": "tutorial-inventario/g-pareto2.jpg",
+  "w": 998,
+  "h": 335,
+  "pos": {
+   "titulo": [
+    0.0351,
+    0.1014,
+    0.2811,
+    0.1761
+   ],
+   "total": [
+    0.8267,
+    0.1014,
+    0.1382,
+    0.0866
+   ],
+   "manual": [
+    0.8252,
+    0.1641,
+    0.1398,
+    0.0687
+   ],
+   "bonif": [
+    0.8252,
+    0.2089,
+    0.1398,
+    0.0687
+   ],
+   "columna": [
+    0.0351,
+    0.3075,
+    0.0701,
+    0.591
+   ],
+   "valor": [
+    0.0408,
+    0.3075,
+    0.0586,
+    0.0612
+   ],
+   "barra": [
+    0.0351,
+    0.3567,
+    0.0701,
+    0.4418
+   ],
+   "nombre": [
+    0.036,
+    0.7866,
+    0.0682,
+    0.0611
+   ],
+   "pct": [
+    0.055,
+    0.8358,
+    0.0303,
+    0.0627
+   ],
+   "grafica": [
+    0.0351,
+    0.2776,
+    0.9299,
+    0.6328
+   ]
+  }
+ },
+ "g-pareto2-vacio": {
+  "img": "tutorial-inventario/g-pareto2-vacio.jpg",
+  "w": 998,
+  "h": 133,
+  "pos": {
+   "titulo": [
+    0.0351,
+    0.2553,
+    0.2979,
+    0.3308
+   ],
+   "total": [
+    0.86,
+    0.2553,
+    0.105,
+    0.218
+   ],
+   "manual": [
+    0.8284,
+    0.4132,
+    0.1365,
+    0.1729
+   ],
+   "vacio": [
+    0.0351,
+    0.5861,
+    0.9299,
+    0.188
+   ]
+  }
+ },
+ "r-filtros": {
+  "img": "tutorial-inventario/r-filtros.jpg",
+  "w": 998,
+  "h": 314,
+  "pos": {
+   "titulo": [
+    0.01,
+    0.0318,
+    0.98,
+    0.2312
+   ],
+   "cerrar": [
+    0.1542,
+    0.263,
+    0.0916,
+    0.1649
+   ],
+   "periodo": [
+    0.01,
+    0.4534,
+    0.2303,
+    0.3229
+   ],
+   "tienda": [
+    0.2443,
+    0.533,
+    0.1702,
+    0.2432
+   ],
+   "depto": [
+    0.4186,
+    0.533,
+    0.1702,
+    0.2432
+   ],
+   "difs": [
+    0.5928,
+    0.5827,
+    0.3972,
+    0.1936
+   ],
+   "csv": [
+    0.01,
+    0.8018,
+    0.0966,
+    0.1649
+   ],
+   "imprimir": [
+    0.01,
+    0.8018,
+    0.98,
+    0.1649
+   ]
+  }
+ },
+ "r-merma": {
+  "img": "tutorial-inventario/r-merma.jpg",
+  "w": 962,
+  "h": 138,
+  "pos": {
+   "titulo": [
+    0.0104,
+    0.0734,
+    0.9792,
+    0.2101
+   ],
+   "sistema": [
+    0.0104,
+    0.2835,
+    0.3247,
+    0.471
+   ],
+   "merma": [
+    0.3376,
+    0.2835,
+    0.3247,
+    0.471
+   ],
+   "pct": [
+    0.6649,
+    0.2835,
+    0.3247,
+    0.471
+   ],
+   "formula": [
+    0.0104,
+    0.7545,
+    0.9792,
+    0.1739
+   ]
+  }
+ },
+ "r-resultado": {
+  "img": "tutorial-inventario/r-resultado.jpg",
+  "w": 962,
+  "h": 362,
+  "pos": {
+   "titulo": [
+    0.0104,
+    0.0296,
+    0.9792,
+    0.0801
+   ],
+   "guardados": [
+    0.0104,
+    0.1787,
+    0.3202,
+    0.143
+   ],
+   "total": [
+    0.0104,
+    0.5317,
+    0.1939,
+    0.2082
+   ],
+   "faltante": [
+    0.2067,
+    0.3328,
+    0.1939,
+    0.4071
+   ],
+   "bonif": [
+    0.4031,
+    0.4875,
+    0.1939,
+    0.2524
+   ],
+   "neto": [
+    0.5994,
+    0.5228,
+    0.1939,
+    0.2171
+   ],
+   "despues": [
+    0.7957,
+    0.5228,
+    0.1939,
+    0.2171
+   ],
+   "merma": [
+    0.0104,
+    0.7465,
+    0.1939,
+    0.2254
+   ]
+  }
+ },
+ "r-firmas": {
+  "img": "tutorial-inventario/r-firmas.jpg",
+  "w": 962,
+  "h": 288,
+  "pos": {
+   "titulo": [
+    0.0104,
+    0.0362,
+    0.9792,
+    0.1007
+   ],
+   "aviso": [
+    0.0104,
+    0.123,
+    0.9792,
+    0.1389
+   ],
+   "firma1": [
+    0.0104,
+    0.2702,
+    0.9792,
+    0.1576
+   ],
+   "quitar": [
+    0.9228,
+    0.2845,
+    0.0668,
+    0.1291
+   ],
+   "firma3": [
+    0.0104,
+    0.5909,
+    0.9792,
+    0.1798
+   ],
+   "firmar": [
+    0.9165,
+    0.6152,
+    0.0731,
+    0.1312
+   ],
+   "guardar": [
+    0.0104,
+    0.7846,
+    0.1927,
+    0.1798
+   ],
+   "borrar": [
+    0.2031,
+    0.7846,
+    0.0934,
+    0.1798
+   ]
+  }
+ },
+ "r-kpis": {
+  "img": "tutorial-inventario/r-kpis.jpg",
+  "w": 998,
+  "h": 285,
+  "pos": {
+   "sistema": [
+    0.01,
+    0.0362,
+    0.1379,
+    0.4013
+   ],
+   "cobertura": [
+    0.1503,
+    0.0362,
+    0.1379,
+    0.4013
+   ],
+   "ajustes": [
+    0.2907,
+    0.0362,
+    0.1379,
+    0.4013
+   ],
+   "articulos": [
+    0.431,
+    0.0362,
+    0.1379,
+    0.4013
+   ],
+   "teorico": [
+    0.5714,
+    0.0362,
+    0.1379,
+    0.4013
+   ],
+   "contado": [
+    0.7117,
+    0.0362,
+    0.1379,
+    0.4013
+   ],
+   "faltante": [
+    0.852,
+    0.0362,
+    0.1379,
+    0.4013
+   ],
+   "sobrante": [
+    0.01,
+    0.4459,
+    0.1379,
+    0.4013
+   ],
+   "pctmerma": [
+    0.1503,
+    0.4459,
+    0.1379,
+    0.4013
+   ],
+   "folios": [
+    0.01,
+    0.8753,
+    0.98,
+    0.0877
+   ]
+  }
+ },
+ "r-tabla": {
+  "img": "tutorial-inventario/r-tabla.jpg",
+  "w": 998,
+  "h": 294,
+  "pos": {
+   "titulo": [
+    0.01,
+    0.0356,
+    0.98,
+    0.0986
+   ],
+   "folios": [
+    0.01,
+    0.1342,
+    0.98,
+    0.0816
+   ],
+   "noajuste": [
+    0.011,
+    0.2193,
+    0.1309,
+    0.1486
+   ],
+   "codigo": [
+    0.1339,
+    0.2193,
+    0.1058,
+    0.1486
+   ],
+   "producto": [
+    0.2316,
+    0.2193,
+    0.2048,
+    0.1486
+   ],
+   "teorico": [
+    0.4285,
+    0.2193,
+    0.1443,
+    0.1486
+   ],
+   "contado": [
+    0.5648,
+    0.2193,
+    0.1179,
+    0.1486
+   ],
+   "diferencia": [
+    0.6747,
+    0.3407,
+    0.1322,
+    0.1754
+   ],
+   "pct": [
+    0.7989,
+    0.3407,
+    0.116,
+    0.1754
+   ],
+   "editar": [
+    0.907,
+    0.3407,
+    0.082,
+    0.1754
+   ],
+   "sobrante": [
+    0.6747,
+    0.7852,
+    0.1322,
+    0.1754
+   ],
+   "fila": [
+    0.011,
+    0.3407,
+    0.978,
+    0.1754
+   ]
+  }
+ },
+ "r-guardados": {
+  "img": "tutorial-inventario/r-guardados.jpg",
+  "w": 962,
+  "h": 470,
+  "pos": {
+   "titulo": [
+    0.0239,
+    0.0465,
+    0.9522,
+    0.0553
+   ],
+   "tienda": [
+    0.0249,
+    0.2937,
+    0.9501,
+    0.0949
+   ],
+   "tabla": [
+    0.026,
+    0.3737,
+    0.948,
+    0.1867
+   ],
+   "cargar": [
+    0.8333,
+    0.4711,
+    0.0935,
+    0.0668
+   ]
+  }
+ },
+ "r-corregir": {
+  "img": "tutorial-inventario/r-corregir.jpg",
+  "w": 436,
+  "h": 432,
+  "pos": {
+   "titulo": [
+    0.0482,
+    0.0492,
+    0.9037,
+    0.0764
+   ],
+   "producto": [
+    0.0482,
+    0.1255,
+    0.9037,
+    0.0579
+   ],
+   "sistema": [
+    0.0482,
+    0.1927,
+    0.9037,
+    0.0579
+   ],
+   "nueva": [
+    0.0482,
+    0.3663,
+    0.9037,
+    0.1722
+   ],
+   "nota": [
+    0.0482,
+    0.5477,
+    0.9037,
+    0.1722
+   ],
+   "aviso": [
+    0.0482,
+    0.7291,
+    0.9037,
+    0.0926
+   ],
+   "aplicar": [
+    0.5333,
+    0.831,
+    0.4185,
+    0.1199
+   ],
+   "cancelar": [
+    0.2785,
+    0.831,
+    0.2548,
+    0.1199
+   ]
+  }
+ }
+};
+/*SHOTS:END*/
+  </script>
+  <script src="/tutorial-inventario/tutorial.js"></script>
+  <script>
+    const { money, pct, $, el } = TUT;
+    const num = (id) => Number($('#' + id).value) || 0;
+
+    const VISORES = {
+      menu: {
+        shot: 'menu', titulo: 'Reportes › Inventario (auditoría)',
+        items: [
+          { k: 'reporte', t: 'Reporte de inventario', d: 'Este es el botón de este tutorial: el detalle por departamento y producto, con filtros, tarjetas, tabla y resultado para el bono.' },
+          { k: 'graficas', t: 'Gráficas', d: 'Al lado están las gráficas Pareto: sirven para ver el panorama de todas las tiendas. Tienen su propio tutorial.', tipo: 'tip' },
+          { k: 'texto', t: 'Detalle por departamento y captura manual', d: 'El texto lo resume: detalle por departamento y captura manual (total + faltante) para calcular la merma del bono.' },
+        ],
+      },
+      filtros: {
+        shot: 'r-filtros', titulo: 'Reportes › Inventario › Reporte de inventario',
+        items: [
+          { k: 'titulo', t: 'La regla del reporte', d: ['<strong>Faltante y sobrante se reportan por separado</strong> (no se netean).', '<code>% merma total = faltante ÷ inv. sistema</code>. Y puedes corregir la cantidad contada con <strong>Editar</strong>.'] },
+          { k: 'periodo', t: 'Periodo', d: 'Día, Semana, Mes, Año o Rango de fechas. Debajo se ve el rango exacto que se está leyendo.', tipo: 'tip', at: 'tl' },
+          { k: 'tienda', t: 'Tienda', d: 'Elige una tienda para ver su % de merma total y poder guardar el resultado del bono. Con "Todas" no se calcula.', tipo: 'ojo', at: 'tl' },
+          { k: 'depto', t: 'Departamento', d: 'Filtra para revisar un solo departamento (por ejemplo, solo BEBIDAS).', at: 'tl' },
+          { k: 'difs', t: 'Ver diferencias', d: ['<strong>Todos</strong>: todo lo contado. <strong>Solo negativas</strong>: lo que faltó. <strong>Solo positivas</strong>: lo que sobró.', 'Es el atajo para ir directo a los problemas.'], at: 'tl' },
+          { k: 'csv', t: 'CSV', d: 'Descarga lo que ves en pantalla para abrirlo en Excel.', at: 'tl' },
+          { k: 'imprimir', t: 'Imprimir', d: 'Tres impresiones: negativos, positivos o la vista actual. Útil para firmar físicamente la hoja del conteo.', at: 'tr' },
+        ],
+      },
+      merma: {
+        shot: 'r-merma', titulo: 'Merma vs inventario total · 3B5 Lomas Dos',
+        items: [
+          { k: 'titulo', t: 'Merma vs inventario total', d: 'Compara lo que se perdió contra todo lo que el sistema dice que hay en la tienda elegida.' },
+          { k: 'sistema', t: 'Inventario total (sistema)', d: '<strong>$240,288.00</strong> en <strong>7,260 piezas</strong>: el valor de toda la existencia de la tienda según el sistema.', at: 'tl' },
+          { k: 'merma', t: 'Merma (faltante)', d: '<strong>$5,435.00</strong> en <strong>170 piezas</strong>, en rojo. Es la suma de las diferencias negativas.', at: 'tl' },
+          { k: 'pct', t: '% merma total', d: 'Lo que pesa la merma contra el total: <code>merma ÷ inventario total</code>.', at: 'tl' },
+          { k: 'formula', t: 'La cuenta a la vista', d: '<code>$5,435.00 ÷ $240,288.00 = 2.26%</code>. Siempre puedes verificarla tú mismo.', tipo: 'tip', at: 'tl' },
+        ],
+      },
+      kpis: {
+        shot: 'r-kpis', titulo: 'Tarjetas de resumen',
+        items: [
+          { k: 'sistema', t: 'Inv. sistema', d: 'Valor total que el sistema dice que hay en la tienda: <strong>$240,288.00</strong> (7,260 piezas, 20 SKU).' },
+          { k: 'cobertura', t: 'Cobertura conteo', d: ['<code>valor teórico contado ÷ inv. sistema</code>. <strong>100%</strong> = se contó todo.', 'Si dice 40%, solo se contó el 40% del inventario: la merma real puede ser mayor.'], tipo: 'ojo' },
+          { k: 'ajustes', t: 'Ajustes', d: 'Cuántos conteos (ajustes) hay en el periodo: aquí 6, uno por departamento. Sus folios están abajo.' },
+          { k: 'articulos', t: 'Artículos contados', d: '20 artículos, de los cuales <strong>3 salieron sin diferencia</strong>. Los otros 17 tienen faltante o sobrante.' },
+          { k: 'teorico', t: 'Inv. teórico contado', d: 'Lo que el sistema decía que habría <em>de lo que se contó</em>.' },
+          { k: 'contado', t: 'Inv. contado', d: 'Lo que realmente se encontró: <strong>$234,985.00</strong>. Equivale a teórico − faltante + sobrante.' },
+          { k: 'faltante', t: 'Faltante (rojo)', d: '<strong>$5,435.00</strong> · 170 piezas · 16 SKU con diferencia negativa.' },
+          { k: 'sobrante', t: 'Sobrante (dorado)', d: '<strong>$132.00</strong> · 6 piezas · 1 SKU con diferencia positiva. No compensa el faltante.', tipo: 'ojo' },
+          { k: 'pctmerma', t: '% merma (contado)', d: '<code>faltante ÷ inv. teórico contado</code> = 2.26%. Coincide con el % total porque la cobertura es 100%.' },
+          { k: 'folios', t: 'No. de ajuste en periodo', d: 'Los folios de los conteos (AJ-3B5-301 al 306). Los verás de nuevo en cada fila de la tabla.', at: 'tl' },
+        ],
+      },
+      tabla: {
+        shot: 'r-tabla', titulo: 'Detalle por departamento · ABARROTES',
+        items: [
+          { k: 'titulo', t: 'El departamento y su resumen', d: 'ABARROTES: 1 ajuste, 4 SKU, <strong>faltante $1,730.00 (45 pzas)</strong>, sobrante $132.00 (6 pzas) y su % de merma 3.38%.' },
+          { k: 'noajuste', t: 'No. ajuste', d: 'El folio del conteo (AJ-3B5-301). Sirve para rastrear quién y cuándo contó.', at: 't' },
+          { k: 'codigo', t: 'Código', d: 'El código de barras o interno del producto.', at: 't' },
+          { k: 'producto', t: 'Producto', d: 'Nombre del artículo.', at: 't' },
+          { k: 'teorico', t: 'Inv. teórico', d: 'Cuántas piezas decía el sistema que había al hacer el conteo: <strong>342</strong>.', at: 't' },
+          { k: 'contado', t: 'Contado', d: 'Cuántas piezas se encontraron físicamente: <strong>322</strong>.', at: 't' },
+          { k: 'diferencia', t: 'Diferencia en rojo', d: '<code>contado − teórico = 322 − 342 = −20</code>. Rojo con signo menos = <strong>faltante</strong>.', at: 'tl' },
+          { k: 'sobrante', t: 'Diferencia en dorado', d: '<strong>+6</strong> en dorado = <strong>sobrante</strong>: se contó más de lo que decía el sistema. Revisa si faltó registrar una compra o entrada.', tipo: 'tip', at: 'tl' },
+          { k: 'pct', t: '% merma de la línea', d: '<code>20 ÷ 342 = 5.85%</code>. Solo se calcula en faltantes; en sobrantes aparece un guion.', at: 'tl' },
+          { k: 'editar', t: 'Editar', d: 'Abre el recuadro para corregir la cantidad contada si hubo un error de captura.', at: 'tl' },
+        ],
+      },
+      corregir: {
+        shot: 'r-corregir', titulo: 'Corregir conteo',
+        items: [
+          { k: 'titulo', t: 'Corregir conteo', d: 'Se abre sobre la fila que elegiste; el reporte queda detrás.' },
+          { k: 'producto', t: 'Qué estás corrigiendo', d: 'Producto y código, y el folio del ajuste con el departamento.', at: 't' },
+          { k: 'sistema', t: 'Inv. al conteo y contado registrado', d: 'Compara <strong>342</strong> (lo que decía el sistema) con <strong>322</strong> (lo que se capturó).', at: 'tl' },
+          { k: 'nueva', t: 'Nueva cantidad contada', d: 'Escribe la cantidad correcta. Aquí, 332.', at: 'tl' },
+          { k: 'nota', t: 'Nota (opcional)', d: 'Escribe el motivo: "Recuento con el gerente". Deja rastro para la auditoría.', tipo: 'tip', at: 'tl' },
+          { k: 'aviso', t: 'Ojo: ajusta el stock', d: 'Aplicar la corrección <strong>ajusta el stock</strong> al valor contado según el inventario actual del sistema. No lo uses para "maquillar" cifras.', tipo: 'ojo', at: 'tl' },
+          { k: 'aplicar', t: 'Aplicar corrección', d: 'Guarda el cambio y el reporte se recalcula solo.', at: 'tl' },
+          { k: 'cancelar', t: 'Cancelar', d: 'Si dudas, cancela: no se cambia nada.', at: 'tl' },
+        ],
+      },
+      resultado: {
+        shot: 'r-resultado', titulo: 'Resultado de inventario (para bono)',
+        items: [
+          { k: 'titulo', t: 'Resultado para el bono', d: 'La bonificación se descuenta del faltante para el % de merma del bono. <strong>No altera el stock.</strong>' },
+          { k: 'guardados', t: 'Ver reportes guardados por tienda', d: 'Abre la lista de resultados ya guardados (se ve en el paso 9).', at: 'tl' },
+          { k: 'total', t: '1. Total de inventario', d: 'El total de inventario de la tienda que capturó el auditor: <strong>$248,000</strong>.', at: 'tl' },
+          { k: 'faltante', t: '2. Faltante de inventario', d: '<strong>$9,800</strong>, lo que faltó. Debajo, la nota sobre cómo se reparte en nómina.', at: 'tl' },
+          { k: 'bonif', t: 'Bonificación', d: '<strong>$1,500</strong> que se reconocen y se descuentan del faltante.', at: 'tl' },
+          { k: 'neto', t: 'Faltante neto', d: '<code>faltante − bonificación = 9,800 − 1,500 = $8,300</code>. Es lo que cuenta contra el bono.', at: 'tl' },
+          { k: 'despues', t: '3. Inv. después del ajuste', d: '<code>total − faltante neto = 248,000 − 8,300 = $239,700</code>.', at: 'tl' },
+          { k: 'merma', t: '4. Merma / diferencia %', d: '<code>faltante neto ÷ total = 8,300 ÷ 248,000 = 3.35%</code>. Este es el % para el bono.', tipo: 'ojo', at: 'tl' },
+        ],
+      },
+      firmas: {
+        shot: 'r-firmas', titulo: 'De conformidad',
+        items: [
+          { k: 'titulo', t: 'De conformidad', d: 'Las firmas confirman que quienes revisaron están de acuerdo con el resultado.' },
+          { k: 'aviso', t: 'Cómo funcionan', d: 'Tres firmas con PIN. El PIN no se muestra ni se guarda; solo se estampa el nombre. El PIN temporal de un cubre turno (CT) también firma, pero solo en su tienda y turno.', tipo: 'tip', at: 'tl' },
+          { k: 'firma1', t: 'Firma ya puesta', d: 'Ana López ya firmó: su nombre aparece en el campo.', at: 'tl' },
+          { k: 'quitar', t: 'Quitar', d: 'Borra esa firma si se firmó por error (quien captura el bono).', at: 'tl' },
+          { k: 'firma3', t: 'Firma pendiente', d: 'El tercer campo espera un PIN. Aquí se escribe y se pulsa Firmar.', at: 'tl' },
+          { k: 'firmar', t: 'Firmar', d: 'Valida el PIN y estampa el nombre. <strong>Una persona no puede firmar dos campos del mismo reporte.</strong>', tipo: 'ojo', at: 'tl' },
+          { k: 'guardar', t: 'Guardar para bono', d: 'Guarda total, faltante, bonificación y firmas del periodo para esa tienda.', at: 'tl' },
+          { k: 'borrar', t: 'Borrar', d: 'Elimina el resultado guardado de esa tienda y periodo. Úsalo solo si capturaste en la tienda equivocada.', tipo: 'ojo', at: 'tl' },
+        ],
+      },
+      guardados: {
+        shot: 'r-guardados', titulo: 'Reportes guardados por tienda',
+        items: [
+          { k: 'titulo', t: 'Reportes guardados', d: 'Lista por tienda de los resultados guardados en el periodo, con su % de merma.' },
+          { k: 'tienda', t: 'Una fila por tienda', d: '3B5 Lomas Dos · 1 periodo · merma 3.35%. Tócala para desplegar sus periodos.', at: 'tl' },
+          { k: 'tabla', t: 'Total, faltante, bonif. y merma', d: 'La misma captura del paso 8, con su origen (Local o la nube).', at: 'tl' },
+          { k: 'cargar', t: 'Ver / cargar', d: 'Carga ese resultado de vuelta en el formulario para consultarlo o corregirlo.', at: 'tl' },
+        ],
+      },
+    };
+
+    const RETOS = {
+      r1: {
+        shot: 'r-tabla', titulo: 'Reto 1 · Tabla',
+        preguntas: [
+          { q: 'toca la diferencia de Aceite Nutrioli (el faltante).', objetivo: 'diferencia', ok: '−20: faltan 20 piezas. Rojo y con signo menos.', pista: 'Es la columna DIFERENCIA de la primera fila, en rojo.' },
+          { q: 'toca la línea donde SOBRA mercancía.', objetivo: 'sobrante', ok: '+6 en dorado: se contaron 6 piezas de más.', pista: 'Busca el único número positivo, en dorado, en la última fila.' },
+          { q: 'toca el % de merma de la primera línea.', objetivo: 'pct', ok: '5.85% = 20 ÷ 342.', pista: 'Está en la columna % MERMA, a la derecha de la diferencia.' },
+          { q: 'toca el botón para corregir la cantidad contada.', objetivo: 'editar', ok: 'Editar abre "Corregir conteo".', pista: 'Es el botoncito del extremo derecho de cada fila.' },
+        ],
+      },
+      r2: {
+        shot: 'r-kpis', titulo: 'Reto 2 · Tarjetas',
+        preguntas: [
+          { q: 'toca la tarjeta del FALTANTE.', objetivo: 'faltante', ok: '$5,435.00 en rojo · 170 piezas · 16 SKU.', pista: 'Es la tarjeta con el monto en rojo.' },
+          { q: 'toca la tarjeta del SOBRANTE.', objetivo: 'sobrante', ok: '$132.00 en dorado, en la segunda fila.', pista: 'Está en la segunda fila, con el monto en dorado.' },
+          { q: 'toca la tarjeta que dice cuánto del inventario se contó (cobertura).', objetivo: 'cobertura', ok: '100%: se contó todo el inventario.', pista: 'Dice "Cobertura conteo" y es la segunda de la primera fila.' },
+          { q: 'toca el % de merma sobre lo contado.', objetivo: 'pctmerma', ok: '2.26% = faltante ÷ inv. teórico contado.', pista: 'Está en la segunda fila: "% merma (contado)".' },
+        ],
+      },
+      r3: {
+        shot: 'r-resultado', titulo: 'Reto 3 · Resultado para bono',
+        preguntas: [
+          { q: 'toca el faltante NETO.', objetivo: 'neto', ok: '$8,300 = 9,800 − 1,500.', pista: 'Es una tarjeta crema que dice "Faltante neto".' },
+          { q: 'toca el % de merma para el bono.', objetivo: 'merma', ok: '3.35% = 8,300 ÷ 248,000.', pista: 'Es la tarjeta rosada de abajo: "4. Merma / diferencia %".' },
+          { q: 'toca el inventario después del ajuste.', objetivo: 'despues', ok: '$239,700 = 248,000 − 8,300.', pista: 'Tarjeta crema, la que dice "3. Inv. después del ajuste".' },
+        ],
+      },
+    };
+
+    const QUIZ = [
+      ['Un producto falta 20 piezas y otro sobra 6. ¿Qué hace el reporte?', ['Los netea: faltan 14', 'Los reporta por separado: faltante 20 y sobrante 6', 'Ignora el sobrante', 'Suma ambos'], 1, 'Faltante y sobrante no se netean.'],
+      ['¿Cómo se calcula el % merma total?', ['Faltante ÷ inventario del sistema', 'Sobrante ÷ inventario contado', 'Contado ÷ teórico', 'Faltante × 100'], 0, 'Merma ÷ inventario total (sistema), con una tienda elegida.'],
+      ['Dejaste la tienda en "Todas". ¿Qué pasa con el % merma total?', ['Sale el promedio', 'No se calcula: hay que elegir una tienda', 'Sale 0%', 'Sale 100%'], 1, 'Se necesita una tienda para dividir entre su inventario.'],
+      ['La cobertura dice 40%. ¿Qué significa?', ['Que hay 40% de merma', 'Que solo se contó el 40% del inventario del sistema', 'Que falta el 40%', 'Que 40 productos fallaron'], 1, 'Cobertura = valor teórico contado ÷ inventario del sistema.'],
+      ['Teórico 342, contado 322. ¿Qué diferencia y qué % de merma de la línea?', ['−20 y 5.85%', '+20 y 5.85%', '−20 y 6.2%', '−342 y 100%'], 0, '322 − 342 = −20; 20 ÷ 342 = 5.85%.'],
+      ['Una diferencia en dorado con signo + significa…', ['Faltante', 'Sobrante: se contó más de lo que decía el sistema', 'Error del sistema', 'Producto descontinuado'], 1, 'Dorado y + es sobrante; rojo y − es faltante.'],
+      ['Al aplicar una corrección con Editar…', ['No pasa nada con el stock', 'Se ajusta el stock al valor contado', 'Se borra el ajuste', 'Se imprime la hoja'], 1, 'El recuadro lo avisa: se ajusta el stock.'],
+      ['Faltante $9,800 y bonificación $1,500. ¿Cuál es el faltante neto?', ['$11,300', '$8,300', '$9,800', '$1,500'], 1, 'Neto = faltante − bonificación.'],
+      ['Total $248,000 y faltante neto $8,300. ¿Qué % de merma para el bono?', ['3.35%', '8.3%', '2.26%', '33.5%'], 0, '8,300 ÷ 248,000 = 3.35%.'],
+      ['Sobre las firmas con PIN, ¿qué es cierto?', ['El PIN se guarda para auditar', 'Una persona puede firmar los tres campos', 'El PIN no se guarda y una persona no firma dos campos', 'Solo se firma en papel'], 2, 'Solo queda el nombre; no se repite la misma persona.'],
+    ];
+
+    /* L1: merma total */
+    function lab1() {
+      const inv = num('m_inv'); const fal = num('m_fal'); const todas = $('#m_todas').checked;
+      const p = inv > 0 ? (fal / inv) * 100 : 0;
+      $('#m_pct').textContent = todas ? '—' : pct(p);
+      $('#m_txt').textContent = todas ? 'Elige una tienda para calcularlo' : `Por cada $100 de inventario se perdieron ${money(p)}`;
+      $('#m_form').textContent = todas ? 'Con "Todas" no hay un inventario único contra el cual dividir.' : `${money(fal)} ÷ ${money(inv)} = ${pct(p)}`;
+    }
+    ['m_inv', 'm_fal', 'm_todas'].forEach((id) => $('#' + id).addEventListener('input', lab1)); lab1();
+
+    /* L2: cuadre */
+    function lab2() {
+      const SIS = 240288;
+      const cob = num('k_cob') / 100; const fal = num('k_fal'); const sob = num('k_sob');
+      const teo = SIS * cob; const con = teo - fal + sob;
+      $('#k_cobO').textContent = Math.round(cob * 100) + '%'; $('#k_falO').textContent = money(fal); $('#k_sobO').textContent = money(sob);
+      $('#k_teo').textContent = money(teo); $('#k_con').textContent = money(con);
+      $('#k_pt').textContent = pct((fal / SIS) * 100); $('#k_pc').textContent = pct((fal / teo) * 100);
+      $('#k_form').textContent = `${money(teo)} − ${money(fal)} + ${money(sob)} = ${money(con)}`;
+      $('#k_nota').textContent = cob >= 0.995
+        ? 'Con cobertura 100% los dos porcentajes coinciden: se contó todo.'
+        : 'Al contar solo una parte, el % merma (contado) crece y el % merma total no: por eso conviene mirar siempre la cobertura.';
+    }
+    ['k_cob', 'k_fal', 'k_sob'].forEach((id) => $('#' + id).addEventListener('input', lab2)); lab2();
+
+    /* L3: una línea */
+    function lab3() {
+      const t = num('l_teo'); const c = num('l_con'); const pr = num('l_pre');
+      const d = c - t;
+      const dEl = $('#l_dif');
+      dEl.textContent = (d > 0 ? '+' : '') + d;
+      dEl.className = d < 0 ? 'rojo' : d > 0 ? 'oro' : 'verde';
+      $('#l_tipo').textContent = d < 0 ? 'Faltante' : d > 0 ? 'Sobrante' : 'Sin diferencia';
+      $('#l_pct').textContent = d < 0 && t > 0 ? pct((-d / t) * 100) : '—';
+      $('#l_pct').className = d < 0 ? 'rojo' : '';
+      $('#l_val').textContent = money(d * pr);
+      $('#l_val').className = d < 0 ? 'rojo' : d > 0 ? 'oro' : 'verde';
+      $('#l_form').textContent = `${c} − ${t} = ${d}` + (d < 0 && t > 0 ? ` · ${-d} ÷ ${t} = ${pct((-d / t) * 100)}` : '');
+    }
+    ['l_teo', 'l_con', 'l_pre'].forEach((id) => $('#' + id).addEventListener('input', lab3)); lab3();
+
+    /* L4: corregir */
+    function lab4() {
+      const n = num('c_nue'); const t = 342; const d = n - t;
+      $('#c_nueO').textContent = String(n);
+      const el_ = $('#c_des');
+      el_.textContent = d < 0 ? `${d} · ${pct((-d / t) * 100)}` : d > 0 ? `+${d} · sobrante` : '0 · sin diferencia';
+      el_.className = d < 0 ? 'rojo' : d > 0 ? 'oro' : 'verde';
+      $('#c_form').textContent = `${n} − ${t} = ${d}` + (d < 0 ? ` · ${-d} ÷ ${t} = ${pct((-d / t) * 100)}` : '');
+    }
+    $('#c_nue').addEventListener('input', lab4); lab4();
+
+    /* L5: bono */
+    function lab5() {
+      const tot = num('b_tot'); const fal = num('b_fal'); const bon = num('b_bon');
+      const neto = Math.max(0, fal - bon); const des = tot - neto; const p = tot > 0 ? (neto / tot) * 100 : 0;
+      $('#b_neto').textContent = money(neto); $('#b_des').textContent = money(des); $('#b_pct').textContent = pct(p);
+      $('#b_txt').textContent = bon >= fal ? 'La bonificación cubre todo el faltante' : `Por cada $100 del total, ${money(p)} cuentan para el bono`;
+      $('#b_form').textContent = `neto = máx(0, ${money(fal)} − ${money(bon)}) = ${money(neto)} · ${money(neto)} ÷ ${money(tot)} = ${pct(p)}`;
+    }
+    ['b_tot', 'b_fal', 'b_bon'].forEach((id) => $('#' + id).addEventListener('input', lab5)); lab5();
+
+    /* L6: firmas */
+    const PERSONAS = ['Ana López', 'Carlos Méndez', 'Luis Ramírez'];
+    const firmas = [null, null, null];
+    function pintaFirmas() {
+      $('#f_slots').innerHTML = firmas.map((f, i) => `<div style="display:flex;gap:.5rem;align-items:center;margin:.3rem 0"><span style="width:4.5rem;color:#5c6570">Firma ${i + 1}</span><div style="flex:1;border:1px solid ${f ? '#8fa7d4' : '#e0dcc8'};background:${f ? '#eef3fb' : '#fff'};border-radius:10px;padding:.45rem .7rem;font-weight:800;color:${f ? '#3b66b5' : '#9aa3ad'}">${f || 'PIN'}</div>${f ? `<button class="btn" data-q="${i}">Quitar</button>` : ''}</div>`).join('');
+      [...document.querySelectorAll('[data-q]')].forEach((b) => b.addEventListener('click', () => { firmas[Number(b.dataset.q)] = null; msg('Firma quitada.', ''); pintaFirmas(); }));
+    }
+    function msg(t, c) { const m = $('#f_msg'); m.textContent = t; m.className = 'reto-fb ' + c; }
+    PERSONAS.forEach((n) => {
+      const b = el('button', 'btn', 'PIN de ' + n); b.type = 'button';
+      b.onclick = () => {
+        if (firmas.includes(n)) { msg(`${n} ya firmó en otro campo.`, 'mal'); return; }
+        const i = firmas.indexOf(null);
+        if (i < 0) { msg('Los tres campos ya están firmados. Quita una firma para probar otra.', 'mal'); return; }
+        firmas[i] = n; pintaFirmas();
+        const k = firmas.filter(Boolean).length;
+        msg(k === 3 ? 'Tres de tres firmas. Ya puedes guardar para el bono.' : `${k} de 3 firmas.`, k === 3 ? 'ok' : '');
+      };
+      $('#f_btns').appendChild(b);
+    });
+    pintaFirmas();
+
+    TUT.arrancar({
+      id: 'inventario-reporte', shots: SHOTS, visores: VISORES, retos: RETOS, quiz: QUIZ,
+      cierre: 'Filtra, lee las tarjetas, revisa la tabla, corrige con cuidado y firma el resultado.',
+    });
+  </script>
+</body>
+</html>

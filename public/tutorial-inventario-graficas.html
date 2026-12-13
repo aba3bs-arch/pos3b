@@ -1,0 +1,1027 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cómo leer las gráficas del inventario</title>
+  <link rel="stylesheet" href="/tutorial-inventario/tutorial.css">
+</head>
+<body>
+  <div class="app">
+    <header class="top">
+      <div>
+        <p class="marca">POS CONTROL 3B · Tutorial</p>
+        <h1>Cómo leer las gráficas del inventario</h1>
+        <p class="frase">Aprende a leer los dos Pareto de merma en minutos: toca los números, mueve los controles y practica sobre pantallas reales del sistema.</p>
+      </div>
+      <div class="modo">
+        <button type="button" class="btn on" id="btn-pasos">Paso a paso</button>
+        <button type="button" class="btn" id="btn-todo">Ver todo</button>
+      </div>
+    </header>
+    <div class="progreso"><i id="barra"></i></div>
+    <nav class="riel" id="riel" aria-label="Pasos"></nav>
+
+    <section class="paso" data-titulo="Para qué sirven">
+      <div class="ficha">
+        <p class="kicker">Paso 1</p>
+        <h2>Una foto de dónde se pierde mercancía</h2>
+        <p>En <strong>Reportes → Inventario (auditoría)</strong> está el botón <strong>Gráficas</strong>. Compara <strong>todas las tiendas a la vez</strong> y te dice dos cosas: <strong>qué tienda</strong> pierde más y <strong>en qué departamento</strong>.</p>
+        <p class="demo-nota">Las pantallas de este tutorial usan datos de ejemplo. Tus números serán distintos, pero se leen igual.</p>
+      </div>
+      <div data-visor="menu"></div>
+      <div class="ficha">
+        <h3>¿Qué quieres saber? Toca una pregunta</h3>
+        <div class="tres">
+          <button type="button" class="mini" data-ir="3"><b>¿Qué tienda pierde más?</b><span>Gráfica 1 · pasos 3, 4 y 5</span></button>
+          <button type="button" class="mini" data-ir="6"><b>¿En qué departamento?</b><span>Gráfica 2 · paso 6</span></button>
+          <button type="button" class="mini" data-ir="7"><b>¿Por qué no coinciden?</b><span>Comparar ambas · paso 7</span></button>
+        </div>
+      </div>
+    </section>
+
+    <section class="paso" data-titulo="Antes de leer">
+      <div class="ficha">
+        <p class="kicker">Paso 2</p>
+        <h2>Lo primero que debes mirar</h2>
+        <p>Antes de interpretar una barra, revisa el <strong>periodo</strong> y la <strong>línea de control</strong>. Toca cada número de la imagen.</p>
+      </div>
+      <div data-visor="encabezado"></div>
+    </section>
+
+    <section class="paso" data-titulo="La barra">
+      <div class="ficha">
+        <p class="kicker">Paso 3 · Gráfica 1</p>
+        <h2>Cómo se lee una barra</h2>
+        <p>La <strong>gráfica 1</strong> compara tiendas con la <strong>captura manual del auditor</strong>. Cada columna tiene: un número arriba, una barra y, abajo, el nombre y el porcentaje.</p>
+      </div>
+      <div data-visor="pareto1"></div>
+      <div class="lab">
+        <span class="etq">Laboratorio</span>
+        <h3>Arma tu propia barra</h3>
+        <p>Mueve los controles y mira cómo cambian el número, el tramo dorado y la altura.</p>
+        <div class="lab-grid">
+          <div>
+            <div class="campo"><label for="fal">Faltante capturado por el auditor <output id="falO"></output></label><input type="range" id="fal" min="0" max="12000" step="100" value="9800"></div>
+            <div class="campo"><label for="bon">Bonificación (se descuenta) <output id="bonO"></output></label><input type="range" id="bon" min="0" max="9800" step="100" value="1500"></div>
+            <div class="res">
+              <div><small>Número arriba de la barra (faltante neto)</small><b class="azul" id="rNeto"></b></div>
+              <div><small>Dorado (bonificación)</small><b class="oro" id="rBon"></b></div>
+            </div>
+            <div class="formula" id="rForm"></div>
+          </div>
+          <div class="barra-viva"><div class="bv" id="bv"></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="paso" data-titulo="Orden y %">
+      <div class="ficha">
+        <p class="kicker">Paso 4 · Gráfica 1</p>
+        <h2>El orden y el porcentaje</h2>
+        <p>Las columnas se ordenan de <strong>mayor a menor faltante neto</strong>. El porcentaje de abajo es la <strong>participación</strong> de esa tienda en el neto de todas.</p>
+      </div>
+      <div data-visor="orden"></div>
+      <div class="lab">
+        <span class="etq">Laboratorio</span>
+        <h3>Toca una barra y mira de dónde sale su %</h3>
+        <div class="gc" id="gc"></div>
+        <div class="detalle" id="gcDet">Toca cualquier columna para ver su cálculo.</div>
+      </div>
+    </section>
+
+    <section class="paso" data-titulo="Casos raros">
+      <div class="ficha">
+        <p class="kicker">Paso 5 · Gráfica 1</p>
+        <h2>Cuando la gráfica parece extraña</h2>
+        <p>Toca cada tarjeta para voltearla y leer qué significa.</p>
+      </div>
+      <div class="flips">
+        <button type="button" class="flip"><span class="in"><span class="f"><span class="ico"><span class="muestra" style="background:#d0d5dd;opacity:.5;height:6px"></span></span><b>Barra gris, "sin captura", $0.00</b><small>Toca para voltear</small></span><span class="b"><b>No hay dato, no hay "cero merma"</b>Nadie guardó el <em>Resultado de inventario</em> de esa tienda en el periodo. El % se muestra como guion. Pide que se capture antes de sacar conclusiones.</span></span></button>
+        <button type="button" class="flip"><span class="in"><span class="f"><span class="ico"><span class="muestra" style="background:#2a7ab9"></span></span><b>Dice "sin bonif."</b><small>Toca para voltear</small></span><span class="b"><b>Sí hubo captura, sin bonificación</b>El faltante neto es igual al faltante: toda la barra es del color de la tienda y no tiene tramo dorado.</span></span></button>
+        <button type="button" class="flip"><span class="in"><span class="f"><span class="ico"><span class="muestra" style="background:linear-gradient(#c9a227 45%,#2a7ab9 45%);height:34px"></span></span><b>Mucho dorado en la barra</b><small>Toca para voltear</small></span><span class="b"><b>Se reconoció gran parte del faltante</b>Hubo faltante, pero una parte importante se bonificó. No es malo en sí; pregunta el motivo de la bonificación.</span></span></button>
+        <button type="button" class="flip"><span class="in"><span class="f"><span class="ico"><span class="muestra" style="background:linear-gradient(#c9a227 30%,#8e44ad 30%);height:34px"></span></span><b>Dos barras parecidas de alto</b><small>Toca para voltear</small></span><span class="b"><b>La altura es neto + bonificación</b>La barra mide el faltante bruto; el número de arriba y el % sí son del <strong>neto</strong>. Si dudas, fíate del número, no de la altura.</span></span></button>
+        <button type="button" class="flip"><span class="in"><span class="f"><span class="ico"><span class="muestra" style="background:#27ae60;width:30px"></span> <span class="muestra" style="background:#27ae60;width:30px;height:12px"></span></span><b>Cambié el periodo y todo cambió</b><small>Toca para voltear</small></span><span class="b"><b>Es normal</b>Las gráficas se recalculan con el periodo elegido (Día, Semana, Mes, Año o Rango). Varias capturas del mismo periodo se <strong>suman</strong>.</span></span></button>
+      </div>
+    </section>
+
+    <section class="paso" data-titulo="Por departamento">
+      <div class="ficha">
+        <p class="kicker">Paso 6 · Gráfica 2</p>
+        <h2>Abrir una tienda por departamento</h2>
+        <p>Debajo de la gráfica 1 hay <strong>una tarjeta por tienda</strong>. Sus columnas son los <strong>departamentos con faltante</strong> según los <strong>conteos del sistema</strong>.</p>
+      </div>
+      <div data-visor="pareto2"></div>
+      <div class="lab">
+        <span class="etq">Laboratorio</span>
+        <h3>La regla del Pareto: ¿cuántos departamentos revisar?</h3>
+        <p>Mueve el control y mira qué parte del faltante de Lomas Dos cubres.</p>
+        <div class="lab-grid">
+          <div>
+            <div class="campo"><label for="nd">Departamentos que revisaré, del mayor al menor <output id="ndO"></output></label><input type="range" id="nd" min="1" max="6" step="1" value="2"></div>
+            <div class="res">
+              <div><small>Faltante cubierto</small><b class="azul" id="ndV"></b></div>
+              <div><small>% del faltante de la tienda</small><b class="oro" id="ndP"></b></div>
+            </div>
+            <div class="formula" id="ndF"></div>
+          </div>
+          <div class="barra-viva" style="height:200px"><div class="gc" id="gd" style="height:100%;width:100%;justify-content:center"></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="paso" data-titulo="No coinciden">
+      <div class="ficha">
+        <p class="kicker">Paso 7</p>
+        <h2>Dos fuentes, dos números</h2>
+        <p>En Lomas Dos la gráfica 1 dice <strong>$8,300.00</strong> neto y la gráfica 2 <strong>$5,435.00</strong>. No es un error: vienen de <strong>fuentes distintas</strong>.</p>
+        <div class="dos">
+          <div class="mini"><b>Gráfica 1</b><span>Captura <strong>manual</strong> del auditor (Resultado de inventario). Es la base del <strong>bono</strong>.</span></div>
+          <div class="mini"><b>Gráfica 2</b><span>Conteos del <strong>sistema</strong>: solo diferencias negativas, por departamento. Te dice <strong>dónde buscar</strong>.</span></div>
+        </div>
+      </div>
+      <div data-visor="vacio"></div>
+      <div class="ficha">
+        <div class="aviso azul"><strong>Regla práctica:</strong> la gráfica 1 responde <em>¿cuánto?</em> y la gráfica 2 responde <em>¿dónde?</em>. Si una tienda tiene captura manual pero la tarjeta dice <code>depto $0.00</code>, probablemente no hubo conteos con faltante en el sistema para ese periodo.</div>
+      </div>
+    </section>
+
+    <section class="paso" data-titulo="Reto">
+      <div class="ficha">
+        <p class="kicker">Paso 8</p>
+        <h2>Ponte a prueba sobre las pantallas reales</h2>
+        <p>Cada reto te pide <strong>tocar un lugar exacto</strong> de la imagen. Tienes pistas si te atoras.</p>
+      </div>
+      <div data-reto="r1"></div>
+      <div data-reto="r2"></div>
+    </section>
+
+    <section class="paso" data-titulo="Evaluación">
+      <div class="ficha" id="quiz"></div>
+    </section>
+
+    <div class="pie">
+      <button type="button" class="btn" id="prev">← Anterior</button>
+      <button type="button" class="btn primary" id="next">Siguiente →</button>
+    </div>
+  </div>
+
+  <script>
+/*SHOTS:BEGIN*/
+const SHOTS = {
+ "menu": {
+  "img": "tutorial-inventario/menu.jpg",
+  "w": 1048,
+  "h": 192,
+  "pos": {
+   "titulo": [
+    0.0334,
+    0.1615,
+    0.9332,
+    0.1719
+   ],
+   "reporte": [
+    0.0334,
+    0.5739,
+    0.2201,
+    0.2593
+   ],
+   "graficas": [
+    0.2535,
+    0.5739,
+    0.123,
+    0.2593
+   ],
+   "texto": [
+    0.0334,
+    0.3208,
+    0.9332,
+    0.2188
+   ]
+  }
+ },
+ "g-encabezado": {
+  "img": "tutorial-inventario/g-encabezado.jpg",
+  "w": 998,
+  "h": 293,
+  "pos": {
+   "titulo": [
+    0.01,
+    0.0341,
+    0.7296,
+    0.1897
+   ],
+   "cerrar": [
+    0.8984,
+    0.0341,
+    0.0916,
+    0.1767
+   ],
+   "comoleerlo": [
+    0.01,
+    0.2512,
+    0.98,
+    0.2102
+   ],
+   "periodo": [
+    0.01,
+    0.4887,
+    0.433,
+    0.346
+   ],
+   "resumen": [
+    0.4471,
+    0.7528,
+    0.5429,
+    0.0819
+   ],
+   "chips": [
+    0.01,
+    0.862,
+    0.98,
+    0.1016
+   ]
+  }
+ },
+ "g-pareto1": {
+  "img": "tutorial-inventario/g-pareto1.jpg",
+  "w": 998,
+  "h": 390,
+  "pos": {
+   "titulo": [
+    0.0351,
+    0.0855,
+    0.9299,
+    0.0744
+   ],
+   "leyenda": [
+    0.0351,
+    0.2131,
+    0.9299,
+    0.0615
+   ],
+   "neto": [
+    0.0416,
+    0.2767,
+    0.063,
+    0.0526
+   ],
+   "bonif": [
+    0.0351,
+    0.3165,
+    0.0762,
+    0.0872
+   ],
+   "barra": [
+    0.0351,
+    0.3908,
+    0.0762,
+    0.4051
+   ],
+   "dorado": [
+    0.0351,
+    0.3909,
+    0.0762,
+    0.0794
+   ],
+   "tienda": [
+    0.0351,
+    0.7831,
+    0.0762,
+    0.0845
+   ],
+   "pct": [
+    0.0591,
+    0.8548,
+    0.0281,
+    0.0538
+   ],
+   "primera": [
+    0.0351,
+    0.2767,
+    0.0762,
+    0.632
+   ],
+   "sincaptura": [
+    0.5624,
+    0.6895,
+    0.0762,
+    0.2192
+   ],
+   "grafica": [
+    0.0351,
+    0.2767,
+    0.9299,
+    0.6422
+   ]
+  }
+ },
+ "g-pareto2": {
+  "img": "tutorial-inventario/g-pareto2.jpg",
+  "w": 998,
+  "h": 335,
+  "pos": {
+   "titulo": [
+    0.0351,
+    0.1014,
+    0.2811,
+    0.1761
+   ],
+   "total": [
+    0.8267,
+    0.1014,
+    0.1382,
+    0.0866
+   ],
+   "manual": [
+    0.8252,
+    0.1641,
+    0.1398,
+    0.0687
+   ],
+   "bonif": [
+    0.8252,
+    0.2089,
+    0.1398,
+    0.0687
+   ],
+   "columna": [
+    0.0351,
+    0.3075,
+    0.0701,
+    0.591
+   ],
+   "valor": [
+    0.0408,
+    0.3075,
+    0.0586,
+    0.0612
+   ],
+   "barra": [
+    0.0351,
+    0.3567,
+    0.0701,
+    0.4418
+   ],
+   "nombre": [
+    0.036,
+    0.7866,
+    0.0682,
+    0.0611
+   ],
+   "pct": [
+    0.055,
+    0.8358,
+    0.0303,
+    0.0627
+   ],
+   "grafica": [
+    0.0351,
+    0.2776,
+    0.9299,
+    0.6328
+   ]
+  }
+ },
+ "g-pareto2-vacio": {
+  "img": "tutorial-inventario/g-pareto2-vacio.jpg",
+  "w": 998,
+  "h": 133,
+  "pos": {
+   "titulo": [
+    0.0351,
+    0.2553,
+    0.2979,
+    0.3308
+   ],
+   "total": [
+    0.86,
+    0.2553,
+    0.105,
+    0.218
+   ],
+   "manual": [
+    0.8284,
+    0.4132,
+    0.1365,
+    0.1729
+   ],
+   "vacio": [
+    0.0351,
+    0.5861,
+    0.9299,
+    0.188
+   ]
+  }
+ },
+ "r-filtros": {
+  "img": "tutorial-inventario/r-filtros.jpg",
+  "w": 998,
+  "h": 314,
+  "pos": {
+   "titulo": [
+    0.01,
+    0.0318,
+    0.98,
+    0.2312
+   ],
+   "cerrar": [
+    0.1542,
+    0.263,
+    0.0916,
+    0.1649
+   ],
+   "periodo": [
+    0.01,
+    0.4534,
+    0.2303,
+    0.3229
+   ],
+   "tienda": [
+    0.2443,
+    0.533,
+    0.1702,
+    0.2432
+   ],
+   "depto": [
+    0.4186,
+    0.533,
+    0.1702,
+    0.2432
+   ],
+   "difs": [
+    0.5928,
+    0.5827,
+    0.3972,
+    0.1936
+   ],
+   "csv": [
+    0.01,
+    0.8018,
+    0.0966,
+    0.1649
+   ],
+   "imprimir": [
+    0.01,
+    0.8018,
+    0.98,
+    0.1649
+   ]
+  }
+ },
+ "r-merma": {
+  "img": "tutorial-inventario/r-merma.jpg",
+  "w": 962,
+  "h": 138,
+  "pos": {
+   "titulo": [
+    0.0104,
+    0.0734,
+    0.9792,
+    0.2101
+   ],
+   "sistema": [
+    0.0104,
+    0.2835,
+    0.3247,
+    0.471
+   ],
+   "merma": [
+    0.3376,
+    0.2835,
+    0.3247,
+    0.471
+   ],
+   "pct": [
+    0.6649,
+    0.2835,
+    0.3247,
+    0.471
+   ],
+   "formula": [
+    0.0104,
+    0.7545,
+    0.9792,
+    0.1739
+   ]
+  }
+ },
+ "r-resultado": {
+  "img": "tutorial-inventario/r-resultado.jpg",
+  "w": 962,
+  "h": 362,
+  "pos": {
+   "titulo": [
+    0.0104,
+    0.0296,
+    0.9792,
+    0.0801
+   ],
+   "guardados": [
+    0.0104,
+    0.1787,
+    0.3202,
+    0.143
+   ],
+   "total": [
+    0.0104,
+    0.5317,
+    0.1939,
+    0.2082
+   ],
+   "faltante": [
+    0.2067,
+    0.3328,
+    0.1939,
+    0.4071
+   ],
+   "bonif": [
+    0.4031,
+    0.4875,
+    0.1939,
+    0.2524
+   ],
+   "neto": [
+    0.5994,
+    0.5228,
+    0.1939,
+    0.2171
+   ],
+   "despues": [
+    0.7957,
+    0.5228,
+    0.1939,
+    0.2171
+   ],
+   "merma": [
+    0.0104,
+    0.7465,
+    0.1939,
+    0.2254
+   ]
+  }
+ },
+ "r-firmas": {
+  "img": "tutorial-inventario/r-firmas.jpg",
+  "w": 962,
+  "h": 288,
+  "pos": {
+   "titulo": [
+    0.0104,
+    0.0362,
+    0.9792,
+    0.1007
+   ],
+   "aviso": [
+    0.0104,
+    0.123,
+    0.9792,
+    0.1389
+   ],
+   "firma1": [
+    0.0104,
+    0.2702,
+    0.9792,
+    0.1576
+   ],
+   "quitar": [
+    0.9228,
+    0.2845,
+    0.0668,
+    0.1291
+   ],
+   "firma3": [
+    0.0104,
+    0.5909,
+    0.9792,
+    0.1798
+   ],
+   "firmar": [
+    0.9165,
+    0.6152,
+    0.0731,
+    0.1312
+   ],
+   "guardar": [
+    0.0104,
+    0.7846,
+    0.1927,
+    0.1798
+   ],
+   "borrar": [
+    0.2031,
+    0.7846,
+    0.0934,
+    0.1798
+   ]
+  }
+ },
+ "r-kpis": {
+  "img": "tutorial-inventario/r-kpis.jpg",
+  "w": 998,
+  "h": 285,
+  "pos": {
+   "sistema": [
+    0.01,
+    0.0362,
+    0.1379,
+    0.4013
+   ],
+   "cobertura": [
+    0.1503,
+    0.0362,
+    0.1379,
+    0.4013
+   ],
+   "ajustes": [
+    0.2907,
+    0.0362,
+    0.1379,
+    0.4013
+   ],
+   "articulos": [
+    0.431,
+    0.0362,
+    0.1379,
+    0.4013
+   ],
+   "teorico": [
+    0.5714,
+    0.0362,
+    0.1379,
+    0.4013
+   ],
+   "contado": [
+    0.7117,
+    0.0362,
+    0.1379,
+    0.4013
+   ],
+   "faltante": [
+    0.852,
+    0.0362,
+    0.1379,
+    0.4013
+   ],
+   "sobrante": [
+    0.01,
+    0.4459,
+    0.1379,
+    0.4013
+   ],
+   "pctmerma": [
+    0.1503,
+    0.4459,
+    0.1379,
+    0.4013
+   ],
+   "folios": [
+    0.01,
+    0.8753,
+    0.98,
+    0.0877
+   ]
+  }
+ },
+ "r-tabla": {
+  "img": "tutorial-inventario/r-tabla.jpg",
+  "w": 998,
+  "h": 294,
+  "pos": {
+   "titulo": [
+    0.01,
+    0.0356,
+    0.98,
+    0.0986
+   ],
+   "folios": [
+    0.01,
+    0.1342,
+    0.98,
+    0.0816
+   ],
+   "noajuste": [
+    0.011,
+    0.2193,
+    0.1309,
+    0.1486
+   ],
+   "codigo": [
+    0.1339,
+    0.2193,
+    0.1058,
+    0.1486
+   ],
+   "producto": [
+    0.2316,
+    0.2193,
+    0.2048,
+    0.1486
+   ],
+   "teorico": [
+    0.4285,
+    0.2193,
+    0.1443,
+    0.1486
+   ],
+   "contado": [
+    0.5648,
+    0.2193,
+    0.1179,
+    0.1486
+   ],
+   "diferencia": [
+    0.6747,
+    0.3407,
+    0.1322,
+    0.1754
+   ],
+   "pct": [
+    0.7989,
+    0.3407,
+    0.116,
+    0.1754
+   ],
+   "editar": [
+    0.907,
+    0.3407,
+    0.082,
+    0.1754
+   ],
+   "sobrante": [
+    0.6747,
+    0.7852,
+    0.1322,
+    0.1754
+   ],
+   "fila": [
+    0.011,
+    0.3407,
+    0.978,
+    0.1754
+   ]
+  }
+ },
+ "r-guardados": {
+  "img": "tutorial-inventario/r-guardados.jpg",
+  "w": 962,
+  "h": 470,
+  "pos": {
+   "titulo": [
+    0.0239,
+    0.0465,
+    0.9522,
+    0.0553
+   ],
+   "tienda": [
+    0.0249,
+    0.2937,
+    0.9501,
+    0.0949
+   ],
+   "tabla": [
+    0.026,
+    0.3737,
+    0.948,
+    0.1867
+   ],
+   "cargar": [
+    0.8333,
+    0.4711,
+    0.0935,
+    0.0668
+   ]
+  }
+ },
+ "r-corregir": {
+  "img": "tutorial-inventario/r-corregir.jpg",
+  "w": 436,
+  "h": 432,
+  "pos": {
+   "titulo": [
+    0.0482,
+    0.0492,
+    0.9037,
+    0.0764
+   ],
+   "producto": [
+    0.0482,
+    0.1255,
+    0.9037,
+    0.0579
+   ],
+   "sistema": [
+    0.0482,
+    0.1927,
+    0.9037,
+    0.0579
+   ],
+   "nueva": [
+    0.0482,
+    0.3663,
+    0.9037,
+    0.1722
+   ],
+   "nota": [
+    0.0482,
+    0.5477,
+    0.9037,
+    0.1722
+   ],
+   "aviso": [
+    0.0482,
+    0.7291,
+    0.9037,
+    0.0926
+   ],
+   "aplicar": [
+    0.5333,
+    0.831,
+    0.4185,
+    0.1199
+   ],
+   "cancelar": [
+    0.2785,
+    0.831,
+    0.2548,
+    0.1199
+   ]
+  }
+ }
+};
+/*SHOTS:END*/
+  </script>
+  <script src="/tutorial-inventario/tutorial.js"></script>
+  <script>
+    const { money, pct, $, el } = TUT;
+
+    const VISORES = {
+      menu: {
+        shot: 'menu', titulo: 'Reportes › Inventario (auditoría)',
+        items: [
+          { k: 'graficas', t: 'El botón Gráficas', d: 'Este es el botón de este tutorial. Abre las dos gráficas Pareto con <strong>todas las tiendas</strong>, sin elegir sucursal.' },
+          { k: 'reporte', t: 'El Reporte de inventario', d: 'El botón de al lado es el <strong>detalle</strong> por departamento y producto de una tienda. Tiene su propio tutorial.', tipo: 'tip' },
+          { k: 'texto', t: 'La pista está en el texto', d: 'Dice que Gráficas "compara el faltante de todas las tiendas". Úsala para ver el panorama y el reporte para investigar.' },
+        ],
+      },
+      encabezado: {
+        shot: 'g-encabezado', titulo: 'Reportes › Inventario › Gráficas',
+        items: [
+          { k: 'titulo', t: 'Dos gráficas en una pantalla', d: 'La <strong>gráfica 1</strong> compara tiendas. La <strong>gráfica 2</strong> abre cada tienda por departamento (están más abajo; desplázate).' },
+          { k: 'comoleerlo', t: 'El recuadro azul es tu acordeón', d: ['Resume la lectura: <strong>número = faltante neto</strong>, <strong>dorado = bonificación</strong> y <strong>columnas = departamentos</strong>.', 'Al final suma lo bonificado en el periodo (aquí $2,900.00 = 1,500 + 800 + 600).'] },
+          { k: 'periodo', t: 'Elige primero el periodo', d: 'Día, Semana, Mes, Año o Rango de fechas. Todo se recalcula al cambiarlo. <strong>Compara siempre periodos iguales</strong> entre sí.', tipo: 'tip' },
+          { k: 'resumen', t: 'La línea de control', d: ['Léela antes de mirar las barras: <em>8 tiendas · 7 con captura · 7 con neto · 3 con bonif. · 5 con depto</em>.', 'Si hay 8 tiendas y solo 7 con captura, una saldrá en gris.'], tipo: 'ojo', at: 'tr' },
+          { k: 'chips', t: 'Las tiendas que se comparan', d: 'Aparecen todas las del catálogo, aunque no tengan datos en el periodo.' },
+        ],
+      },
+      pareto1: {
+        shot: 'g-pareto1', titulo: 'Gráfica 1 · Pareto entre sucursales',
+        items: [
+          { k: 'neto', t: 'El número grande: faltante neto', d: ['<strong>$8,300.00</strong> es lo que cuenta contra la tienda: <code>faltante − bonificación</code>.', 'Es el número que debes leer primero.'], at: 'tl' },
+          { k: 'bonif', t: '"+ $1,500.00 bonif."', d: 'La <strong>bonificación</strong> es la parte del faltante que se reconoce y no pesa en el bono. Aparece en dorado.', at: 'tr' },
+          { k: 'barra', t: 'La altura es faltante bruto', d: 'Toda la columna mide <code>neto + bonificación</code> = <strong>$9,800.00</strong>, el faltante que capturó el auditor.', at: 'l' },
+          { k: 'dorado', t: 'El tramo dorado', d: 'Siempre es bonificación. Si no hay, la barra es de un solo color y dice <em>sin bonif.</em>', tipo: 'tip', at: 'tr' },
+          { k: 'tienda', t: 'Nombre de la tienda', d: 'Código y nombre (3B5 Lomas Dos). El color de cada tienda solo sirve para distinguirla; el dorado es el único color con significado.', at: 'bl' },
+          { k: 'pct', t: '31% = participación', d: 'Su neto entre el neto de todas las tiendas: <code>8,300 ÷ 26,500 ≈ 31%</code>. <strong>No</strong> es el % de merma de la tienda.', tipo: 'ojo', at: 'br' },
+          { k: 'leyenda', t: 'La leyenda', d: 'Azul = faltante neto (aquí cada tienda tiene su propio color). Dorado = bonificación dentro de la barra.', at: 'tl' },
+        ],
+      },
+      orden: {
+        shot: 'g-pareto1', titulo: 'Gráfica 1 · orden y %',
+        items: [
+          { k: 'primera', t: 'La primera columna manda', d: 'Se ordenan de <strong>mayor a menor faltante neto</strong>. La primera es la tienda que más pesa: empieza por ahí.', at: 'tl' },
+          { k: 'grafica', t: 'Los % suman 100%', d: 'Cada % es la parte del neto total. Una tienda con 31% concentra casi un tercio del faltante neto de toda la empresa.', at: 'tr' },
+          { k: 'sincaptura', t: 'La última, en gris', d: 'Gris con <em>sin captura</em> y un guion (—) en lugar del %: esa tienda no tiene Resultado de inventario guardado.', tipo: 'ojo', at: 'tl' },
+        ],
+      },
+      pareto2: {
+        shot: 'g-pareto2', titulo: 'Gráfica 2 · Pareto por sucursal',
+        items: [
+          { k: 'titulo', t: 'Una tarjeta por tienda', d: 'Encabezado con la tienda y cuántos departamentos tienen faltante en los conteos del periodo.' },
+          { k: 'total', t: 'depto $5,435.00', d: 'Suma del faltante de todos los departamentos <strong>según los conteos del sistema</strong>. Es la suma de las columnas.', at: 'tl' },
+          { k: 'manual', t: 'manual neto $8,300.00', d: 'Para comparar, la tarjeta recuerda el neto de la captura manual (la misma de la gráfica 1).', tipo: 'tip', at: 'tl' },
+          { k: 'bonif', t: 'bonif. $1,500.00', d: 'Y la bonificación de esa captura, en dorado. Solo se muestra si existe.', at: 'tl' },
+          { k: 'valor', t: 'Valor del departamento', d: 'Arriba de cada columna: el faltante valorizado de ese departamento (ABARROTES: $1,730.00).', at: 't' },
+          { k: 'barra', t: 'La barra', d: 'Altura proporcional al departamento más grande. Aquí no hay dorado: no se apila bonificación.', at: 'tl' },
+          { k: 'nombre', t: 'El departamento', d: 'Ordenados de mayor a menor: el primero es donde conviene buscar primero.', at: 'bl' },
+          { k: 'pct', t: '32% del faltante de la tienda', d: '<code>1,730 ÷ 5,435 ≈ 32%</code>. Es la parte de <strong>esta</strong> tienda, no de toda la empresa.', tipo: 'ojo', at: 'br' },
+        ],
+      },
+      vacio: {
+        shot: 'g-pareto2-vacio', titulo: 'Gráfica 2 · tienda sin faltante en conteos',
+        items: [
+          { k: 'total', t: 'depto $0.00', d: 'Los conteos del sistema no registraron faltante por departamento en este periodo.', at: 'tl' },
+          { k: 'manual', t: 'manual neto $1,200.00', d: 'Pero el auditor sí capturó un faltante neto. Por eso las dos gráficas no coinciden.', tipo: 'ojo', at: 'tl' },
+          { k: 'vacio', t: 'El mensaje de vacío', d: 'No es un fallo de la pantalla: no hay columnas porque no hay faltante contado por departamento.', at: 'l' },
+        ],
+      },
+    };
+
+    const RETOS = {
+      r1: {
+        shot: 'g-pareto1', titulo: 'Reto 1 · Gráfica 1',
+        preguntas: [
+          { q: 'toca la columna de la tienda con MAYOR faltante neto.', objetivo: 'primera', ok: '3B5 Lomas Dos: $8,300.00 neto, 31% del total.', pista: 'Están ordenadas de mayor a menor. Mira el extremo izquierdo.' },
+          { q: 'toca el tramo dorado de Lomas Dos (la bonificación).', objetivo: 'dorado', ok: 'El dorado es la bonificación de $1,500.00 dentro de la barra.', pista: 'Es la parte de arriba de la primera barra.' },
+          { q: 'toca la tienda que NO tiene captura.', objetivo: 'sincaptura', ok: '3B10 El Mezquite: gris, $0.00 y "sin captura".', pista: 'Busca la columna más pequeña y gris, al final.' },
+          { q: 'toca el porcentaje de participación de Lomas Dos.', objetivo: 'pct', ok: '31%: su neto entre el neto de todas las tiendas.', pista: 'Está debajo del nombre de la tienda, en negritas.' },
+        ],
+      },
+      r2: {
+        shot: 'g-pareto2', titulo: 'Reto 2 · Gráfica 2',
+        preguntas: [
+          { q: 'toca el departamento con MÁS faltante en Lomas Dos.', objetivo: 'columna', ok: 'ABARROTES: $1,730.00, el 32% del faltante contado.', pista: 'Es la primera columna, la más alta.' },
+          { q: 'toca el total del conteo por departamento (en morado).', objetivo: 'total', ok: 'depto $5,435.00: la suma de todas las columnas.', pista: 'Arriba a la derecha, en letra grande y morada.' },
+          { q: 'toca el neto de la captura manual del auditor.', objetivo: 'manual', ok: 'manual neto $8,300.00, el mismo número de la gráfica 1.', pista: 'Está justo debajo del total morado.' },
+        ],
+      },
+    };
+
+    const QUIZ = [
+      ['En la gráfica 1, el número grande sobre cada barra es…', ['El faltante neto (faltante menos bonificación)', 'El inventario total de la tienda', 'Solo la bonificación', 'El % de merma del bono'], 0, 'Es el faltante neto: lo que cuenta contra la tienda.'],
+      ['¿Qué significa el tramo dorado?', ['Un sobrante', 'La bonificación dentro de la barra', 'La tienda con más faltante', 'Un conteo pendiente'], 1, 'Dorado = bonificación. Se apila sobre el neto.'],
+      ['Una barra gris con "sin captura" quiere decir…', ['Que la tienda no tuvo merma', 'Que no hay Resultado de inventario guardado en el periodo', 'Que la tienda está cerrada', 'Que el faltante es negativo'], 1, 'Es ausencia de dato, no "cero merma".'],
+      ['Lomas Dos tiene neto $8,300 y todas las tiendas suman $26,500. ¿Qué % muestra?', ['31%', '8%', '83%', '15%'], 0, '8,300 ÷ 26,500 ≈ 31%.'],
+      ['Dos barras parecidas de alto, ¿cuál tiene más neto?', ['La más alta, siempre', 'La que tenga el número de arriba mayor', 'La que tenga más dorado', 'La de color más oscuro'], 1, 'La altura incluye la bonificación; compara el número, que es el neto.'],
+      ['La gráfica 2 se calcula con…', ['La captura manual del auditor', 'Los conteos del sistema (diferencias negativas por departamento)', 'Las ventas del mes', 'Las compras a proveedores'], 1, 'Son los conteos por departamento de cada tienda.'],
+      ['En una tarjeta dice depto $0.00 y manual neto $1,200. ¿Qué entiendes?', ['Que la gráfica está rota', 'El auditor capturó faltante pero los conteos del sistema no registraron faltante por departamento', 'Que la tienda sobra mercancía', 'Que hay que borrar la captura'], 1, 'Son dos fuentes distintas; pueden no coincidir.'],
+      ['Abarrotes tiene $1,730 de $5,435 de faltante contado. ¿Qué % es?', ['32%', '10%', '54%', '17%'], 0, '1,730 ÷ 5,435 ≈ 32%.'],
+      ['Si cambias el periodo de Mes a Año…', ['No pasa nada', 'Todo se recalcula con las capturas del nuevo periodo', 'Se borran las capturas', 'Solo cambia la gráfica 2'], 1, 'Cambiar el periodo recalcula ambas gráficas.'],
+    ];
+
+    /* Laboratorio: barra viva */
+    function barraViva() {
+      const fal = $('#fal'); const bon = $('#bon');
+      bon.max = fal.value;
+      if (Number(bon.value) > Number(fal.max)) bon.value = fal.value;
+      const f = Number(fal.value);
+      const b = Math.min(Number(bon.value), f);
+      const neto = f - b;
+      $('#falO').textContent = money(f);
+      $('#bonO').textContent = money(b);
+      $('#rNeto').textContent = money(neto);
+      $('#rBon').textContent = money(b);
+      $('#rForm').textContent = `${money(f)} − ${money(b)} = ${money(neto)}`;
+      const alto = Math.max(4, (f / 12000) * 150);
+      const bh = f ? (b / f) * alto : 0;
+      $('#bv').innerHTML = `<div class="n">${money(neto)}</div>` + (b ? `<div class="b">+${money(b)} bonif.</div>` : '<small>sin bonif.</small>')
+        + `<div class="pila" style="height:${alto}px"><i class="au" style="height:${bh}px"></i><i class="az" style="height:${alto - bh}px"></i></div><small>Tu tienda</small>`;
+    }
+    $('#fal').addEventListener('input', () => { $('#bon').max = $('#fal').value; barraViva(); });
+    $('#bon').addEventListener('input', barraViva);
+    barraViva();
+
+    /* Laboratorio: gráfica clicable con % */
+    const DATOS = [
+      { n: '3B5 Lomas Dos', neto: 8300, bon: 1500, c: '#2980b9' },
+      { n: '3B2 Pueblo Nuevo', neto: 7200, bon: 0, c: '#e67e22' },
+      { n: '3B3 Petróleos', neto: 4300, bon: 800, c: '#27ae60' },
+      { n: '3B7 Del Valle', neto: 3000, bon: 0, c: '#8e44ad' },
+      { n: '3B6 Solidaridad', neto: 1800, bon: 600, c: '#c0392b' },
+      { n: '3B9 Buenos Aires', neto: 1200, bon: 0, c: '#16a085' },
+      { n: 'Fusión', neto: 700, bon: 0, c: '#f39c12' },
+      { n: '3B10 El Mezquite', neto: 0, bon: 0, c: '#d0d5dd', sin: true },
+    ];
+    const SUMA = DATOS.reduce((a, d) => a + d.neto, 0);
+    const MAXB = Math.max(...DATOS.map((d) => d.neto + d.bon));
+    const gc = $('#gc');
+    DATOS.forEach((d, i) => {
+      const alto = d.sin ? 2 : Math.max(6, ((d.neto + d.bon) / MAXB) * 150);
+      const bh = d.bon ? (d.bon / (d.neto + d.bon)) * alto : 0;
+      const b = el('button', 'col');
+      b.type = 'button';
+      b.innerHTML = `<span class="num">${money(d.neto)}</span><span class="sub ${d.bon ? 'b' : ''}">${d.sin ? 'sin captura' : d.bon ? '+' + money(d.bon) + ' bonif.' : 'sin bonif.'}</span>`
+        + `<span class="pila" style="height:${alto}px;${d.sin ? 'opacity:.45' : ''}"><i class="au" style="height:${bh}px"></i><i style="height:${alto - bh}px;background:${d.c}"></i></span>`
+        + `<span class="lbl">${d.n}</span><b>${d.neto ? Math.round((d.neto / SUMA) * 100) + '%' : '—'}</b>`;
+      b.onclick = () => {
+        [...gc.children].forEach((c) => c.classList.remove('on'));
+        b.classList.add('on');
+        $('#gcDet').innerHTML = d.sin
+          ? `<b>${d.n}</b>: sin captura en el periodo. No hay Resultado de inventario, por eso muestra $0.00 y un guion en lugar del %. <em>No significa que no tenga merma.</em>`
+          : `<b>${d.n}</b><br>Faltante bruto ${money(d.neto + d.bon)} − bonificación ${money(d.bon)} = <b>neto ${money(d.neto)}</b>.<br>Participación: ${money(d.neto)} ÷ ${money(SUMA)} = <b>${((d.neto / SUMA) * 100).toFixed(1)}%</b>`;
+      };
+      gc.appendChild(b);
+    });
+
+    /* Laboratorio: Pareto por departamento */
+    const DEP = [['ABARROTES', 1730, '#2980b9'], ['BEBIDAS', 1530, '#e67e22'], ['HIGIENE', 950, '#27ae60'], ['LIMPIEZA', 530, '#8e44ad'], ['DULCES', 380, '#c0392b'], ['LACTEOS', 315, '#16a085']];
+    const DEP_T = DEP.reduce((a, d) => a + d[1], 0);
+    function depto() {
+      const n = Number($('#nd').value);
+      const cub = DEP.slice(0, n).reduce((a, d) => a + d[1], 0);
+      $('#ndO').textContent = String(n);
+      $('#ndV').textContent = money(cub);
+      $('#ndP').textContent = pct((cub / DEP_T) * 100, 1);
+      $('#ndF').textContent = `${DEP.slice(0, n).map((d) => d[0]).join(' + ')} = ${money(cub)} de ${money(DEP_T)}`;
+      $('#gd').innerHTML = DEP.map((d, i) => `<div class="col" style="flex:0 0 60px;opacity:${i < n ? 1 : 0.25};height:100%"><span class="num">${money(d[1])}</span><span class="pila" style="height:${(d[1] / 1730) * 110}px"><i style="height:100%;background:${d[2]}"></i></span><span class="lbl" style="font-size:.58rem">${d[0]}</span></div>`).join('');
+    }
+    $('#nd').addEventListener('input', depto);
+    depto();
+
+    TUT.arrancar({
+      id: 'inventario-graficas', shots: SHOTS, visores: VISORES, retos: RETOS, quiz: QUIZ,
+      cierre: 'Gráfica 1 dice cuánto y quién; gráfica 2 dice dónde. Siempre revisa primero el periodo.',
+    });
+  </script>
+</body>
+</html>

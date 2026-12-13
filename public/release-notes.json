@@ -1,10 +1,10 @@
 {
-  "title": "Gráficas con captura manual del auditor",
-  "summary": "Reportes → Gráficas usa solo el faltante/total que captura el auditor (bono), no los conteos del sistema. Pareto entre todas las tiendas.",
+  "title": "Tutoriales interactivos de inventario",
+  "summary": "Nuevos tutoriales con pantallas reales para aprender a leer las gráficas del inventario y el reporte de inventario, con laboratorios, retos y una evaluación.",
   "changes": [
-    "Gráficas: solo datos manuales del auditor (campo 1 y 2)",
-    "Pareto entre sucursales por faltante capturado",
-    "Por tienda: cada captura guardada como columna",
-    "Ya no se mezclan faltantes del conteo del sistema"
+    "Reportes → Inventario: botón «Cómo leer» en el reporte y en las gráficas",
+    "Tutorial de gráficas: Pareto de captura manual y faltante por departamento",
+    "Tutorial del reporte: filtros, merma, tabla, corrección de conteos, resultado de bono y firmas",
+    "También disponibles desde el módulo Tutoriales"
   ]
 }
