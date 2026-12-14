@@ -66,8 +66,15 @@ export function esErrorTablaRVirtual(error) {
   );
 }
 
-export function etiquetaRecolectorRVirtual(nombre) {
+/** Lo que recolecta la cuenta «Administrador principal» se carga a AMR (Andrés Marrero). */
+export function nombreRecolectorRVirtual(nombre) {
   const raw = String(nombre || '').trim();
+  if (normalizarNombreMatch(raw) === 'administrador principal') return 'AMR';
+  return raw;
+}
+
+export function etiquetaRecolectorRVirtual(nombre) {
+  const raw = nombreRecolectorRVirtual(nombre);
   if (!raw) return 'Sin nombre';
   const hit = ETIQUETAS_RECOLECTOR_R_VIRTUAL.find((e) => nombreCoincidePatrones(raw, e.patrones));
   return hit?.etiqueta || raw;
@@ -263,7 +270,7 @@ function gastosRcDesdeDetalle(detalle = {}) {
 }
 
 export function itemBandejaDesdeCorte(row) {
-  const nombre = row.usuario_nombre || 'Recolector';
+  const nombre = nombreRecolectorRVirtual(row.usuario_nombre || 'Recolector');
   const monto = montoCorteRecoleccion(row);
   const d = row.detalle || {};
   const gastosRc = gastosRcDesdeDetalle(d);
@@ -1006,7 +1013,7 @@ export async function recibirPrestamoInterareaRcVirtual(supabase, {
   const esDestinoFinal = esAbb(admin);
   const estatus = esDestinoFinal ? 'entregado_abb' : 'recibido';
   const etiquetaAbb = etiquetaRecolectorRVirtual(admin);
-  const quienTrajo = String(recolectorNombre || prestamo.colectado_por || admin).trim() || admin;
+  const quienTrajo = nombreRecolectorRVirtual(recolectorNombre || prestamo.colectado_por || admin) || admin;
 
   const { acreditarLiquidacionCuentaRt } = await import('./rtCuentas.js');
   const cred = await acreditarLiquidacionCuentaRt(supabase, {

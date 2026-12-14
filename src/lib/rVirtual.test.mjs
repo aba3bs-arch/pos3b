@@ -18,6 +18,20 @@ import {
   puedeGenerarGastoRecoleccionRcVirtual,
 } from './rVirtual.js';
 
+{
+  const item = itemBandejaDesdeCorte({
+    id: 'adm-1',
+    usuario_nombre: 'Administrador principal',
+    sucursal_id: '3B9',
+    modulo: 'virtual',
+    created_at: '2026-08-01T10:00:00Z',
+    detalle: { recoleccion: true, monto_recoleccion: 100 },
+  });
+  assert.equal(item.recolectorNombre, 'AMR');
+  assert.equal(item.recolectorEtiqueta, 'AMR');
+  assert.equal(item.recolectorClave, 'amr');
+}
+
 assert.equal(normalizarAreaRc('garage'), 'garage');
 assert.equal(normalizarAreaRc('GARAGE'), 'garage');
 assert.equal(normalizarAreaRc('virtual'), 'virtual');
