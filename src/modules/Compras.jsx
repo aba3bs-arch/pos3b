@@ -1801,6 +1801,7 @@ export default function Compras({
                       <th>{modoEntregaDirecta ? 'Cantidad entregada' : 'Pedido'}</th>
                       {!modoEntregaDirecta ? <th>Recepción</th> : null}
                       <th>Costo</th>
+                      <th>Importe</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1891,6 +1892,17 @@ export default function Compras({
                               value={l.costo_est}
                               onChange={(e) => setLinea(l.id, { costo_est: parseFloat(e.target.value) || 0 })}
                             />
+                          </td>
+                          <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                            {(() => {
+                              const qty = modoEntregaDirecta
+                                ? (Number(l.qty_pedido) || 0)
+                                : modoRecepcion
+                                  ? (Number(l.qty_recibido) || 0)
+                                  : (Number(l.qty_pedido) || 0);
+                              const imp = qty * (Number(l.costo_est) || 0);
+                              return `$${imp.toFixed(2)}`;
+                            })()}
                           </td>
                         </tr>
                       ))
