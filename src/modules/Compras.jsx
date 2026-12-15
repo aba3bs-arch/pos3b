@@ -16,7 +16,7 @@ import {
 import {
   esDataUrlImagenTicket,
   exigirFotoTicketParaRecibir,
-  faltaColumnaFotoTicket,
+  guardarFotoTicketCompra,
   mensajeFaltaColumnaFotoTicket,
 } from '../lib/comprasFotoTicket.js';
 import CampoCodigo from '../components/CampoCodigo.jsx';
@@ -1091,13 +1091,14 @@ export default function Compras({
       return;
     }
 
+    // La foto NO va en este update: un data URL grande puede tumbar el PATCH
+    // y dejar inventario aplicado sin estado «recibida» ni gasto (Checar tickets vacío).
     const patchRecepcion = {
       estado: 'recibida',
       items,
       total: totalTicket,
       notas: `${compraActiva.notas || ''} · Ticket proveedor: $${totalTicket.toFixed(2)} · Folio inv ${folioCompra}`.trim(),
     };
-    if (esDataUrlImagenTicket(fotoTicket)) patchRecepcion.foto_ticket = fotoTicket;
 
     let compraUpd;
     let error;
@@ -1107,16 +1108,6 @@ export default function Compras({
       .eq('id', compraActiva.id)
       .eq('estado', 'pedido')
       .select('id'));
-    if (error && faltaColumnaFotoTicket(error) && patchRecepcion.foto_ticket) {
-      delete patchRecepcion.foto_ticket;
-      ({ data: compraUpd, error } = await supabase
-        .from('compras')
-        .update(patchRecepcion)
-        .eq('id', compraActiva.id)
-        .eq('estado', 'pedido')
-        .select('id'));
-      if (!error) alert(`${mensajeFaltaColumnaFotoTicket()}\n\nLa recepción sí se guardó, pero sin la foto.`);
-    }
     if (error) {
       if (!alertSqlCompras(error)) alert(error.message);
       return;
@@ -1126,6 +1117,16 @@ export default function Compras({
         `Inventario aplicado (${aplicados} producto(s)), pero la compra ya no estaba en estado «pedido» `
           + '(otra caja la recibió al mismo tiempo). Revisa el historial para no duplicar.',
       );
+    }
+
+    let msgFoto = '';
+    if (esDataUrlImagenTicket(fotoTicket) && compraActiva.id) {
+      const fotoRes = await guardarFotoTicketCompra(supabase, compraActiva.id, fotoTicket);
+      if (!fotoRes.ok) {
+        msgFoto = fotoRes.faltaColumna
+          ? `\n\n⚠ ${mensajeFaltaColumnaFotoTicket()}\nLa recepción y el gasto sí quedaron; falta correr el SQL para guardar fotos.`
+          : `\n\n⚠ Recepción OK, pero no se guardó la foto del ticket:\n${fotoRes.error || 'Error desconocido.'}`;
+      }
     }
 
     const gastoRes = await cargarGastoCompraACorteAbarrotes(supabase, {
@@ -1170,7 +1171,7 @@ export default function Compras({
         ? `\n\n⚠ ${inv.pendientesNube} movimiento(s) quedaron pendientes de subir a la nube. El stock ya cambió; se reintentarán al abrir Consultas → Inventario. No borres la caché local.`
         : '';
     alert(
-      `Mercancía recibida. Folio ${folioCompra}. Ticket: $${totalTicket.toFixed(2)} MXN. Inventario actualizado (${aplicados} producto(s)).${msgGasto}${msgCargo}${msgExtra}${msgAvisos}${msgNube}`,
+      `Mercancía recibida. Folio ${folioCompra}. Ticket: $${totalTicket.toFixed(2)} MXN. Inventario actualizado (${aplicados} producto(s)).${msgGasto}${msgCargo}${msgFoto}${msgExtra}${msgAvisos}${msgNube}`,
     );
     await imprimirTicketRecepcion(
       { ...compraActiva, total: totalTicket, items, proveedores: compraActiva.proveedores },
@@ -1244,6 +1245,7 @@ export default function Compras({
       costo_est: l.costo,
     }));
 
+    // Sin foto_ticket en el INSERT: evita fallar la compra/gasto por payload grande o columna faltante.
     const insertRow = {
       proveedor_id: proveedorId,
       sucursal_id: sucursal,
@@ -1253,27 +1255,25 @@ export default function Compras({
       items_pedido,
       items,
     };
-    if (esDataUrlImagenTicket(fotoTicket)) insertRow.foto_ticket = fotoTicket;
 
-    let data;
-    let error;
-    ({ data, error } = await supabase
+    const { data, error } = await supabase
       .from('compras')
       .insert([insertRow])
       .select('*, proveedores(nombre)')
-      .single());
-    if (error && faltaColumnaFotoTicket(error) && insertRow.foto_ticket) {
-      delete insertRow.foto_ticket;
-      ({ data, error } = await supabase
-        .from('compras')
-        .insert([insertRow])
-        .select('*, proveedores(nombre)')
-        .single());
-      if (!error) alert(`${mensajeFaltaColumnaFotoTicket()}\n\nLa entrega sí se guardó, pero sin la foto.`);
-    }
+      .single();
     if (error) {
       if (!alertSqlCompras(error)) alert(error.message);
       return;
+    }
+
+    let msgFoto = '';
+    if (esDataUrlImagenTicket(fotoTicket) && data?.id) {
+      const fotoRes = await guardarFotoTicketCompra(supabase, data.id, fotoTicket);
+      if (!fotoRes.ok) {
+        msgFoto = fotoRes.faltaColumna
+          ? `\n\n⚠ ${mensajeFaltaColumnaFotoTicket()}\nLa entrega y el gasto sí quedaron; falta correr el SQL para guardar fotos.`
+          : `\n\n⚠ Entrega OK, pero no se guardó la foto del ticket:\n${fotoRes.error || 'Error desconocido.'}`;
+      }
     }
 
     const gastoRes = await cargarGastoCompraACorteAbarrotes(supabase, {
@@ -1305,7 +1305,7 @@ export default function Compras({
         ? `\n\n⚠ ${invPreview.pendientesNube} movimiento(s) quedaron pendientes de subir a la nube. El stock ya cambió; se reintentarán al abrir Consultas → Inventario. No borres la caché local.`
         : '';
     alert(
-      `Entrega directa registrada. Folio ${folioCompra}. Inventario actualizado (${invPreview.aplicados} producto(s)). Ticket: $${totalTicket.toFixed(2)} MXN.${msgGasto}${msgExtra}${msgNube}`,
+      `Entrega directa registrada. Folio ${folioCompra}. Inventario actualizado (${invPreview.aplicados} producto(s)). Ticket: $${totalTicket.toFixed(2)} MXN.${msgGasto}${msgFoto}${msgExtra}${msgNube}`,
     );
     await imprimirTicketRecepcion(data, {
       sucursal,
