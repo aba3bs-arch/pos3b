@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import FiltroPeriodo from './FiltroPeriodo.jsx';
 import PortalFlotante from './PortalFlotante.jsx';
 import { PRESETS_FECHA_PRODUCTO, rangoDesdePreset } from '../lib/consultasInventario.js';
@@ -19,6 +19,155 @@ import {
 } from '../lib/comprasTicketFoto.js';
 
 const COLOR = '#0f766e';
+const DRAG_THRESHOLD = 6;
+
+function clampVentana(x, y, w, h) {
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1200;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const pad = 8;
+  const maxX = Math.max(pad, vw - Math.min(w, vw - pad * 2) - pad);
+  const maxY = Math.max(pad, vh - 64);
+  return {
+    x: Math.min(maxX, Math.max(pad, x)),
+    y: Math.min(maxY, Math.max(pad, y)),
+  };
+}
+
+/** Ventana flotante independiente (arrastrable por el encabezado). */
+function VentanaArrastrable({
+  titulo,
+  subtitulo,
+  onCerrar,
+  initialPos,
+  width = 440,
+  zIndex = 9010,
+  children,
+  footer,
+}) {
+  const [pos, setPos] = useState(() => initialPos || { x: 24, y: 24 });
+  const [dragging, setDragging] = useState(false);
+  const dragRef = useRef(null);
+  const posRef = useRef(pos);
+  const panelRef = useRef(null);
+
+  useEffect(() => {
+    posRef.current = pos;
+  }, [pos]);
+
+  useEffect(() => {
+    const onResize = () => setPos((p) => clampVentana(p.x, p.y, width, 200));
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [width]);
+
+  const onPointerDown = useCallback((e) => {
+    if (e.button != null && e.button !== 0) return;
+    if (e.target?.closest?.('button, a, input, select, textarea')) return;
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: posRef.current.x,
+      origY: posRef.current.y,
+      moved: false,
+    };
+  }, []);
+
+  const onPointerMove = useCallback((e) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    const dx = e.clientX - d.startX;
+    const dy = e.clientY - d.startY;
+    if (!d.moved && (Math.abs(dx) > DRAG_THRESHOLD || Math.abs(dy) > DRAG_THRESHOLD)) {
+      d.moved = true;
+      setDragging(true);
+      try {
+        e.currentTarget?.setPointerCapture?.(e.pointerId);
+      } catch {
+        /* ignore */
+      }
+    }
+    if (!d.moved) return;
+    e.preventDefault();
+    setPos(clampVentana(d.origX + dx, d.origY + dy, width, 200));
+  }, [width]);
+
+  const onPointerUp = useCallback((e) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    dragRef.current = null;
+    setDragging(false);
+  }, []);
+
+  return (
+    <div
+      ref={panelRef}
+      role="dialog"
+      aria-label={titulo}
+      className="card"
+      style={{
+        position: 'fixed',
+        left: pos.x,
+        top: pos.y,
+        width: `min(${width}px, calc(100vw - 16px))`,
+        maxHeight: 'calc(100vh - 24px)',
+        zIndex,
+        display: 'flex',
+        flexDirection: 'column',
+        borderTop: `4px solid ${COLOR}`,
+        boxShadow: '0 18px 48px rgba(15, 23, 42, 0.28)',
+        padding: 0,
+        overflow: 'hidden',
+        userSelect: dragging ? 'none' : undefined,
+      }}
+    >
+      <div
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          gap: '0.65rem',
+          alignItems: 'flex-start',
+          padding: '0.7rem 0.8rem',
+          cursor: dragging ? 'grabbing' : 'grab',
+          touchAction: 'none',
+          background: 'linear-gradient(180deg, #f0fdfa 0%, #fff 100%)',
+          borderBottom: '1px solid var(--border, #e2e8f0)',
+        }}
+      >
+        <div style={{ minWidth: 0 }}>
+          <h3 style={{ margin: 0, color: COLOR, fontSize: '1rem' }}>{titulo}</h3>
+          {subtitulo ? (
+            <p className="muted" style={{ margin: '0.2rem 0 0', fontSize: '0.78rem' }}>{subtitulo}</p>
+          ) : null}
+        </div>
+        <button type="button" className="btn btn-ghost" style={{ flexShrink: 0 }} onClick={onCerrar}>
+          Cerrar
+        </button>
+      </div>
+      <div style={{ padding: '0.75rem 0.85rem', overflow: 'auto', flex: 1, minHeight: 0 }}>
+        {children}
+      </div>
+      {footer ? (
+        <div
+          style={{
+            padding: '0.55rem 0.85rem',
+            borderTop: '1px solid var(--border, #e2e8f0)',
+            display: 'flex',
+            justifyContent: 'flex-end',
+            gap: '0.5rem',
+            flexWrap: 'wrap',
+          }}
+        >
+          {footer}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 const PRESETS = [
   { id: 'semana_completa', label: 'Semana (lun a dom)' },
@@ -84,6 +233,16 @@ function imprimirElectronico(fila) {
   });
 }
 
+function posInicialFoto() {
+  return clampVentana(16, 56, 460, 200);
+}
+
+function posInicialDetalle() {
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1200;
+  const left = vw >= 980 ? Math.min(vw - 520, 500) : 28;
+  return clampVentana(left, vw >= 980 ? 56 : 120, 500, 200);
+}
+
 function ModalTicket({ row, supabase, onCerrar, onFotoVinculada }) {
   const fila = row?.fuente;
   const lineas = useMemo(() => (fila ? lineasComparacionRevision(fila) : []), [fila]);
@@ -94,6 +253,15 @@ function ModalTicket({ row, supabase, onCerrar, onFotoVinculada }) {
   const [cargandoFoto, setCargandoFoto] = useState(false);
   const [avisoFoto, setAvisoFoto] = useState('');
   const [vinculandoId, setVinculandoId] = useState(null);
+  const [verFoto, setVerFoto] = useState(true);
+  const [verDetalle, setVerDetalle] = useState(true);
+
+  const metaFila = useMemo(
+    () => [row?.tienda, row?.fecha_ymd, row?.folio && row.folio !== '—' ? `Folio ${row.folio}` : '']
+      .filter(Boolean)
+      .join(' · '),
+    [row],
+  );
 
   const cargarFoto = useCallback(async () => {
     if (!supabase || !compraId) {
@@ -124,6 +292,10 @@ function ModalTicket({ row, supabase, onCerrar, onFotoVinculada }) {
   }, [cargarFoto]);
 
   useEffect(() => {
+    if (!verFoto && !verDetalle) onCerrar();
+  }, [verFoto, verDetalle, onCerrar]);
+
+  useEffect(() => {
     const onKey = (e) => {
       if (e.key === 'Escape') onCerrar();
     };
@@ -149,147 +321,157 @@ function ModalTicket({ row, supabase, onCerrar, onFotoVinculada }) {
   return (
     <PortalFlotante>
       <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Ticket de compra"
+        role="presentation"
         style={{
           position: 'fixed',
           inset: 0,
           zIndex: 9000,
-          background: 'rgba(15, 23, 42, 0.45)',
-          display: 'flex',
-          alignItems: 'flex-start',
-          justifyContent: 'center',
-          padding: '1.25rem',
-          overflow: 'auto',
+          background: 'rgba(15, 23, 42, 0.28)',
         }}
         onClick={onCerrar}
-      >
-        <div
-          className="card"
-          style={{ width: 'min(920px, 100%)', marginTop: '1.5rem', borderTop: `4px solid ${COLOR}` }}
-          onClick={(e) => e.stopPropagation()}
+      />
+
+      {verFoto ? (
+        <VentanaArrastrable
+          titulo={`Foto · ${row.proveedor}`}
+          subtitulo={`${metaFila} · arrastra para comparar`}
+          onCerrar={() => setVerFoto(false)}
+          initialPos={posInicialFoto()}
+          width={460}
+          zIndex={9011}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap' }}>
+          {cargandoFoto ? (
+            <p className="muted" style={{ margin: 0 }}>Cargando foto…</p>
+          ) : foto?.contenido ? (
             <div>
-              <h3 style={{ margin: 0, color: COLOR }}>{row.proveedor}</h3>
-              <p className="muted" style={{ margin: '0.3rem 0 0', fontSize: '0.82rem' }}>
-                {[row.tienda, row.fecha_ymd, row.folio && row.folio !== '—' ? `Folio ${row.folio}` : '']
+              <a href={foto.contenido} target="_blank" rel="noreferrer" title="Abrir foto completa">
+                <img
+                  src={foto.contenido}
+                  alt={`Ticket ${row.proveedor}`}
+                  style={{
+                    display: 'block',
+                    width: '100%',
+                    maxHeight: 'calc(100vh - 160px)',
+                    objectFit: 'contain',
+                    borderRadius: 8,
+                    background: '#0f172a',
+                    border: '1px solid var(--border, #e2e8f0)',
+                  }}
+                />
+              </a>
+              <p className="muted" style={{ margin: '0.35rem 0 0', fontSize: '0.78rem' }}>
+                {[foto.usuario_nombre, foto.usada_at || foto.created_at]
                   .filter(Boolean)
+                  .map((v, i) => (i === 1 ? new Date(v).toLocaleString('es-MX') : v))
                   .join(' · ')}
               </p>
-              <p style={{ margin: '0.45rem 0 0', fontSize: '0.85rem' }}>
-                Revisa la foto del ticket físico y compárala con piezas y gasto ingresados.
-              </p>
             </div>
-            <button type="button" className="btn btn-ghost" onClick={onCerrar}>
-              Cerrar
-            </button>
-          </div>
-
-          <div style={{ margin: '0.95rem 0 0.75rem' }}>
-            <div style={{ fontWeight: 800, marginBottom: '0.4rem', color: COLOR }}>Foto del ticket</div>
-            {cargandoFoto ? (
-              <p className="muted" style={{ margin: 0 }}>Cargando foto…</p>
-            ) : foto?.contenido ? (
-              <div>
-                <a href={foto.contenido} target="_blank" rel="noreferrer" title="Abrir foto completa">
-                  <img
-                    src={foto.contenido}
-                    alt={`Ticket ${row.proveedor}`}
-                    style={{
-                      display: 'block',
-                      width: '100%',
-                      maxHeight: '70vh',
-                      objectFit: 'contain',
-                      borderRadius: 8,
-                      background: '#0f172a',
-                      border: '1px solid var(--border, #e2e8f0)',
-                    }}
-                  />
-                </a>
-                <p className="muted" style={{ margin: '0.35rem 0 0', fontSize: '0.78rem' }}>
-                  {[foto.usuario_nombre, foto.usada_at || foto.created_at]
-                    .filter(Boolean)
-                    .map((v, i) => (i === 1 ? new Date(v).toLocaleString('es-MX') : v))
-                    .join(' · ')}
-                </p>
-              </div>
-            ) : (
-              <div
-                style={{
-                  padding: '0.85rem',
-                  borderRadius: 8,
-                  background: 'rgba(180, 83, 9, 0.08)',
-                  border: '1px solid rgba(180, 83, 9, 0.25)',
-                }}
-              >
-                <p style={{ margin: 0, color: '#b45309', fontWeight: 700 }}>
-                  {avisoFoto || 'No hay foto ligada a esta compra.'}
-                </p>
-                <p className="muted" style={{ margin: '0.35rem 0 0', fontSize: '0.82rem' }}>
-                  Si ya la subiste desde el celular, elígela abajo para ligarla a este folio.
-                </p>
-                {pendientes.length ? (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem', marginTop: '0.75rem' }}>
-                    {pendientes.map((f) => (
-                      <div
-                        key={f.id}
-                        style={{
-                          display: 'flex',
-                          gap: '0.65rem',
-                          alignItems: 'center',
-                          flexWrap: 'wrap',
-                          padding: '0.45rem',
-                          borderRadius: 8,
-                          background: 'var(--card, #fff)',
-                          border: '1px solid var(--border, #e2e8f0)',
-                        }}
-                      >
-                        {f.contenido ? (
-                          <img
-                            src={f.contenido}
-                            alt="Pendiente"
-                            style={{ width: 88, height: 88, objectFit: 'cover', borderRadius: 6 }}
-                          />
-                        ) : null}
-                        <div style={{ flex: 1, minWidth: 140 }}>
-                          <div style={{ fontWeight: 700, fontSize: '0.85rem' }}>
-                            {f.proveedor_nombre || 'Sin proveedor'}
-                          </div>
-                          <div className="muted" style={{ fontSize: '0.75rem' }}>
-                            {[f.usuario_nombre, f.created_at ? new Date(f.created_at).toLocaleString('es-MX') : '']
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </div>
+          ) : (
+            <div
+              style={{
+                padding: '0.85rem',
+                borderRadius: 8,
+                background: 'rgba(180, 83, 9, 0.08)',
+                border: '1px solid rgba(180, 83, 9, 0.25)',
+              }}
+            >
+              <p style={{ margin: 0, color: '#b45309', fontWeight: 700 }}>
+                {avisoFoto || 'No hay foto ligada a esta compra.'}
+              </p>
+              <p className="muted" style={{ margin: '0.35rem 0 0', fontSize: '0.82rem' }}>
+                Si ya la subiste desde el celular, elígela abajo para ligarla a este folio.
+              </p>
+              {pendientes.length ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem', marginTop: '0.75rem' }}>
+                  {pendientes.map((f) => (
+                    <div
+                      key={f.id}
+                      style={{
+                        display: 'flex',
+                        gap: '0.65rem',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        padding: '0.45rem',
+                        borderRadius: 8,
+                        background: 'var(--card, #fff)',
+                        border: '1px solid var(--border, #e2e8f0)',
+                      }}
+                    >
+                      {f.contenido ? (
+                        <img
+                          src={f.contenido}
+                          alt="Pendiente"
+                          style={{ width: 72, height: 72, objectFit: 'cover', borderRadius: 6 }}
+                        />
+                      ) : null}
+                      <div style={{ flex: 1, minWidth: 120 }}>
+                        <div style={{ fontWeight: 700, fontSize: '0.85rem' }}>
+                          {f.proveedor_nombre || 'Sin proveedor'}
                         </div>
-                        <button
-                          type="button"
-                          className="btn"
-                          style={{ background: COLOR, color: '#fff' }}
-                          disabled={!compraId || vinculandoId === f.id}
-                          onClick={() => void vincularFoto(f.id)}
-                        >
-                          {vinculandoId === f.id ? 'Ligando…' : 'Usar en este ticket'}
-                        </button>
+                        <div className="muted" style={{ fontSize: '0.75rem' }}>
+                          {[f.usuario_nombre, f.created_at ? new Date(f.created_at).toLocaleString('es-MX') : '']
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </div>
                       </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="muted" style={{ margin: '0.55rem 0 0', fontSize: '0.82rem' }}>
-                    No hay fotos pendientes en esta tienda. Ábrela en el teléfono con «Ticket recepción».
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ background: COLOR, color: '#fff' }}
+                        disabled={!compraId || vinculandoId === f.id}
+                        onClick={() => void vincularFoto(f.id)}
+                      >
+                        {vinculandoId === f.id ? 'Ligando…' : 'Usar en este ticket'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="muted" style={{ margin: '0.55rem 0 0', fontSize: '0.82rem' }}>
+                  No hay fotos pendientes. Captúrala en el teléfono con «Ticket recepción».
+                </p>
+              )}
+            </div>
+          )}
+        </VentanaArrastrable>
+      ) : null}
+
+      {verDetalle ? (
+        <VentanaArrastrable
+          titulo={`Capturado · ${row.proveedor}`}
+          subtitulo={metaFila}
+          onCerrar={() => setVerDetalle(false)}
+          initialPos={posInicialDetalle()}
+          width={500}
+          zIndex={9012}
+          footer={(
+            <>
+              {!verFoto ? (
+                <button type="button" className="btn btn-ghost" onClick={() => setVerFoto(true)}>
+                  Mostrar foto
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="btn"
+                style={{ background: COLOR, color: '#fff' }}
+                onClick={() => imprimirElectronico(fila)}
+              >
+                Imprimir detalle
+              </button>
+            </>
+          )}
+        >
+          <p style={{ margin: '0 0 0.75rem', fontSize: '0.85rem' }}>
+            Compara este detalle con la foto del ticket (ventana de al lado).
+          </p>
 
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
-              gap: '0.55rem',
-              margin: '0.9rem 0',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))',
+              gap: '0.5rem',
+              marginBottom: '0.85rem',
             }}
           >
             <Kpi label="Piezas ingresadas" value={piezasTexto(row.piezas)} accent={COLOR} />
@@ -327,7 +509,7 @@ function ModalTicket({ row, supabase, onCerrar, onFotoVinculada }) {
           </div>
 
           {!lineas.length ? (
-            <p className="muted">Este registro no trae productos. Compara el total con el ticket físico.</p>
+            <p className="muted">Este registro no trae productos. Compara el total con la foto.</p>
           ) : (
             <div className="table-wrap">
               <table className="data" style={{ fontSize: '0.82rem' }}>
@@ -358,14 +540,27 @@ function ModalTicket({ row, supabase, onCerrar, onFotoVinculada }) {
               </table>
             </div>
           )}
+        </VentanaArrastrable>
+      ) : null}
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.9rem' }}>
-            <button type="button" className="btn" style={{ background: COLOR, color: '#fff' }} onClick={() => imprimirElectronico(fila)}>
-              Imprimir detalle
-            </button>
-          </div>
-        </div>
-      </div>
+      {!verDetalle && verFoto ? (
+        <button
+          type="button"
+          className="btn"
+          style={{
+            position: 'fixed',
+            right: 16,
+            bottom: 16,
+            zIndex: 9020,
+            background: COLOR,
+            color: '#fff',
+            boxShadow: '0 8px 24px rgba(15, 23, 42, 0.25)',
+          }}
+          onClick={() => setVerDetalle(true)}
+        >
+          Mostrar capturado
+        </button>
+      ) : null}
     </PortalFlotante>
   );
 }
