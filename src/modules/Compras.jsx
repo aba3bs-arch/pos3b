@@ -14,8 +14,8 @@ import {
   esProductoCostoTicket,
 } from '../lib/comprasCostoTicket.js';
 import {
-  confirmarContinuarSinFotoTicket,
   esDataUrlImagenTicket,
+  exigirFotoTicketParaRecibir,
   faltaColumnaFotoTicket,
   mensajeFaltaColumnaFotoTicket,
 } from '../lib/comprasFotoTicket.js';
@@ -1057,7 +1057,7 @@ export default function Compras({
         qty: Number(l.qty_recibido),
       }));
     if (!items.length) return alert('Anota las cantidades recibidas en la columna Recepción.');
-    if (!confirmarContinuarSinFotoTicket(fotoTicket)) return;
+    if (!exigirFotoTicketParaRecibir(fotoTicket)) return;
     const calculado = totalRecibidoCalc(lineas.filter((l) => Number(l.qty_recibido) > 0));
     const ticketRaw = prompt(
       `Total calculado por líneas: $${calculado.toFixed(2)} MXN\n\n¿Cuál es el total del ticket del proveedor?`,
@@ -1210,7 +1210,7 @@ export default function Compras({
         qty: Number(l.qty_pedido),
       }));
     if (!items.length) return alert('Captura las cantidades entregadas en la columna Cantidad.');
-    if (!confirmarContinuarSinFotoTicket(fotoTicket)) return;
+    if (!exigirFotoTicketParaRecibir(fotoTicket)) return;
     const calculado = items.reduce((a, l) => a + l.costo * l.qty, 0);
     const ticketRaw = prompt(
       `Entrega directa · Total calculado: $${calculado.toFixed(2)} MXN\n\n¿Total del ticket / nota del proveedor?`,
@@ -1655,7 +1655,7 @@ export default function Compras({
                     </p>
                   ) : null}
                   <div style={{ marginTop: '0.65rem' }}>
-                    <CapturaFotoTicket value={fotoTicket} onChange={setFotoTicket} />
+                    <CapturaFotoTicket value={fotoTicket} onChange={setFotoTicket} requerida />
                   </div>
                 </div>
               )}

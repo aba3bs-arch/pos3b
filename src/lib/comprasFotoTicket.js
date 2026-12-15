@@ -44,15 +44,15 @@ export async function guardarFotoTicketCompra(supabase, compraId, fotoDataUrl) {
 }
 
 /**
- * Confirma si se puede cerrar la recepción sin foto.
- * @returns {boolean} true = continuar
+ * Exige foto del ticket antes de recibir / cerrar.
+ * @returns {boolean} true = hay foto y se puede continuar
  */
-export function confirmarContinuarSinFotoTicket(tieneFoto) {
+export function exigirFotoTicketParaRecibir(tieneFoto) {
   if (esDataUrlImagenTicket(tieneFoto)) return true;
-  return confirm(
-    'No hay foto del ticket del proveedor.\n\n'
-      + 'Lo ideal es tomarla con el celular de la tienda antes de cerrar.\n'
-      + 'Si continúas sin foto, podrás adjuntarla después en Checar tickets.\n\n'
-      + '¿Recibir sin foto?',
+  alert(
+    'Falta la foto del ticket del proveedor.\n\n'
+      + 'Tómala con el celular de la tienda (botón «Tomar / subir foto») '
+      + 'antes de recibir la mercancía. Sin foto no se puede continuar.',
   );
+  return false;
 }

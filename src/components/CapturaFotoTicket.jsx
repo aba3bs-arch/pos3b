@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { leerImagenProductoComoDataUrl } from '../lib/imagenProducto.js';
 import { esDataUrlImagenTicket } from '../lib/comprasFotoTicket.js';
+import VisorFotoAmpliada from './VisorFotoAmpliada.jsx';
 
 /**
  * Captura / adjunta foto del ticket de proveedor.
@@ -12,6 +13,7 @@ export default function CapturaFotoTicket({
   onChange,
   disabled = false,
   compact = false,
+  requerida = false,
   label = 'Foto del ticket del proveedor',
 }) {
   const inputRef = useRef(null);
@@ -51,11 +53,14 @@ export default function CapturaFotoTicket({
         <div>
           <div style={{ fontWeight: 700, fontSize: '0.88rem', color: tiene ? '#065f46' : '#9a3412' }}>
             {label}
+            {requerida && !tiene ? ' (obligatoria)' : null}
           </div>
           <p className="muted" style={{ margin: '0.2rem 0 0', fontSize: '0.78rem' }}>
             {tiene
-              ? 'Listo: se guardará con la recepción y se podrá abrir en Checar tickets.'
-              : 'Usa el celular de la tienda para tomar la foto. En la PC puedes subir un archivo si ya la tienes.'}
+              ? 'Listo. Toca la miniatura o «Ampliar» para verla grande.'
+              : requerida
+                ? 'Obligatoria: sin esta foto no se puede recibir. Usa el celular de la tienda.'
+                : 'Usa el celular de la tienda para tomar la foto.'}
           </p>
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', alignItems: 'center' }}>
@@ -78,16 +83,18 @@ export default function CapturaFotoTicket({
           {tiene ? (
             <>
               <button type="button" className="btn btn-ghost" disabled={disabled || leyendo} onClick={() => setVista(value)}>
-                Ver
+                Ampliar
               </button>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                disabled={disabled || leyendo}
-                onClick={() => onChange?.('')}
-              >
-                Quitar
-              </button>
+              {!requerida ? (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={disabled || leyendo}
+                  onClick={() => onChange?.('')}
+                >
+                  Quitar
+                </button>
+              ) : null}
             </>
           ) : null}
         </div>
@@ -96,6 +103,7 @@ export default function CapturaFotoTicket({
         <button
           type="button"
           onClick={() => setVista(value)}
+          title="Tocar para ampliar"
           style={{
             display: 'block',
             marginTop: '0.55rem',
@@ -112,30 +120,7 @@ export default function CapturaFotoTicket({
         </button>
       ) : null}
 
-      {vista ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 9500,
-            background: 'rgba(15, 23, 42, 0.72)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '1rem',
-          }}
-          onClick={() => setVista(null)}
-        >
-          <img
-            src={vista}
-            alt="Ticket del proveedor"
-            style={{ maxWidth: '100%', maxHeight: '92vh', borderRadius: 8, boxShadow: '0 12px 40px rgba(0,0,0,0.35)' }}
-            onClick={(e) => e.stopPropagation()}
-          />
-        </div>
-      ) : null}
+      {vista ? <VisorFotoAmpliada src={vista} alt="Ticket del proveedor" onCerrar={() => setVista(null)} /> : null}
     </div>
   );
 }

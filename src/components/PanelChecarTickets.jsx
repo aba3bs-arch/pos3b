@@ -15,6 +15,7 @@ import {
   guardarFotoTicketCompra,
 } from '../lib/comprasFotoTicket.js';
 import CapturaFotoTicket from './CapturaFotoTicket.jsx';
+import VisorFotoAmpliada from './VisorFotoAmpliada.jsx';
 
 const COLOR = '#0f766e';
 
@@ -183,23 +184,33 @@ function ModalTicket({ row, onCerrar, supabase, onFotoGuardada }) {
           <div style={{ marginBottom: '0.9rem' }}>
             <div style={{ fontWeight: 700, marginBottom: '0.45rem' }}>Foto del ticket físico</div>
             {esDataUrlImagenTicket(fotoLocal) ? (
-              <button
-                type="button"
-                onClick={() => setVistaFoto(fotoLocal)}
-                style={{
-                  display: 'block',
-                  marginBottom: '0.55rem',
-                  padding: 0,
-                  border: '1px solid #bbf7d0',
-                  borderRadius: 8,
-                  overflow: 'hidden',
-                  background: '#fff',
-                  cursor: 'zoom-in',
-                  maxWidth: 280,
-                }}
-              >
-                <img src={fotoLocal} alt="Ticket del proveedor" style={{ display: 'block', width: '100%', height: 'auto' }} />
-              </button>
+              <div style={{ marginBottom: '0.55rem' }}>
+                <button
+                  type="button"
+                  onClick={() => setVistaFoto(fotoLocal)}
+                  title="Tocar para ampliar"
+                  style={{
+                    display: 'block',
+                    padding: 0,
+                    border: '1px solid #bbf7d0',
+                    borderRadius: 8,
+                    overflow: 'hidden',
+                    background: '#fff',
+                    cursor: 'zoom-in',
+                    maxWidth: 280,
+                  }}
+                >
+                  <img src={fotoLocal} alt="Ticket del proveedor" style={{ display: 'block', width: '100%', height: 'auto' }} />
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ marginTop: '0.45rem', background: COLOR, color: '#fff' }}
+                  onClick={() => setVistaFoto(fotoLocal)}
+                >
+                  Ampliar foto
+                </button>
+              </div>
             ) : (
               <p style={{ margin: '0 0 0.55rem', color: '#9a3412', fontWeight: 700, fontSize: '0.88rem' }}>
                 Sin foto todavía. Tómala con el celular de la tienda.
@@ -290,28 +301,7 @@ function ModalTicket({ row, onCerrar, supabase, onFotoGuardada }) {
       </div>
 
       {vistaFoto ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 9600,
-            background: 'rgba(15, 23, 42, 0.72)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '1rem',
-          }}
-          onClick={() => setVistaFoto(null)}
-        >
-          <img
-            src={vistaFoto}
-            alt="Ticket del proveedor"
-            style={{ maxWidth: '100%', maxHeight: '92vh', borderRadius: 8 }}
-            onClick={(e) => e.stopPropagation()}
-          />
-        </div>
+        <VisorFotoAmpliada src={vistaFoto} alt="Ticket del proveedor" onCerrar={() => setVistaFoto(null)} />
       ) : null}
     </PortalFlotante>
   );
