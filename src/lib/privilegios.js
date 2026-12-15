@@ -5,6 +5,7 @@ export const MODULOS_IDS = [
   'Incidencias',
   'Ventas',
   'Escáner caja',
+  'Ticket recepción',
   'Corte de caja',
   'Liquidación recolecciones',
   'Tesorería',
@@ -156,6 +157,31 @@ function aplicarMigraChecarTickets(lista) {
   return MODULOS_IDS.filter((m) => set.has(m));
 }
 
+function rolRecibeTicketRecepcion(rol) {
+  const n = String(rol || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  return (
+    n === 'cajero'
+    || n === 'supervisor'
+    || n === 'gerente'
+    || n === 'administrador'
+    || n === 'mantenimiento'
+    || n.includes('mercadotecnia')
+  );
+}
+
+/** Foto de ticket desde el celular: roles de piso o quien ya tiene Escáner caja. */
+function aplicarMigraTicketRecepcion(lista, rol = null) {
+  const set = new Set(lista);
+  if (set.has('Escáner caja') || rolRecibeTicketRecepcion(rol)) {
+    set.add('Ticket recepción');
+  }
+  return MODULOS_IDS.filter((m) => set.has(m));
+}
+
 export function sanitizarPrivilegios(data) {
   const porRol = {};
   const porUsuario = {};
@@ -166,6 +192,7 @@ export function sanitizarPrivilegios(data) {
   const faltaRcGarage = !migrados.has('RC Garage');
   const faltaRcAbarrotes = !migrados.has('RC Abarrotes');
   const faltaChecarTickets = !migrados.has('Checar tickets');
+  const faltaTicketRecepcion = !migrados.has('Ticket recepción');
 
   if (data?.porRol && typeof data.porRol === 'object') {
     for (const [rol, lista] of Object.entries(data.porRol)) {
@@ -174,6 +201,7 @@ export function sanitizarPrivilegios(data) {
         if (faltaRcGarage) base = aplicarMigraRcGarage(base);
         if (faltaRcAbarrotes) base = aplicarMigraRcAbarrotes(base);
         if (faltaChecarTickets && esRolAuditorPrivilegio(rol)) base = aplicarMigraChecarTickets(base);
+        if (faltaTicketRecepcion) base = aplicarMigraTicketRecepcion(base, rol);
         porRol[rol] = base;
       }
     }
@@ -186,6 +214,7 @@ export function sanitizarPrivilegios(data) {
           : normalizarListaModulos(lista);
         if (faltaRcGarage) base = aplicarMigraRcGarage(base);
         if (faltaRcAbarrotes) base = aplicarMigraRcAbarrotes(base);
+        if (faltaTicketRecepcion) base = aplicarMigraTicketRecepcion(base);
         porUsuario[String(uid)] = base;
       }
     }
@@ -193,6 +222,7 @@ export function sanitizarPrivilegios(data) {
   for (const m of MODULOS_MIGRA_PRIVILEGIOS) migrados.add(m);
   migrados.add('RC Garage');
   migrados.add('RC Abarrotes');
+  migrados.add('Ticket recepción');
   migrados.add('Checar tickets');
   return {
     porRol,
