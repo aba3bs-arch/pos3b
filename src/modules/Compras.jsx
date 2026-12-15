@@ -1651,7 +1651,7 @@ export default function Compras({
                     >
                       Coca-Cola, Pepsi y Bimbo: captura <strong>piezas recibidas</strong> y el{' '}
                       <strong>valor del producto en el ticket</strong>. El costo por pieza se calcula solo
-                      (valor ÷ piezas).
+                      (valor ÷ piezas) y queda en <strong>pesos enteros</strong>.
                     </p>
                   ) : null}
                   <div style={{ marginTop: '0.65rem' }}>
@@ -1694,12 +1694,12 @@ export default function Compras({
                       {mostrarValorTicket ? (
                         <th
                           style={{ background: '#ecfdf5', color: '#065f46', whiteSpace: 'nowrap' }}
-                          title="Coca-Cola, Pepsi y Bimbo: anota el monto del producto en el ticket. Costo por pieza = valor ÷ piezas recibidas."
+                          title="Coca-Cola, Pepsi y Bimbo: anota el monto del producto en el ticket. Costo por pieza = valor ÷ piezas (pesos enteros)."
                         >
                           Valor ticket
                         </th>
                       ) : null}
-                      <th title={mostrarValorTicket ? 'Costo por pieza (auto si hay valor ticket)' : 'Costo unitario estimado'}>
+                      <th title={mostrarValorTicket ? 'Costo por pieza en pesos enteros (auto si hay valor ticket)' : 'Costo unitario estimado'}>
                         Costo
                       </th>
                     </tr>
@@ -1795,7 +1795,7 @@ export default function Compras({
                                   value={l.valor_ticket}
                                   onChange={(e) => setLinea(l.id, { valor_ticket: e.target.value })}
                                   placeholder="0.00"
-                                  title="Monto de este producto en el ticket del proveedor. Costo/pieza = valor ÷ piezas."
+                                  title="Monto de este producto en el ticket. Costo/pieza = valor ÷ piezas (redondeado a pesos enteros)."
                                 />
                               ) : (
                                 <span className="muted" title="Solo Coca-Cola, Pepsi y Bimbo">—</span>
@@ -1805,7 +1805,7 @@ export default function Compras({
                           <td>
                             <input
                               type="number"
-                              step="0.01"
+                              step={l.usa_costo_ticket ? '1' : '0.01'}
                               className="input"
                               style={{
                                 width: '80px',
@@ -1818,10 +1818,14 @@ export default function Compras({
                               readOnly={Boolean(
                                 mostrarValorTicket && l.usa_costo_ticket && String(l.valor_ticket || '').trim() !== '',
                               )}
-                              onChange={(e) => setLinea(l.id, { costo_est: parseFloat(e.target.value) || 0 })}
+                              onChange={(e) => setLinea(l.id, {
+                                costo_est: l.usa_costo_ticket
+                                  ? Math.round(parseFloat(e.target.value) || 0)
+                                  : (parseFloat(e.target.value) || 0),
+                              })}
                               title={
                                 mostrarValorTicket && l.usa_costo_ticket
-                                  ? 'Costo por pieza = valor ticket ÷ cantidad recibida'
+                                  ? 'Costo por pieza = valor ticket ÷ piezas (pesos enteros)'
                                   : 'Costo unitario estimado'
                               }
                             />

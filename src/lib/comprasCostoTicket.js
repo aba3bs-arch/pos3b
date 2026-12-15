@@ -54,15 +54,16 @@ export function esProductoCostoTicket(producto, proveedorNombre = '') {
   return false;
 }
 
-/** Redondeo a 2 decimales (MXN). */
+/** Redondeo a pesos enteros (MXN). */
 export function redondearCostoUnitario(n) {
   const x = Number(n);
   if (!Number.isFinite(x)) return 0;
-  return Math.round(x * 100) / 100;
+  return Math.round(x);
 }
 
 /**
  * Costo por pieza = valor del ticket ÷ cantidad de piezas recibidas.
+ * Queda en pesos enteros (ej. 90÷12 → 8).
  * @returns {number|null} null si no se puede calcular
  */
 export function costoUnitarioDesdeValorTicket(valorTicket, cantidadPiezas) {

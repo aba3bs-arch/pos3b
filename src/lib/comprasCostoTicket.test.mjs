@@ -28,9 +28,11 @@ test('detecta productos por nombre o por proveedor ligado', () => {
   assert.equal(esProductoCostoTicket({ nombre: 'Multisabores 235ml' }, 'Big C Frut'), false);
 });
 
-test('costo unitario = valor ticket ÷ piezas', () => {
-  assert.equal(costoUnitarioDesdeValorTicket(90, 12), 7.5);
-  assert.equal(costoUnitarioDesdeValorTicket('180,00', 24), 7.5);
+test('costo unitario = valor ticket ÷ piezas (enteros)', () => {
+  assert.equal(costoUnitarioDesdeValorTicket(90, 12), 8);
+  assert.equal(costoUnitarioDesdeValorTicket('180,00', 24), 8);
+  assert.equal(costoUnitarioDesdeValorTicket(100, 12), 8);
+  assert.equal(costoUnitarioDesdeValorTicket(89, 12), 7);
   assert.equal(costoUnitarioDesdeValorTicket(100, 0), null);
   assert.equal(costoUnitarioDesdeValorTicket(0, 12), null);
 });
@@ -55,7 +57,7 @@ test('patch recalcula costo_est solo con usa_costo_ticket', () => {
     { valor_ticket: 90, qty_recibido: 12 },
     { modoRecepcion: true },
   );
-  assert.equal(conValor.costo_est, 7.5);
+  assert.equal(conValor.costo_est, 8);
 
   const sinFlag = aplicarPatchLineaCostoTicket(
     { ...base, usa_costo_ticket: false, costo_est: 8 },
