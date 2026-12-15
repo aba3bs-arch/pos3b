@@ -28,13 +28,14 @@ import { pedirFolioEditado, renombrarFolioInventario } from '../lib/folioInventa
 import { etiquetaTienda, esSucursalNoVenta, normalizarCodigoTienda } from '../constants/sucursales.js';
 import {
   ajustarCostosAlTicket,
-  buscarProductoInventario,
+  aplicarEscaneoLineasCompra,
   costoPaqueteDesdePieza,
   costoPiezaDesdePaquete,
   empaqueCompraPiezas,
   parseTotalTicket,
   totalLineasCompra,
 } from '../lib/comprasRecepcion.js';
+import { parseMultiplicadorBusqueda } from '../lib/buscarProductoTexto.js';
 import {
   descartarFotoTicket,
   listarFotosTicketPendientes,
@@ -304,6 +305,7 @@ export default function Compras({
   const [lineas, setLineas] = useState([]);
   const [vinculoProductoIds, setVinculoProductoIds] = useState([]);
   const [codigoRecepcion, setCodigoRecepcion] = useState('');
+  const [lineaResaltadaId, setLineaResaltadaId] = useState('');
   const [fotosTicket, setFotosTicket] = useState([]);
   const [fotoTicketActivaId, setFotoTicketActivaId] = useState(null);
   const [avisoFotosTicket, setAvisoFotosTicket] = useState('');
@@ -323,6 +325,9 @@ export default function Compras({
   const [histHasta, setHistHasta] = useState('');
   const diasDetalle = useMemo(() => ultimosDias(7), []);
   const pedidoInputRefs = useRef({});
+  const recepcionInputRefs = useRef({});
+  const filaLineaRefs = useRef({});
+  const resalteTimerRef = useRef(null);
 
   const PRESETS_VENTAS_COMPRAS = [
     { id: '7d', label: 'Últimos 7 días' },
@@ -984,27 +989,70 @@ export default function Compras({
     setLineas((rows) => rows.map((x) => (x.id === id ? { ...x, ...patch } : x)));
   };
 
-  const escanearRecepcion = (raw) => {
-    const c = String(raw ?? codigoRecepcion).trim();
-    if (!c) return;
-    const resolverLinea = () => {
-      const enPedido = lineas.find((l) => String(l.id) === c);
-      if (enPedido) return enPedido;
-      const { producto } = buscarProductoInventario(inventario, c);
-      return producto ? lineas.find((l) => String(l.id) === String(producto.id)) : null;
-    };
-    const linea = resolverLinea();
-    if (!linea) {
-      alert(`Producto no está en la lista: ${c}`);
+  const enfocarLineaEscaneada = useCallback((lineaId) => {
+    const id = String(lineaId || '');
+    if (!id) return;
+    if (resalteTimerRef.current) window.clearTimeout(resalteTimerRef.current);
+    setLineaResaltadaId(id);
+    resalteTimerRef.current = window.setTimeout(() => setLineaResaltadaId(''), 2500);
+    window.requestAnimationFrame(() => {
+      filaLineaRefs.current[id]?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+      if (modoRecepcion) recepcionInputRefs.current[id]?.focus?.();
+      else pedidoInputRefs.current[id]?.focus?.();
+    });
+  }, [modoRecepcion]);
+
+  useEffect(() => () => {
+    if (resalteTimerRef.current) window.clearTimeout(resalteTimerRef.current);
+  }, []);
+
+  /** Escáner USB/cámara: suma cantidad y agrega el producto si no estaba en la lista del proveedor. */
+  const escanearProductoCompra = (raw) => {
+    const texto = String(raw ?? codigoRecepcion).trim();
+    if (!texto) return;
+    const { qty, codigo, soloMultiplicador } = parseMultiplicadorBusqueda(texto);
+    if (soloMultiplicador || !codigo) {
+      setCodigoRecepcion(texto.endsWith('*') ? texto : `${qty}*`);
+      return;
+    }
+
+    const modo = modoRecepcion ? 'recepcion' : modoEntregaDirecta ? 'entrega' : 'pedido';
+    const res = aplicarEscaneoLineasCompra(lineas, inventario, codigo, {
+      modo,
+      qty,
+      costoCajaCero: modo !== 'pedido',
+    });
+
+    if (!res.ok) {
+      if (res.ambiguo) {
+        alert(`Varios productos coinciden con «${codigo}». Escribe más del nombre o escanea el código de barras.`);
+      } else {
+        alert(`Producto no encontrado en inventario: ${codigo}`);
+      }
       setCodigoRecepcion('');
       return;
     }
-    if (modoEntregaDirecta) {
-      setLinea(linea.id, { qty_pedido: (Number(linea.qty_pedido) || 0) + 1 });
-    } else {
-      setLinea(linea.id, { qty_recibido: (Number(linea.qty_recibido) || 0) + 1 });
+
+    let next = res.lineas;
+    if (res.agregada && modo === 'pedido') {
+      const prod = (inventario || []).find((p) => String(p.id) === String(res.lineaId));
+      if (prod) {
+        const v14 = Number(ventasPorProducto[String(prod.id)] || 0);
+        const sug = sugerirQtyPedido(prod, umbralCatalogo, v14);
+        const emp = empaqueCompraPiezas(prod);
+        const livePieza = costoEstimadoProducto(prod, { proveedorNombre, catalogo: inventario || [] });
+        const costo = livePieza > 0 ? costoPaqueteDesdePieza(livePieza, emp) : 0;
+        next = next.map((l) => (
+          String(l.id) === String(res.lineaId)
+            ? { ...l, sugerido: sug, vendido14: v14, costo_est: costo || l.costo_est }
+            : l
+        ));
+      }
     }
+
+    setLineas(next);
     setCodigoRecepcion('');
+    enfocarLineaEscaneada(res.lineaId);
   };
 
   const onPedidoKeyDown = (e, line, index) => {
@@ -1801,22 +1849,32 @@ export default function Compras({
                 </div>
               )}
 
-              {(modoRecepcion || modoEntregaDirecta) && (
-                <div style={{ marginBottom: '0.75rem' }}>
-                  <CampoCodigo
-                    value={codigoRecepcion}
-                    onChange={(e) => setCodigoRecepcion(e.target.value)}
-                    onEscanear={escanearRecepcion}
-                    onKeyDown={(e) => e.key === 'Enter' && escanearRecepcion()}
-                    placeholder={
-                      modoEntregaDirecta
-                        ? 'Escanear código para sumar +1 a cantidad entregada…'
-                        : 'Escanear código para sumar +1 en recepción…'
-                    }
-                    tituloCamara={modoEntregaDirecta ? 'Entrega directa' : 'Recepción de mercancía'}
-                  />
-                </div>
-              )}
+              <div style={{ marginBottom: '0.75rem' }}>
+                <CampoCodigo
+                  value={codigoRecepcion}
+                  onChange={(e) => setCodigoRecepcion(e.target.value)}
+                  onEscanear={escanearProductoCompra}
+                  onKeyDown={(e) => e.key === 'Enter' && escanearProductoCompra()}
+                  beepAlEnter
+                  placeholder={
+                    modoEntregaDirecta
+                      ? 'Escanear o 12*código → suma a cantidad entregada (agrega el producto si no estaba)…'
+                      : modoRecepcion
+                        ? 'Escanear o 12*código → suma a recepción (agrega el producto si no estaba)…'
+                        : 'Escanear o 12*código → suma al Pedido (ej. Coca fuera del catálogo del proveedor)…'
+                  }
+                  tituloCamara={
+                    modoEntregaDirecta
+                      ? 'Entrega directa'
+                      : modoRecepcion
+                        ? 'Recepción de mercancía'
+                        : 'Pedido de compra'
+                  }
+                />
+                <p className="muted" style={{ margin: '0.35rem 0 0', fontSize: '0.78rem' }}>
+                  Si el producto no aparece en la tabla (p. ej. Coca), escánelo: se agrega solo y queda resaltado.
+                </p>
+              </div>
 
               <div className="table-wrap" style={{ maxHeight: '520px' }}>
                 <table className="data" style={{ fontSize: '0.88rem' }}>
@@ -1862,7 +1920,17 @@ export default function Compras({
                       </tr>
                     ) : (
                       lineasVisibles.map((l, idx) => (
-                        <tr key={l.id}>
+                        <tr
+                          key={l.id}
+                          ref={(el) => {
+                            filaLineaRefs.current[l.id] = el;
+                          }}
+                          style={
+                            String(lineaResaltadaId) === String(l.id)
+                              ? { background: '#fef3c7', outline: '2px solid #f59e0b' }
+                              : undefined
+                          }
+                        >
                           <td style={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>{l.id}</td>
                           <td>
                             {metricasVentas[l.id]?.altaFrecuencia ? (
@@ -1921,6 +1989,9 @@ export default function Compras({
                           {!modoEntregaDirecta ? (
                             <td>
                               <input
+                                ref={(el) => {
+                                  recepcionInputRefs.current[l.id] = el;
+                                }}
                                 type="number"
                                 min={0}
                                 className="input"
