@@ -12,8 +12,20 @@ import PortalFlotante from './PortalFlotante.jsx';
 
 function lineaDetalleFactor(id, detalle) {
   if (!detalle) return '';
-  if (id === 'puntualidad') return `${detalle.retardos ?? 0} retardo(s)`;
-  if (id === 'asistencia') return `${detalle.faltas ?? 0} falta(s) · ${detalle.diasTrabajados ?? 0} día(s) trabajado(s)`;
+  if (id === 'puntualidad') {
+    if (detalle.sinDatosAsistencia) {
+      return 'Sin evidencia de checadas en la ventana (califica en contra)';
+    }
+    const base = `${detalle.retardos ?? 0} retardo(s)`;
+    return detalle.tipoEmpleadoEval === 'indirecto' ? `${base} · criterio estricto (indirecto)` : base;
+  }
+  if (id === 'asistencia') {
+    if (detalle.sinDatosAsistencia) {
+      return `Sin evidencia de asistencia · ${detalle.faltas ?? 0} falta(s) · ${detalle.diasTrabajados ?? 0} día(s) trabajado(s)`;
+    }
+    const base = `${detalle.faltas ?? 0} falta(s) · ${detalle.diasTrabajados ?? 0} día(s) trabajado(s)`;
+    return detalle.tipoEmpleadoEval === 'indirecto' ? `${base} · criterio estricto (indirecto)` : base;
+  }
   if (id === 'faltantes') {
     const t = Number(detalle.faltantes?.total) || 0;
     return `$${t.toFixed(2)} (efectivo $${Number(detalle.faltantes?.efectivo || 0).toFixed(2)} · inv. $${Number(detalle.faltantes?.inventario || 0).toFixed(2)})`;

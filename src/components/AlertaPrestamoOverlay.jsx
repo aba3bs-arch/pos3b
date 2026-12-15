@@ -255,8 +255,9 @@ export default function AlertaPrestamoOverlay({ supabase, user, sucursal }) {
           {paso === 'visto' && (
             <div style={{ marginTop: '0.75rem' }}>
               <p className="muted" style={{ margin: '0 0 0.45rem', fontSize: '0.8rem' }}>
-                Evaluación automática (referencia {MINIMO_VISTO_BUENO}%). Puedes dar visto bueno o rechazar
-                según tu criterio, aunque el porcentaje esté bajo.
+                Evaluación automática (referencia {MINIMO_VISTO_BUENO}%). Sin evidencia de asistencia se
+                califica en contra; en empleados indirectos faltas y retardos son más estrictos. Puedes
+                dar visto bueno o rechazar según tu criterio, aunque el porcentaje esté bajo.
               </p>
               {cargandoEval && !evaluacionActiva ? (
                 <p className="muted" style={{ margin: 0 }}>Calculando evaluación…</p>
