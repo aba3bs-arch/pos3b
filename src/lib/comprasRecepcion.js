@@ -1,20 +1,61 @@
 import { codigosDeProducto, productoTieneCodigo } from './buscarProductoTexto.js';
+import { empaqueSodaPiezas } from './empaqueSoda.js';
 
 export function round2(n) {
   return Math.round((Number(n) || 0) * 100) / 100;
 }
 
 /**
- * Suma qty × costo redondeando cada línea a centavos (evita desfaces tipo 820 vs 825
- * por acumulación de decimales o costos de catálogo desactualizados al comparar).
+ * Piezas por caja/paquete para compras.
+ * Usa campo explícito del producto o heurística Pepsi/Coca; si no, 1 (el costo es por pieza).
  */
-export function totalLineasCompra(lines, { qtyKey = 'qty_recibido', costoKey = 'costo_est' } = {}) {
+export function empaqueCompraPiezas(producto) {
+  const explicit = Number(
+    producto?.piezas_paquete
+      ?? producto?.piezas_empaque
+      ?? producto?.empaque
+      ?? producto?.unidades_caja,
+  );
+  if (Number.isFinite(explicit) && explicit >= 2) return Math.floor(explicit);
+  const soda = empaqueSodaPiezas(producto);
+  if (soda && soda >= 2) return soda;
+  return 1;
+}
+
+/** Costo unitario (pieza) a partir del costo de caja/paquete. */
+export function costoPiezaDesdePaquete(costoPaquete, empaque = 1) {
+  const emp = Math.max(1, Number(empaque) || 1);
+  return round2((Number(costoPaquete) || 0) / emp);
+}
+
+/** Costo de caja/paquete a partir del costo por pieza. */
+export function costoPaqueteDesdePieza(costoPieza, empaque = 1) {
+  const emp = Math.max(1, Number(empaque) || 1);
+  return round2((Number(costoPieza) || 0) * emp);
+}
+
+/**
+ * Suma de la recepción/pedido.
+ * Por defecto `costo_est` es costo de caja/paquete: el importe de línea es
+ * (costo_caja / empaque) × qty piezas.
+ */
+export function totalLineasCompra(lines, {
+  qtyKey = 'qty_recibido',
+  costoKey = 'costo_est',
+  costoEsPaquete = true,
+} = {}) {
   return round2(
     (lines || []).reduce((acc, l) => {
       const qty = Number(l?.[qtyKey]) || 0;
-      const costo = Number(l?.[costoKey]) || 0;
       if (!(qty > 0)) return acc;
-      return acc + round2(qty * costo);
+      const costoRaw = Number(l?.[costoKey]) || 0;
+      const emp = Math.max(1, Number(l.empaque) || 1);
+      if (!costoEsPaquete) return acc + round2(qty * costoRaw);
+      // Si la qty es múltiplo del empaque, usa cajas enteras (evita 334/12*12 = 333.96).
+      if (emp > 1 && qty % emp === 0) {
+        return acc + round2(costoRaw * (qty / emp));
+      }
+      return acc + round2(qty * (costoRaw / emp));
     }, 0),
   );
 }

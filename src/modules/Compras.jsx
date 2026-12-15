@@ -29,6 +29,9 @@ import { etiquetaTienda, esSucursalNoVenta, normalizarCodigoTienda } from '../co
 import {
   ajustarCostosAlTicket,
   buscarProductoInventario,
+  costoPaqueteDesdePieza,
+  costoPiezaDesdePaquete,
+  empaqueCompraPiezas,
   parseTotalTicket,
   totalLineasCompra,
 } from '../lib/comprasRecepcion.js';
@@ -741,18 +744,24 @@ export default function Compras({
           teorico: Number(p.stock) || 0,
           sugerido,
           vendido14,
-          // En recepción prioriza costo vivo del catálogo (evita costo_est congelado
-          // con precio_ruta de camión en bebidas). En pedido nuevo sigue estimado actual.
+          // costo_est en UI = costo de caja/paquete. Catálogo trae costo por pieza.
+          empaque: empaqueCompraPiezas(p),
           costo_est: (() => {
-            const live = costoEstimadoProducto(p, {
+            const emp = empaqueCompraPiezas(p);
+            const livePieza = costoEstimadoProducto(p, {
               proveedorNombre,
               catalogo: inventario || [],
             });
+            if (livePieza > 0) return costoPaqueteDesdePieza(livePieza, emp);
             if (ref) {
-              if (live > 0) return live;
-              return Number(ref.costo_est) || 0;
+              const frozen = Number(ref.costo_est) || 0;
+              // Pedidos viejos guardaban costo por pieza: convertir a caja.
+              if (frozen > 0 && emp > 1 && frozen < (Number(p.precio) || 0) * 2.5) {
+                return costoPaqueteDesdePieza(frozen, emp);
+              }
+              return frozen;
             }
-            return live;
+            return 0;
           })(),
           qty_pedido: ref ? Number(ref.qty_pedido) || 0 : 0,
           qty_recibido: 0,
@@ -763,6 +772,7 @@ export default function Compras({
         const invIds = new Set(rows.map((r) => String(r.id)));
         for (const x of pedidoExistente.items_pedido) {
           if (!invIds.has(String(x.id))) {
+            const emp = Math.max(1, Number(x.empaque) || 1);
             rows.push({
               id: x.id,
               nombre: x.nombre || x.id,
@@ -770,6 +780,7 @@ export default function Compras({
               teorico: x.stock_teorico ?? 0,
               sugerido: 0,
               vendido14: 0,
+              empaque: emp,
               costo_est: Number(x.costo_est) || 0,
               qty_pedido: Number(x.qty_pedido) || 0,
               qty_recibido: 0,
@@ -1010,7 +1021,10 @@ export default function Compras({
         nombre: l.nombre,
         stock_teorico: l.teorico,
         qty_pedido: Number(l.qty_pedido),
+        // costo_est = costo de caja/paquete; empaque = piezas por caja
+        empaque: Math.max(1, Number(l.empaque) || 1),
         costo_est: Number(l.costo_est) || 0,
+        costo_pieza: costoPiezaDesdePaquete(l.costo_est, l.empaque),
       }));
     if (!items_pedido.length) return alert('Captura cantidades en la columna Pedido (Enter acepta la sugerida).');
     const total = totalPedido(lineas.filter((l) => Number(l.qty_pedido) > 0));
@@ -1084,12 +1098,18 @@ export default function Compras({
 
     let items = lineas
       .filter((l) => Number(l.qty_recibido) > 0)
-      .map((l) => ({
-        id: l.id,
-        nombre: l.nombre,
-        costo: Number(l.costo_est) || 0,
-        qty: Number(l.qty_recibido),
-      }));
+      .map((l) => {
+        const emp = Math.max(1, Number(l.empaque) || 1);
+        return {
+          id: l.id,
+          nombre: l.nombre,
+          // Inventario / gasto por línea: costo por pieza
+          costo: costoPiezaDesdePaquete(l.costo_est, emp),
+          empaque: emp,
+          costo_paquete: Number(l.costo_est) || 0,
+          qty: Number(l.qty_recibido),
+        };
+      });
     if (!items.length) return alert('Anota las cantidades recibidas en la columna Recepción.');
     const calculado = totalRecibidoCalc(lineas.filter((l) => Number(l.qty_recibido) > 0));
     const ticketRaw = prompt(
@@ -1103,16 +1123,21 @@ export default function Compras({
     if (Math.abs(totalTicket - calculado) >= 0.01) {
       const okAjuste = window.confirm(
         `El ticket ($${totalTicket.toFixed(2)}) difiere del cálculo por líneas ($${calculado.toFixed(2)}).\n\n`
-          + 'Se ajustarán los costos unitarios para que cuadren con el ticket (el gasto e inventario usarán ese total).\n\n'
+          + 'Se ajustarán los costos por pieza (y el costo de caja) para que cuadren con el ticket.\n\n'
           + '¿Continuar?',
       );
       if (!okAjuste) return;
       const adj = ajustarCostosAlTicket(items, totalTicket);
-      items = adj.items;
-      const porId = new Map(items.map((it) => [String(it.id), it.costo]));
-      setLineas((prev) => prev.map((l) => (
-        porId.has(String(l.id)) ? { ...l, costo_est: porId.get(String(l.id)) } : l
-      )));
+      items = adj.items.map((it) => ({
+        ...it,
+        costo_paquete: costoPaqueteDesdePieza(it.costo, it.empaque),
+      }));
+      const porId = new Map(items.map((it) => [String(it.id), it]));
+      setLineas((prev) => prev.map((l) => {
+        const it = porId.get(String(l.id));
+        if (!it) return l;
+        return { ...l, costo_est: it.costo_paquete ?? costoPaqueteDesdePieza(it.costo, l.empaque) };
+      }));
     }
 
     const errores = [];
@@ -1243,14 +1268,22 @@ export default function Compras({
     if (!supabase || !proveedorId) return;
     let items = lineas
       .filter((l) => Number(l.qty_pedido) > 0)
-      .map((l) => ({
-        id: l.id,
-        nombre: l.nombre,
-        costo: Number(l.costo_est) || 0,
-        qty: Number(l.qty_pedido),
-      }));
+      .map((l) => {
+        const emp = Math.max(1, Number(l.empaque) || 1);
+        return {
+          id: l.id,
+          nombre: l.nombre,
+          costo: costoPiezaDesdePaquete(l.costo_est, emp),
+          empaque: emp,
+          costo_paquete: Number(l.costo_est) || 0,
+          qty: Number(l.qty_pedido),
+        };
+      });
     if (!items.length) return alert('Captura las cantidades entregadas en la columna Cantidad.');
-    const calculado = totalLineasCompra(items, { qtyKey: 'qty', costoKey: 'costo' });
+    const calculado = totalLineasCompra(
+      lineas.filter((l) => Number(l.qty_pedido) > 0),
+      { qtyKey: 'qty_pedido', costoKey: 'costo_est' },
+    );
     const ticketRaw = prompt(
       `Entrega directa · Total calculado: $${calculado.toFixed(2)} MXN\n\n¿Total del ticket / nota del proveedor?`,
       calculado.toFixed(2),
@@ -1262,15 +1295,20 @@ export default function Compras({
     if (Math.abs(totalTicket - calculado) >= 0.01) {
       const okAjuste = window.confirm(
         `El ticket ($${totalTicket.toFixed(2)}) difiere del cálculo ($${calculado.toFixed(2)}).\n\n`
-          + 'Se ajustarán los costos unitarios para que cuadren con el ticket.\n\n¿Continuar?',
+          + 'Se ajustarán los costos por pieza (y el costo de caja) para que cuadren con el ticket.\n\n¿Continuar?',
       );
       if (!okAjuste) return;
       const adj = ajustarCostosAlTicket(items, totalTicket);
-      items = adj.items;
-      const porId = new Map(items.map((it) => [String(it.id), it.costo]));
-      setLineas((prev) => prev.map((l) => (
-        porId.has(String(l.id)) ? { ...l, costo_est: porId.get(String(l.id)) } : l
-      )));
+      items = adj.items.map((it) => ({
+        ...it,
+        costo_paquete: costoPaqueteDesdePieza(it.costo, it.empaque),
+      }));
+      const porId = new Map(items.map((it) => [String(it.id), it]));
+      setLineas((prev) => prev.map((l) => {
+        const it = porId.get(String(l.id));
+        if (!it) return l;
+        return { ...l, costo_est: it.costo_paquete ?? costoPaqueteDesdePieza(it.costo, l.empaque) };
+      }));
     }
 
     const notas = `Entrega directa · metodo efectivo · ${notasPedido || proveedorNombre}`.trim();
@@ -1800,8 +1838,8 @@ export default function Compras({
                         ))}
                       <th>{modoEntregaDirecta ? 'Cantidad entregada' : 'Pedido'}</th>
                       {!modoEntregaDirecta ? <th>Recepción</th> : null}
-                      <th>Costo</th>
-                      <th>Importe</th>
+                      <th title="Costo de la caja o paquete comprado">Costo caja</th>
+                      <th title="Precio de compra por pieza (costo caja ÷ piezas del empaque)">Costo pieza</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1891,18 +1929,20 @@ export default function Compras({
                               style={{ width: '80px', padding: '0.35rem' }}
                               value={l.costo_est}
                               onChange={(e) => setLinea(l.id, { costo_est: parseFloat(e.target.value) || 0 })}
+                              title={
+                                Math.max(1, Number(l.empaque) || 1) > 1
+                                  ? `Costo de la caja/paquete (${Math.max(1, Number(l.empaque) || 1)} pzas)`
+                                  : 'Costo de compra (1 pieza = 1 paquete)'
+                              }
                             />
                           </td>
-                          <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>
-                            {(() => {
-                              const qty = modoEntregaDirecta
-                                ? (Number(l.qty_pedido) || 0)
-                                : modoRecepcion
-                                  ? (Number(l.qty_recibido) || 0)
-                                  : (Number(l.qty_pedido) || 0);
-                              const imp = qty * (Number(l.costo_est) || 0);
-                              return `$${imp.toFixed(2)}`;
-                            })()}
+                          <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }} title="Precio de compra por pieza">
+                            {`$${costoPiezaDesdePaquete(l.costo_est, l.empaque).toFixed(2)}`}
+                            {Math.max(1, Number(l.empaque) || 1) > 1 ? (
+                              <div className="muted" style={{ fontSize: '0.68rem', fontWeight: 600 }}>
+                                ÷{Math.max(1, Number(l.empaque) || 1)}
+                              </div>
+                            ) : null}
                           </td>
                         </tr>
                       ))
@@ -1963,7 +2003,14 @@ export default function Compras({
                         proveedor: proveedorNombre,
                         items: lineas
                           .filter((l) => Number(l.qty_pedido) > 0)
-                          .map((l) => ({ id: l.id, nombre: l.nombre, qty: l.qty_pedido, costo: l.costo_est })),
+                          .map((l) => ({
+                            id: l.id,
+                            nombre: l.nombre,
+                            qty: l.qty_pedido,
+                            empaque: Math.max(1, Number(l.empaque) || 1),
+                            costo: costoPiezaDesdePaquete(l.costo_est, l.empaque),
+                            costo_paquete: Number(l.costo_est) || 0,
+                          })),
                         total: totalPedido(lineas),
                       })
                     }
@@ -2015,7 +2062,14 @@ export default function Compras({
                         folio: compraActiva?.id,
                         items: lineas
                           .filter((l) => Number(l.qty_recibido) > 0)
-                          .map((l) => ({ id: l.id, nombre: l.nombre, qty: l.qty_recibido, costo: l.costo_est })),
+                          .map((l) => ({
+                            id: l.id,
+                            nombre: l.nombre,
+                            qty: l.qty_recibido,
+                            empaque: Math.max(1, Number(l.empaque) || 1),
+                            costo: costoPiezaDesdePaquete(l.costo_est, l.empaque),
+                            costo_paquete: Number(l.costo_est) || 0,
+                          })),
                         total: totalRecibidoCalc(lineas),
                       })
                     }

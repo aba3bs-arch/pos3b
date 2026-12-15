@@ -153,8 +153,30 @@ function htmlTablaLineas(lineas, cols) {
   return `<table>${colgroup}<thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
 }
 
-function costoUnitarioLinea(r) {
-  return Number(r?.costo ?? r?.costo_est) || 0;
+function empaqueLineaCompra(r) {
+  return Math.max(1, Number(r?.empaque) || 1);
+}
+
+/** Costo de caja/paquete (lo que se paga al proveedor por el empaque). */
+function costoPaqueteLinea(r) {
+  if (r?.costo_paquete != null && Number.isFinite(Number(r.costo_paquete))) {
+    return Number(r.costo_paquete) || 0;
+  }
+  const emp = empaqueLineaCompra(r);
+  const pieza = Number(r?.costo ?? r?.costo_est) || 0;
+  // Si viene costo_est con empaque > 1 y no hay costo_paquete, costo_est es la caja.
+  if (r?.costo_est != null && emp > 1 && r?.costo == null) return Number(r.costo_est) || 0;
+  return pieza * emp;
+}
+
+/** Precio de compra por pieza. */
+function costoPiezaLinea(r) {
+  if (r?.costo != null && Number.isFinite(Number(r.costo)) && r?.costo_paquete == null && !(Number(r?.empaque) > 1 && r?.costo_est != null)) {
+    return Number(r.costo) || 0;
+  }
+  const emp = empaqueLineaCompra(r);
+  const caja = costoPaqueteLinea(r);
+  return Math.round((caja / emp) * 100) / 100;
 }
 
 function qtyLineaCompra(r) {
@@ -163,7 +185,7 @@ function qtyLineaCompra(r) {
 
 function importeLineaCompra(r) {
   if (r?.importe != null && Number.isFinite(Number(r.importe))) return Number(r.importe);
-  return qtyLineaCompra(r) * costoUnitarioLinea(r);
+  return qtyLineaCompra(r) * costoPiezaLinea(r);
 }
 
 /** Normaliza metodo_pago a efectivo | credito | mixto | ''. */
@@ -269,11 +291,12 @@ export function htmlPedidoCompra(data) {
     ${data.notas ? `<div class="muted">Notas: ${esc(data.notas)}</div>` : ''}
     <div class="sep"></div>
     ${htmlTablaLineas(lineas, [
-      { label: 'Cód.', key: 'id', width: '16%' },
-      { label: 'Producto', key: 'nombre', width: '36%' },
-      { label: 'Cant.', key: 'qty_pedido', align: 'right', width: '12%', fmt: (r) => qtyLineaCompra(r) },
-      { label: 'Costo', key: 'costo_est', align: 'right', width: '18%', fmt: (r) => fmtMoney(costoUnitarioLinea(r)) },
-      { label: 'Importe', key: 'importe', align: 'right', width: '18%', fmt: (r) => fmtMoney(importeLineaCompra(r)) },
+      { label: 'Cód.', key: 'id', width: '14%' },
+      { label: 'Producto', key: 'nombre', width: '30%' },
+      { label: 'Cant.', key: 'qty_pedido', align: 'right', width: '10%', fmt: (r) => qtyLineaCompra(r) },
+      { label: 'Caja', key: 'costo_est', align: 'right', width: '15%', fmt: (r) => fmtMoney(costoPaqueteLinea(r)) },
+      { label: 'Pieza', key: 'costo', align: 'right', width: '15%', fmt: (r) => fmtMoney(costoPiezaLinea(r)) },
+      { label: 'Imp.', key: 'importe', align: 'right', width: '16%', fmt: (r) => fmtMoney(importeLineaCompra(r)) },
     ])}
     <div class="sep"></div>
     <div class="bold" style="text-align:right">Total estimado: ${fmtMoney(data.total)}</div>
@@ -299,16 +322,17 @@ export function htmlRecepcionCompra(data) {
     <div class="sep"></div>
     <div class="bold" style="margin-bottom:4px">Mercancía recibida</div>
     ${htmlTablaLineas(lineas, [
-      { label: 'Cód.', key: 'id', width: '16%' },
+      { label: 'Cód.', key: 'id', width: '14%' },
       {
         label: 'Descripción',
         key: 'nombre',
-        width: '36%',
+        width: '30%',
         fmt: (r) => esc(r.nombre || r.descripcion || r.id || ''),
       },
-      { label: 'Cant.', key: 'qty', align: 'right', width: '12%', fmt: (r) => qtyLineaCompra(r) },
-      { label: 'Costo', key: 'costo', align: 'right', width: '18%', fmt: (r) => fmtMoney(costoUnitarioLinea(r)) },
-      { label: 'Importe', key: 'importe', align: 'right', width: '18%', fmt: (r) => fmtMoney(importeLineaCompra(r)) },
+      { label: 'Cant.', key: 'qty', align: 'right', width: '10%', fmt: (r) => qtyLineaCompra(r) },
+      { label: 'Caja', key: 'costo_paquete', align: 'right', width: '15%', fmt: (r) => fmtMoney(costoPaqueteLinea(r)) },
+      { label: 'Pieza', key: 'costo', align: 'right', width: '15%', fmt: (r) => fmtMoney(costoPiezaLinea(r)) },
+      { label: 'Imp.', key: 'importe', align: 'right', width: '16%', fmt: (r) => fmtMoney(importeLineaCompra(r)) },
     ])}
     <div class="sep"></div>
     <div class="bold" style="text-align:right">Total ticket: ${fmtMoney(data.total)}</div>
