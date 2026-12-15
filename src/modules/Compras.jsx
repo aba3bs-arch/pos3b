@@ -9,7 +9,18 @@ import {
   ventasPorProductoDesdeVentas,
   ventasPorProductoPorDia,
 } from '../lib/comprasPedido.js';
+import {
+  aplicarPatchLineaCostoTicket,
+  esProductoCostoTicket,
+} from '../lib/comprasCostoTicket.js';
+import {
+  esDataUrlImagenTicket,
+  exigirFotoTicketParaRecibir,
+  guardarFotoTicketCompra,
+  mensajeFaltaColumnaFotoTicket,
+} from '../lib/comprasFotoTicket.js';
 import CampoCodigo from '../components/CampoCodigo.jsx';
+import CapturaFotoTicket from '../components/CapturaFotoTicket.jsx';
 import FiltroPeriodo from '../components/FiltroPeriodo.jsx';
 import { rangoDesdePreset } from '../lib/consultasInventario.js';
 import { enRangoYmd, parseYmd, toYmd } from '../lib/fechas.js';
@@ -290,6 +301,7 @@ export default function Compras({
   const [lineas, setLineas] = useState([]);
   const [vinculoProductoIds, setVinculoProductoIds] = useState([]);
   const [codigoRecepcion, setCodigoRecepcion] = useState('');
+  const [fotoTicket, setFotoTicket] = useState('');
   const [ventasPorProducto, setVentasPorProducto] = useState({});
   const [ventasPorDia, setVentasPorDia] = useState({});
   const [ventasListas, setVentasListas] = useState(false);
@@ -732,6 +744,8 @@ export default function Compras({
             : costoEstimadoProducto(p, { proveedorNombre }),
           qty_pedido: ref ? Number(ref.qty_pedido) || 0 : 0,
           qty_recibido: 0,
+          usa_costo_ticket: esProductoCostoTicket(p, proveedorNombre),
+          valor_ticket: '',
         };
       });
 
@@ -749,6 +763,11 @@ export default function Compras({
               costo_est: Number(x.costo_est) || 0,
               qty_pedido: Number(x.qty_pedido) || 0,
               qty_recibido: 0,
+              usa_costo_ticket: esProductoCostoTicket(
+                { nombre: x.nombre || x.id },
+                proveedorNombre,
+              ),
+              valor_ticket: '',
             });
           }
         }
@@ -869,6 +888,7 @@ export default function Compras({
     setCompraActiva(null);
     setModoRecepcion(false);
     setModoEntregaDirecta(false);
+    setFotoTicket('');
     setHerramientaAbierta(true);
     setNotasPedido('');
   };
@@ -881,6 +901,7 @@ export default function Compras({
     setCompraActiva(null);
     setModoRecepcion(false);
     setModoEntregaDirecta(true);
+    setFotoTicket('');
     setHerramientaAbierta(true);
     setNotasPedido('');
   };
@@ -892,12 +913,24 @@ export default function Compras({
     setModoRecepcion(true);
     setModoEntregaDirecta(false);
     setPrecargarRecepcionPedido(false);
+    setFotoTicket(esDataUrlImagenTicket(compra.foto_ticket) ? compra.foto_ticket : '');
     setHerramientaAbierta(true);
   };
 
+  const modosCostoTicket = useMemo(
+    () => ({ modoRecepcion, modoEntregaDirecta }),
+    [modoRecepcion, modoEntregaDirecta],
+  );
+
   const setLinea = (id, patch) => {
-    setLineas((rows) => rows.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+    setLineas((rows) =>
+      rows.map((x) =>
+        x.id === id ? aplicarPatchLineaCostoTicket(x, patch, modosCostoTicket) : x,
+      ),
+    );
   };
+
+  const mostrarValorTicket = modoRecepcion || modoEntregaDirecta;
 
   const escanearRecepcion = (raw) => {
     const c = String(raw ?? codigoRecepcion).trim();
@@ -1024,6 +1057,7 @@ export default function Compras({
         qty: Number(l.qty_recibido),
       }));
     if (!items.length) return alert('Anota las cantidades recibidas en la columna Recepción.');
+    if (!exigirFotoTicketParaRecibir(fotoTicket)) return;
     const calculado = totalRecibidoCalc(lineas.filter((l) => Number(l.qty_recibido) > 0));
     const ticketRaw = prompt(
       `Total calculado por líneas: $${calculado.toFixed(2)} MXN\n\n¿Cuál es el total del ticket del proveedor?`,
@@ -1057,17 +1091,23 @@ export default function Compras({
       return;
     }
 
-    const { data: compraUpd, error } = await supabase
+    // La foto NO va en este update: un data URL grande puede tumbar el PATCH
+    // y dejar inventario aplicado sin estado «recibida» ni gasto (Checar tickets vacío).
+    const patchRecepcion = {
+      estado: 'recibida',
+      items,
+      total: totalTicket,
+      notas: `${compraActiva.notas || ''} · Ticket proveedor: $${totalTicket.toFixed(2)} · Folio inv ${folioCompra}`.trim(),
+    };
+
+    let compraUpd;
+    let error;
+    ({ data: compraUpd, error } = await supabase
       .from('compras')
-      .update({
-        estado: 'recibida',
-        items,
-        total: totalTicket,
-        notas: `${compraActiva.notas || ''} · Ticket proveedor: $${totalTicket.toFixed(2)} · Folio inv ${folioCompra}`.trim(),
-      })
+      .update(patchRecepcion)
       .eq('id', compraActiva.id)
       .eq('estado', 'pedido')
-      .select('id');
+      .select('id'));
     if (error) {
       if (!alertSqlCompras(error)) alert(error.message);
       return;
@@ -1077,6 +1117,16 @@ export default function Compras({
         `Inventario aplicado (${aplicados} producto(s)), pero la compra ya no estaba en estado «pedido» `
           + '(otra caja la recibió al mismo tiempo). Revisa el historial para no duplicar.',
       );
+    }
+
+    let msgFoto = '';
+    if (esDataUrlImagenTicket(fotoTicket) && compraActiva.id) {
+      const fotoRes = await guardarFotoTicketCompra(supabase, compraActiva.id, fotoTicket);
+      if (!fotoRes.ok) {
+        msgFoto = fotoRes.faltaColumna
+          ? `\n\n⚠ ${mensajeFaltaColumnaFotoTicket()}\nLa recepción y el gasto sí quedaron; falta correr el SQL para guardar fotos.`
+          : `\n\n⚠ Recepción OK, pero no se guardó la foto del ticket:\n${fotoRes.error || 'Error desconocido.'}`;
+      }
     }
 
     const gastoRes = await cargarGastoCompraACorteAbarrotes(supabase, {
@@ -1121,7 +1171,7 @@ export default function Compras({
         ? `\n\n⚠ ${inv.pendientesNube} movimiento(s) quedaron pendientes de subir a la nube. El stock ya cambió; se reintentarán al abrir Consultas → Inventario. No borres la caché local.`
         : '';
     alert(
-      `Mercancía recibida. Folio ${folioCompra}. Ticket: $${totalTicket.toFixed(2)} MXN. Inventario actualizado (${aplicados} producto(s)).${msgGasto}${msgCargo}${msgExtra}${msgAvisos}${msgNube}`,
+      `Mercancía recibida. Folio ${folioCompra}. Ticket: $${totalTicket.toFixed(2)} MXN. Inventario actualizado (${aplicados} producto(s)).${msgGasto}${msgCargo}${msgFoto}${msgExtra}${msgAvisos}${msgNube}`,
     );
     await imprimirTicketRecepcion(
       { ...compraActiva, total: totalTicket, items, proveedores: compraActiva.proveedores },
@@ -1139,6 +1189,7 @@ export default function Compras({
     setModoEntregaDirecta(false);
     setPrecargarRecepcionPedido(false);
     setLineas([]);
+    setFotoTicket('');
     for (const p of inv.productos || []) fusionarProducto?.(p);
     cargarDatos();
     await loadProveedoresYHistorial();
@@ -1160,6 +1211,7 @@ export default function Compras({
         qty: Number(l.qty_pedido),
       }));
     if (!items.length) return alert('Captura las cantidades entregadas en la columna Cantidad.');
+    if (!exigirFotoTicketParaRecibir(fotoTicket)) return;
     const calculado = items.reduce((a, l) => a + l.costo * l.qty, 0);
     const ticketRaw = prompt(
       `Entrega directa · Total calculado: $${calculado.toFixed(2)} MXN\n\n¿Total del ticket / nota del proveedor?`,
@@ -1193,24 +1245,35 @@ export default function Compras({
       costo_est: l.costo,
     }));
 
+    // Sin foto_ticket en el INSERT: evita fallar la compra/gasto por payload grande o columna faltante.
+    const insertRow = {
+      proveedor_id: proveedorId,
+      sucursal_id: sucursal,
+      total: totalTicket,
+      notas: `${notas} · Folio inv ${folioCompra}`,
+      estado: 'recibida',
+      items_pedido,
+      items,
+    };
+
     const { data, error } = await supabase
       .from('compras')
-      .insert([
-        {
-          proveedor_id: proveedorId,
-          sucursal_id: sucursal,
-          total: totalTicket,
-          notas: `${notas} · Folio inv ${folioCompra}`,
-          estado: 'recibida',
-          items_pedido,
-          items,
-        },
-      ])
+      .insert([insertRow])
       .select('*, proveedores(nombre)')
       .single();
     if (error) {
       if (!alertSqlCompras(error)) alert(error.message);
       return;
+    }
+
+    let msgFoto = '';
+    if (esDataUrlImagenTicket(fotoTicket) && data?.id) {
+      const fotoRes = await guardarFotoTicketCompra(supabase, data.id, fotoTicket);
+      if (!fotoRes.ok) {
+        msgFoto = fotoRes.faltaColumna
+          ? `\n\n⚠ ${mensajeFaltaColumnaFotoTicket()}\nLa entrega y el gasto sí quedaron; falta correr el SQL para guardar fotos.`
+          : `\n\n⚠ Entrega OK, pero no se guardó la foto del ticket:\n${fotoRes.error || 'Error desconocido.'}`;
+      }
     }
 
     const gastoRes = await cargarGastoCompraACorteAbarrotes(supabase, {
@@ -1242,7 +1305,7 @@ export default function Compras({
         ? `\n\n⚠ ${invPreview.pendientesNube} movimiento(s) quedaron pendientes de subir a la nube. El stock ya cambió; se reintentarán al abrir Consultas → Inventario. No borres la caché local.`
         : '';
     alert(
-      `Entrega directa registrada. Folio ${folioCompra}. Inventario actualizado (${invPreview.aplicados} producto(s)). Ticket: $${totalTicket.toFixed(2)} MXN.${msgGasto}${msgExtra}${msgNube}`,
+      `Entrega directa registrada. Folio ${folioCompra}. Inventario actualizado (${invPreview.aplicados} producto(s)). Ticket: $${totalTicket.toFixed(2)} MXN.${msgGasto}${msgFoto}${msgExtra}${msgNube}`,
     );
     await imprimirTicketRecepcion(data, {
       sucursal,
@@ -1255,6 +1318,7 @@ export default function Compras({
     setModoEntregaDirecta(false);
     setLineas([]);
     setNotasPedido('');
+    setFotoTicket('');
     for (const p of invPreview.productos || []) fusionarProducto?.(p);
     cargarDatos();
     await loadProveedoresYHistorial();
@@ -1265,6 +1329,7 @@ export default function Compras({
   const cerrarHerramienta = () => {
     if (herramientaAbierta && !confirm('¿Cerrar la herramienta de compra? Los cambios no guardados se perderán.')) return;
     setHerramientaAbierta(false);
+    setFotoTicket('');
     setCompraActiva(null);
     setModoRecepcion(false);
     setModoEntregaDirecta(false);
@@ -1571,6 +1636,27 @@ export default function Compras({
                     }
                     tituloCamara={modoEntregaDirecta ? 'Entrega directa' : 'Recepción de mercancía'}
                   />
+                  {lineas.some((l) => l.usa_costo_ticket) ? (
+                    <p
+                      className="muted"
+                      style={{
+                        margin: '0.5rem 0 0',
+                        fontSize: '0.85rem',
+                        background: '#ecfdf5',
+                        border: '1px solid #a7f3d0',
+                        borderRadius: 8,
+                        padding: '0.5rem 0.65rem',
+                        color: '#065f46',
+                      }}
+                    >
+                      Coca-Cola, Pepsi y Bimbo: captura <strong>piezas recibidas</strong> y el{' '}
+                      <strong>valor del producto en el ticket</strong>. El costo por pieza se calcula solo
+                      (valor ÷ piezas) y queda en <strong>pesos enteros</strong>.
+                    </p>
+                  ) : null}
+                  <div style={{ marginTop: '0.65rem' }}>
+                    <CapturaFotoTicket value={fotoTicket} onChange={setFotoTicket} requerida />
+                  </div>
                 </div>
               )}
 
@@ -1605,13 +1691,23 @@ export default function Compras({
                         ))}
                       <th>{modoEntregaDirecta ? 'Cantidad entregada' : 'Pedido'}</th>
                       {!modoEntregaDirecta ? <th>Recepción</th> : null}
-                      <th>Costo</th>
+                      {mostrarValorTicket ? (
+                        <th
+                          style={{ background: '#ecfdf5', color: '#065f46', whiteSpace: 'nowrap' }}
+                          title="Coca-Cola, Pepsi y Bimbo: anota el monto del producto en el ticket. Costo por pieza = valor ÷ piezas (pesos enteros)."
+                        >
+                          Valor ticket
+                        </th>
+                      ) : null}
+                      <th title={mostrarValorTicket ? 'Costo por pieza en pesos enteros (auto si hay valor ticket)' : 'Costo unitario estimado'}>
+                        Costo
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
                     {lineasVisibles.length === 0 ? (
                       <tr>
-                        <td colSpan={7 + (verDetalleVentas ? diasDetalle.length : 0) + (modoEntregaDirecta ? 0 : 1) + (mostrarRecomendacion ? 1 : 0)} className="muted">
+                        <td colSpan={7 + (verDetalleVentas ? diasDetalle.length : 0) + (modoEntregaDirecta ? 0 : 1) + (mostrarRecomendacion ? 1 : 0) + (mostrarValorTicket ? 1 : 0)} className="muted">
                           Sin productos. Regístralos desde Proveedores → catálogo, o activa “Ver todo el catálogo”.
                         </td>
                       </tr>
@@ -1683,18 +1779,55 @@ export default function Compras({
                                 value={l.qty_recibido}
                                 disabled={!modoRecepcion}
                                 onChange={(e) => setLinea(l.id, { qty_recibido: Math.max(0, parseInt(e.target.value, 10) || 0) })}
-                                title={modoRecepcion ? 'Cantidad recibida del proveedor' : 'Disponible al recibir mercancía'}
+                                title={modoRecepcion ? 'Cantidad recibida del proveedor (piezas)' : 'Disponible al recibir mercancía'}
                               />
+                            </td>
+                          ) : null}
+                          {mostrarValorTicket ? (
+                            <td>
+                              {l.usa_costo_ticket ? (
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step="0.01"
+                                  className="input"
+                                  style={{ width: '88px', padding: '0.35rem', background: '#ecfdf5' }}
+                                  value={l.valor_ticket}
+                                  onChange={(e) => setLinea(l.id, { valor_ticket: e.target.value })}
+                                  placeholder="0.00"
+                                  title="Monto de este producto en el ticket. Costo/pieza = valor ÷ piezas (redondeado a pesos enteros)."
+                                />
+                              ) : (
+                                <span className="muted" title="Solo Coca-Cola, Pepsi y Bimbo">—</span>
+                              )}
                             </td>
                           ) : null}
                           <td>
                             <input
                               type="number"
-                              step="0.01"
+                              step={l.usa_costo_ticket ? '1' : '0.01'}
                               className="input"
-                              style={{ width: '80px', padding: '0.35rem' }}
+                              style={{
+                                width: '80px',
+                                padding: '0.35rem',
+                                ...(mostrarValorTicket && l.usa_costo_ticket && String(l.valor_ticket || '').trim() !== ''
+                                  ? { background: '#f8fafc', color: '#0f172a' }
+                                  : {}),
+                              }}
                               value={l.costo_est}
-                              onChange={(e) => setLinea(l.id, { costo_est: parseFloat(e.target.value) || 0 })}
+                              readOnly={Boolean(
+                                mostrarValorTicket && l.usa_costo_ticket && String(l.valor_ticket || '').trim() !== '',
+                              )}
+                              onChange={(e) => setLinea(l.id, {
+                                costo_est: l.usa_costo_ticket
+                                  ? Math.round(parseFloat(e.target.value) || 0)
+                                  : (parseFloat(e.target.value) || 0),
+                              })}
+                              title={
+                                mostrarValorTicket && l.usa_costo_ticket
+                                  ? 'Costo por pieza = valor ticket ÷ piezas (pesos enteros)'
+                                  : 'Costo unitario estimado'
+                              }
                             />
                           </td>
                         </tr>

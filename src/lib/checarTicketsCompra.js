@@ -4,6 +4,7 @@
  * Reutiliza las filas de consolidación (compra ↔ inventario ↔ gasto PROVEEDORES).
  */
 import { esEventoCreditoSinGastoEsperado } from './consolidacionComprasInventario.js';
+import { esDataUrlImagenTicket } from './comprasFotoTicket.js';
 
 export const MAX_DIAS_CHECAR = 31;
 
@@ -114,6 +115,7 @@ function armarFila(fila, ymds) {
   else if (montoGasto > 0 || nGastos > 0) gastoEstado = 'ingresado';
   else if (credito) gastoEstado = 'credito';
 
+  const tieneFoto = esDataUrlImagenTicket(fila.foto_ticket);
   const celda = tieneTicket
     ? {
       piezas,
@@ -121,6 +123,7 @@ function armarFila(fila, ymds) {
       piezasInventario: piezasInv,
       monto: round2(Number(fila.monto_ticket) || Number(fila.monto_inventario) || 0),
       folio: fila.folio || '',
+      tieneFoto,
     }
     : null;
   const enDia = Boolean(celda && ymds.has(ymd));
@@ -133,6 +136,8 @@ function armarFila(fila, ymds) {
     folio: fila.folio || '',
     fecha_ymd: ymd,
     tieneTicket,
+    tieneFoto,
+    compra_id: fila.compra_id || null,
     piezas,
     piezasTicket,
     piezasInventario: piezasInv,
@@ -182,6 +187,7 @@ export function armarTableroChecarTickets(filas, { desde, hasta } = {}) {
     montoGasto: round2(rows.reduce((a, r) => a + (Number(r.montoGasto) || 0), 0)),
     sinGasto: rows.filter((r) => r.gastoEstado === 'sin_gasto').length,
     sinTicket: rows.filter((r) => !r.tieneTicket).length,
+    sinFoto: rows.filter((r) => r.tieneTicket && !r.tieneFoto).length,
     credito: rows.filter((r) => r.gastoEstado === 'credito').length,
   };
   return { dias, truncado, rows, resumen, piezasPorDia: sumarPiezasPorDia(rows, dias) };
