@@ -131,15 +131,57 @@ function pieDoc(extra) {
 }
 
 function htmlTablaLineas(lineas, cols) {
-  const head = cols.map((c) => `<th style="text-align:${c.align || 'left'};font-size:0.9em">${esc(c.label)}</th>`).join('');
+  const colgroup = cols.some((c) => c.width)
+    ? `<colgroup>${cols.map((c) => `<col${c.width ? ` style="width:${esc(c.width)}"` : ''}/>`).join('')}</colgroup>`
+    : '';
+  const head = cols.map((c) => {
+    const align = c.align || 'left';
+    const extra = c.width ? `width:${esc(c.width)};` : '';
+    return `<th style="text-align:${align};font-size:0.9em;${extra}">${esc(c.label)}</th>`;
+  }).join('');
   const body = lineas
     .map((row) =>
       `<tr>${cols
-        .map((c) => `<td style="text-align:${c.align || 'left'}">${c.fmt ? c.fmt(row) : esc(row[c.key])}</td>`)
+        .map((c) => {
+          const align = c.align || 'left';
+          const cls = align === 'right' ? ' class="r"' : '';
+          return `<td${cls} style="text-align:${align}">${c.fmt ? c.fmt(row) : esc(row[c.key])}</td>`;
+        })
         .join('')}</tr>`,
     )
     .join('');
-  return `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+  return `<table>${colgroup}<thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+}
+
+function qtyLineaCompra(r) {
+  return Number(r?.qty ?? r?.qty_recibido ?? r?.qty_pedido) || 0;
+}
+
+/** Importe del lote/caja en el ticket (no se vuelve a multiplicar por piezas). */
+function costoPaqueteLinea(r) {
+  if (r?.costo_paquete != null && Number.isFinite(Number(r.costo_paquete))) {
+    return Number(r.costo_paquete) || 0;
+  }
+  if (r?.costo_est != null && Number.isFinite(Number(r.costo_est))) {
+    return Number(r.costo_est) || 0;
+  }
+  const qty = qtyLineaCompra(r);
+  const pieza = Number(r?.costo) || 0;
+  return Math.round((pieza * Math.max(1, qty)) * 100) / 100;
+}
+
+/** Precio de compra por pieza = costo caja ÷ piezas de esa línea. */
+function costoPiezaLinea(r) {
+  const qty = qtyLineaCompra(r);
+  if (qty > 0) {
+    return Math.round((costoPaqueteLinea(r) / qty) * 100) / 100;
+  }
+  return Number(r?.costo) || 0;
+}
+
+function importeLineaCompra(r) {
+  if (r?.importe != null && Number.isFinite(Number(r.importe))) return Number(r.importe);
+  return costoPaqueteLinea(r);
 }
 
 /** Normaliza metodo_pago a efectivo | credito | mixto | ''. */
@@ -245,10 +287,12 @@ export function htmlPedidoCompra(data) {
     ${data.notas ? `<div class="muted">Notas: ${esc(data.notas)}</div>` : ''}
     <div class="sep"></div>
     ${htmlTablaLineas(lineas, [
-      { label: 'Cód.', key: 'id' },
-      { label: 'Producto', key: 'nombre' },
-      { label: 'Cant.', key: 'qty_pedido', align: 'right', fmt: (r) => r.qty_pedido ?? r.qty },
-      { label: 'Costo', key: 'costo_est', align: 'right', fmt: (r) => fmtMoney(r.costo_est || r.costo) },
+      { label: 'Cód.', key: 'id', width: '14%' },
+      { label: 'Producto', key: 'nombre', width: '30%' },
+      { label: 'Cant.', key: 'qty_pedido', align: 'right', width: '10%', fmt: (r) => qtyLineaCompra(r) },
+      { label: 'Caja', key: 'costo_est', align: 'right', width: '15%', fmt: (r) => fmtMoney(costoPaqueteLinea(r)) },
+      { label: 'Pieza', key: 'costo', align: 'right', width: '15%', fmt: (r) => fmtMoney(costoPiezaLinea(r)) },
+      { label: 'Imp.', key: 'importe', align: 'right', width: '16%', fmt: (r) => fmtMoney(importeLineaCompra(r)) },
     ])}
     <div class="sep"></div>
     <div class="bold" style="text-align:right">Total estimado: ${fmtMoney(data.total)}</div>
@@ -274,14 +318,17 @@ export function htmlRecepcionCompra(data) {
     <div class="sep"></div>
     <div class="bold" style="margin-bottom:4px">Mercancía recibida</div>
     ${htmlTablaLineas(lineas, [
-      { label: 'Cód.', key: 'id' },
+      { label: 'Cód.', key: 'id', width: '14%' },
       {
         label: 'Descripción',
         key: 'nombre',
+        width: '30%',
         fmt: (r) => esc(r.nombre || r.descripcion || r.id || ''),
       },
-      { label: 'Cant.', key: 'qty', align: 'right', fmt: (r) => r.qty ?? r.qty_recibido },
-      { label: 'Costo', key: 'costo', align: 'right', fmt: (r) => fmtMoney(r.costo || r.costo_est) },
+      { label: 'Cant.', key: 'qty', align: 'right', width: '10%', fmt: (r) => qtyLineaCompra(r) },
+      { label: 'Caja', key: 'costo_paquete', align: 'right', width: '15%', fmt: (r) => fmtMoney(costoPaqueteLinea(r)) },
+      { label: 'Pieza', key: 'costo', align: 'right', width: '15%', fmt: (r) => fmtMoney(costoPiezaLinea(r)) },
+      { label: 'Imp.', key: 'importe', align: 'right', width: '16%', fmt: (r) => fmtMoney(importeLineaCompra(r)) },
     ])}
     <div class="sep"></div>
     <div class="bold" style="text-align:right">Total ticket: ${fmtMoney(data.total)}</div>

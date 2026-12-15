@@ -26,7 +26,21 @@ import { folioCompraConPago, folioVisibleCompra } from '../lib/foliosInventario.
 import { metodoPagoDesdeNotasCompra } from '../lib/compraGastoCorte.js';
 import { pedirFolioEditado, renombrarFolioInventario } from '../lib/folioInventarioEditar.js';
 import { etiquetaTienda, esSucursalNoVenta, normalizarCodigoTienda } from '../constants/sucursales.js';
-import { buscarProductoInventario } from '../lib/comprasRecepcion.js';
+import {
+  ajustarCostosAlTicket,
+  buscarProductoInventario,
+  costoPaqueteDesdePieza,
+  costoPiezaDesdePaquete,
+  empaqueCompraPiezas,
+  parseTotalTicket,
+  totalLineasCompra,
+} from '../lib/comprasRecepcion.js';
+import {
+  descartarFotoTicket,
+  listarFotosTicketPendientes,
+  marcarFotoTicketUsada,
+  suscribirFotoTicketRecepcion,
+} from '../lib/comprasTicketFoto.js';
 import {
   MODOS_COMPRA_PROVEEDOR,
   etiquetaModoCompraProveedor,
@@ -198,11 +212,11 @@ async function aplicarInventarioCompra(supabase, items, motivoBase, { sucursal, 
 }
 
 function totalPedido(lines) {
-  return lines.reduce((a, l) => a + (Number(l.costo_est) || 0) * (Number(l.qty_pedido) || 0), 0);
+  return totalLineasCompra(lines, { qtyKey: 'qty_pedido', costoKey: 'costo_est' });
 }
 
 function totalRecibidoCalc(lines) {
-  return lines.reduce((a, l) => a + (Number(l.costo_est) || 0) * (Number(l.qty_recibido) || 0), 0);
+  return totalLineasCompra(lines, { qtyKey: 'qty_recibido', costoKey: 'costo_est' });
 }
 
 function alertSqlCompras(error) {
@@ -290,6 +304,9 @@ export default function Compras({
   const [lineas, setLineas] = useState([]);
   const [vinculoProductoIds, setVinculoProductoIds] = useState([]);
   const [codigoRecepcion, setCodigoRecepcion] = useState('');
+  const [fotosTicket, setFotosTicket] = useState([]);
+  const [fotoTicketActivaId, setFotoTicketActivaId] = useState(null);
+  const [avisoFotosTicket, setAvisoFotosTicket] = useState('');
   const [ventasPorProducto, setVentasPorProducto] = useState({});
   const [ventasPorDia, setVentasPorDia] = useState({});
   const [ventasListas, setVentasListas] = useState(false);
@@ -727,9 +744,27 @@ export default function Compras({
           teorico: Number(p.stock) || 0,
           sugerido,
           vendido14,
-          costo_est: ref
-            ? Number(ref.costo_est) || costoEstimadoProducto(p, { proveedorNombre })
-            : costoEstimadoProducto(p, { proveedorNombre }),
+          // costo_est = importe del lote/caja del ticket. Pieza = ese importe ÷ qty.
+          empaque: empaqueCompraPiezas(p),
+          costo_est: (() => {
+            const emp = empaqueCompraPiezas(p);
+            const qtyPed = ref ? Number(ref.qty_pedido) || 0 : 0;
+            const piezasLote = qtyPed > 0 ? qtyPed : emp;
+            const livePieza = costoEstimadoProducto(p, {
+              proveedorNombre,
+              catalogo: inventario || [],
+            });
+            if (ref && Number(ref.costo_est) > 0) {
+              const frozen = Number(ref.costo_est) || 0;
+              // Pedidos viejos: a veces guardaban costo por pieza.
+              if (frozen > 0 && frozen < (Number(p.precio) || 0) * 2.5 && piezasLote > 1) {
+                return costoPaqueteDesdePieza(frozen, piezasLote);
+              }
+              return frozen;
+            }
+            if (livePieza > 0) return costoPaqueteDesdePieza(livePieza, piezasLote);
+            return 0;
+          })(),
           qty_pedido: ref ? Number(ref.qty_pedido) || 0 : 0,
           qty_recibido: 0,
         };
@@ -739,6 +774,7 @@ export default function Compras({
         const invIds = new Set(rows.map((r) => String(r.id)));
         for (const x of pedidoExistente.items_pedido) {
           if (!invIds.has(String(x.id))) {
+            const emp = Math.max(1, Number(x.empaque) || 1);
             rows.push({
               id: x.id,
               nombre: x.nombre || x.id,
@@ -746,6 +782,7 @@ export default function Compras({
               teorico: x.stock_teorico ?? 0,
               sugerido: 0,
               vendido14: 0,
+              empaque: emp,
               costo_est: Number(x.costo_est) || 0,
               qty_pedido: Number(x.qty_pedido) || 0,
               qty_recibido: 0,
@@ -769,8 +806,56 @@ export default function Compras({
         return { ...r, qty_recibido: ped };
       });
     }
+    // Recepción / entrega: costo caja en 0 para que el cajero capture el del ticket
+    // (no el estimado del catálogo, que confunde).
+    if (modoRecepcion || modoEntregaDirecta) {
+      rows = rows.map((r) => ({ ...r, costo_est: 0 }));
+    }
     setLineas(rows);
-  }, [herramientaAbierta, construirLineas, modoRecepcion, compraActiva, precargarRecepcionPedido]);
+  }, [herramientaAbierta, construirLineas, modoRecepcion, modoEntregaDirecta, compraActiva, precargarRecepcionPedido]);
+
+  const refrescarFotosTicket = useCallback(async () => {
+    if (!modoRecepcion) {
+      setFotosTicket([]);
+      setFotoTicketActivaId(null);
+      setAvisoFotosTicket('');
+      return;
+    }
+    // Toda la tienda: el celular puede haber entrado con otro PIN del mismo turno.
+    const { data, aviso, error } = await listarFotosTicketPendientes(supabase, {
+      sucursal,
+      limit: 12,
+      incluirContenido: true,
+    });
+    if (aviso) setAvisoFotosTicket(aviso);
+    else if (error) setAvisoFotosTicket(error);
+    else setAvisoFotosTicket('');
+    setFotosTicket(data || []);
+    setFotoTicketActivaId((prev) => {
+      if (prev && (data || []).some((f) => String(f.id) === String(prev))) return prev;
+      return data?.[0]?.id || null;
+    });
+  }, [modoRecepcion, supabase, sucursal, user?.id]);
+
+  useEffect(() => {
+    void refrescarFotosTicket();
+  }, [refrescarFotosTicket, herramientaAbierta, compraActiva?.id]);
+
+  useEffect(() => {
+    if (!modoRecepcion || !supabase || !user?.id) return undefined;
+    return suscribirFotoTicketRecepcion(supabase, {
+      sucursal,
+      userId: user.id,
+      onFoto: () => {
+        void refrescarFotosTicket();
+      },
+    });
+  }, [modoRecepcion, supabase, sucursal, user?.id, refrescarFotosTicket]);
+
+  const fotoTicketActiva = useMemo(
+    () => (fotosTicket || []).find((f) => String(f.id) === String(fotoTicketActivaId)) || null,
+    [fotosTicket, fotoTicketActivaId],
+  );
 
   const mostrarRecomendacion = herramientaAbierta && !modoRecepcion && !modoEntregaDirecta;
 
@@ -943,7 +1028,10 @@ export default function Compras({
         nombre: l.nombre,
         stock_teorico: l.teorico,
         qty_pedido: Number(l.qty_pedido),
+        // costo_est = costo de caja/paquete; empaque = piezas por caja
+        empaque: Math.max(1, Number(l.empaque) || 1),
         costo_est: Number(l.costo_est) || 0,
+        costo_pieza: costoPiezaDesdePaquete(l.costo_est, l.qty_pedido),
       }));
     if (!items_pedido.length) return alert('Captura cantidades en la columna Pedido (Enter acepta la sugerida).');
     const total = totalPedido(lineas.filter((l) => Number(l.qty_pedido) > 0));
@@ -1015,14 +1103,21 @@ export default function Compras({
       return;
     }
 
-    const items = lineas
+    let items = lineas
       .filter((l) => Number(l.qty_recibido) > 0)
-      .map((l) => ({
-        id: l.id,
-        nombre: l.nombre,
-        costo: Number(l.costo_est) || 0,
-        qty: Number(l.qty_recibido),
-      }));
+      .map((l) => {
+        const qty = Number(l.qty_recibido) || 0;
+        const emp = Math.max(1, Number(l.empaque) || 1);
+        return {
+          id: l.id,
+          nombre: l.nombre,
+          // Inventario: costo por pieza = importe del lote ÷ piezas recibidas
+          costo: costoPiezaDesdePaquete(l.costo_est, qty),
+          empaque: emp,
+          costo_paquete: Number(l.costo_est) || 0,
+          qty,
+        };
+      });
     if (!items.length) return alert('Anota las cantidades recibidas en la columna Recepción.');
     const calculado = totalRecibidoCalc(lineas.filter((l) => Number(l.qty_recibido) > 0));
     const ticketRaw = prompt(
@@ -1030,8 +1125,28 @@ export default function Compras({
       calculado.toFixed(2),
     );
     if (ticketRaw === null) return;
-    const totalTicket = parseFloat(String(ticketRaw).replace(',', '.'));
+    const totalTicket = parseTotalTicket(ticketRaw);
     if (Number.isNaN(totalTicket) || totalTicket < 0) return alert('Total del ticket no válido.');
+
+    if (Math.abs(totalTicket - calculado) >= 0.01) {
+      const okAjuste = window.confirm(
+        `El ticket ($${totalTicket.toFixed(2)}) difiere del cálculo por líneas ($${calculado.toFixed(2)}).\n\n`
+          + 'Se ajustarán los costos por pieza (y el costo de caja/lote) para que cuadren con el ticket.\n\n'
+          + '¿Continuar?',
+      );
+      if (!okAjuste) return;
+      const adj = ajustarCostosAlTicket(items, totalTicket);
+      items = adj.items.map((it) => ({
+        ...it,
+        costo_paquete: costoPaqueteDesdePieza(it.costo, it.qty),
+      }));
+      const porId = new Map(items.map((it) => [String(it.id), it]));
+      setLineas((prev) => prev.map((l) => {
+        const it = porId.get(String(l.id));
+        if (!it) return l;
+        return { ...l, costo_est: it.costo_paquete ?? costoPaqueteDesdePieza(it.costo, it.qty) };
+      }));
+    }
 
     const errores = [];
     let aplicados = 0;
@@ -1133,6 +1248,14 @@ export default function Compras({
         folio: folioCompra,
       },
     );
+    if (fotoTicketActivaId) {
+      await marcarFotoTicketUsada(supabase, fotoTicketActivaId, {
+        compraId: compraActiva.id,
+        usadaPor: user?.nombre || null,
+      });
+    }
+    setFotosTicket([]);
+    setFotoTicketActivaId(null);
     setHerramientaAbierta(false);
     setCompraActiva(null);
     setModoRecepcion(false);
@@ -1151,23 +1274,51 @@ export default function Compras({
 
   const registrarEntregaDirecta = async () => {
     if (!supabase || !proveedorId) return;
-    const items = lineas
+    let items = lineas
       .filter((l) => Number(l.qty_pedido) > 0)
-      .map((l) => ({
-        id: l.id,
-        nombre: l.nombre,
-        costo: Number(l.costo_est) || 0,
-        qty: Number(l.qty_pedido),
-      }));
+      .map((l) => {
+        const qty = Number(l.qty_pedido) || 0;
+        const emp = Math.max(1, Number(l.empaque) || 1);
+        return {
+          id: l.id,
+          nombre: l.nombre,
+          costo: costoPiezaDesdePaquete(l.costo_est, qty),
+          empaque: emp,
+          costo_paquete: Number(l.costo_est) || 0,
+          qty,
+        };
+      });
     if (!items.length) return alert('Captura las cantidades entregadas en la columna Cantidad.');
-    const calculado = items.reduce((a, l) => a + l.costo * l.qty, 0);
+    const calculado = totalLineasCompra(
+      lineas.filter((l) => Number(l.qty_pedido) > 0),
+      { qtyKey: 'qty_pedido', costoKey: 'costo_est' },
+    );
     const ticketRaw = prompt(
       `Entrega directa · Total calculado: $${calculado.toFixed(2)} MXN\n\n¿Total del ticket / nota del proveedor?`,
       calculado.toFixed(2),
     );
     if (ticketRaw === null) return;
-    const totalTicket = parseFloat(String(ticketRaw).replace(',', '.'));
+    const totalTicket = parseTotalTicket(ticketRaw);
     if (Number.isNaN(totalTicket) || totalTicket < 0) return alert('Total no válido.');
+
+    if (Math.abs(totalTicket - calculado) >= 0.01) {
+      const okAjuste = window.confirm(
+        `El ticket ($${totalTicket.toFixed(2)}) difiere del cálculo ($${calculado.toFixed(2)}).\n\n`
+          + 'Se ajustarán los costos por pieza (y el costo de caja/lote) para que cuadren con el ticket.\n\n¿Continuar?',
+      );
+      if (!okAjuste) return;
+      const adj = ajustarCostosAlTicket(items, totalTicket);
+      items = adj.items.map((it) => ({
+        ...it,
+        costo_paquete: costoPaqueteDesdePieza(it.costo, it.qty),
+      }));
+      const porId = new Map(items.map((it) => [String(it.id), it]));
+      setLineas((prev) => prev.map((l) => {
+        const it = porId.get(String(l.id));
+        if (!it) return l;
+        return { ...l, costo_est: it.costo_paquete ?? costoPaqueteDesdePieza(it.costo, it.qty) };
+      }));
+    }
 
     const notas = `Entrega directa · metodo efectivo · ${notasPedido || proveedorNombre}`.trim();
     const folioCompra = await siguienteFolioMovimiento(supabase, 'entrada', sucursal);
@@ -1190,7 +1341,9 @@ export default function Compras({
       nombre: l.nombre,
       stock_teorico: lineas.find((x) => x.id === l.id)?.teorico ?? 0,
       qty_pedido: l.qty,
-      costo_est: l.costo,
+      empaque: Math.max(1, Number(l.empaque) || 1),
+      costo_est: l.costo_paquete ?? costoPaqueteDesdePieza(l.costo, l.qty),
+      costo_pieza: l.costo,
     }));
 
     const { data, error } = await supabase
@@ -1423,6 +1576,97 @@ export default function Compras({
                 </div>
               </div>
 
+              {modoRecepcion && (
+                <div
+                  className="card"
+                  style={{
+                    marginBottom: '0.85rem',
+                    padding: '0.75rem',
+                    background: '#f8fafc',
+                    border: '1px solid var(--border)',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                    <div>
+                      <strong style={{ color: 'var(--brand-blue)' }}>Ticket desde el celular</strong>
+                      <p className="muted" style={{ margin: '0.25rem 0 0', fontSize: '0.85rem' }}>
+                        Abre <strong>Ticket recepción</strong> en el teléfono (mismo PIN). La foto aparece aquí para comparar al recibir.
+                      </p>
+                    </div>
+                    <button type="button" className="btn btn-ghost" onClick={() => void refrescarFotosTicket()}>
+                      Actualizar fotos
+                    </button>
+                  </div>
+                  {avisoFotosTicket && (
+                    <p style={{ margin: '0.5rem 0 0', color: '#b45309', fontSize: '0.85rem' }}>{avisoFotosTicket}</p>
+                  )}
+                  {(fotosTicket || []).length === 0 ? (
+                    <p className="muted" style={{ margin: '0.65rem 0 0', fontSize: '0.85rem' }}>
+                      Sin fotos pendientes.
+                    </p>
+                  ) : (
+                    <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginTop: '0.65rem', alignItems: 'flex-start' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', minWidth: 120 }}>
+                        {(fotosTicket || []).map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            className="btn btn-ghost"
+                            style={{
+                              justifyContent: 'flex-start',
+                              border: String(f.id) === String(fotoTicketActivaId) ? '2px solid var(--brand-blue)' : undefined,
+                              fontWeight: String(f.id) === String(fotoTicketActivaId) ? 700 : 500,
+                            }}
+                            onClick={() => setFotoTicketActivaId(f.id)}
+                          >
+                            {f.created_at
+                              ? new Date(f.created_at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })
+                              : 'Foto'}
+                          </button>
+                        ))}
+                      </div>
+                      {fotoTicketActiva?.contenido ? (
+                        <div style={{ flex: '1 1 220px', maxWidth: 420 }}>
+                          <img
+                            src={fotoTicketActiva.contenido}
+                            alt="Ticket del proveedor"
+                            style={{
+                              width: '100%',
+                              maxHeight: 320,
+                              objectFit: 'contain',
+                              borderRadius: 8,
+                              border: '1px solid var(--border)',
+                              background: '#fff',
+                            }}
+                          />
+                          <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
+                            <a
+                              className="btn btn-ghost"
+                              href={fotoTicketActiva.contenido}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              Ampliar
+                            </a>
+                            <button
+                              type="button"
+                              className="btn btn-ghost"
+                              onClick={async () => {
+                                const r = await descartarFotoTicket(supabase, fotoTicketActiva.id);
+                                if (!r.ok) return alert(r.error || 'No se descartó.');
+                                await refrescarFotosTicket();
+                              }}
+                            >
+                              Descartar foto
+                            </button>
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <FiltroPeriodo
                 labelPeriodo="Ventas para sugerencia de pedido"
                 presets={PRESETS_VENTAS_COMPRAS}
@@ -1605,7 +1849,8 @@ export default function Compras({
                         ))}
                       <th>{modoEntregaDirecta ? 'Cantidad entregada' : 'Pedido'}</th>
                       {!modoEntregaDirecta ? <th>Recepción</th> : null}
-                      <th>Costo</th>
+                      <th title="Importe del paquete/lote según el ticket del proveedor">Costo caja</th>
+                      <th title="Precio de compra por pieza = costo caja ÷ piezas (pedido o recepción)">Costo pieza</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1695,7 +1940,27 @@ export default function Compras({
                               style={{ width: '80px', padding: '0.35rem' }}
                               value={l.costo_est}
                               onChange={(e) => setLinea(l.id, { costo_est: parseFloat(e.target.value) || 0 })}
+                              title="Importe del paquete/lote en el ticket (no el costo unitario)"
                             />
+                          </td>
+                          <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }} title="Precio de compra por pieza">
+                            {(() => {
+                              const qty = modoEntregaDirecta
+                                ? (Number(l.qty_pedido) || 0)
+                                : modoRecepcion
+                                  ? (Number(l.qty_recibido) || 0)
+                                  : (Number(l.qty_pedido) || 0);
+                              if (!(qty > 0)) return '—';
+                              const pieza = costoPiezaDesdePaquete(l.costo_est, qty);
+                              return (
+                                <>
+                                  {`$${pieza.toFixed(2)}`}
+                                  <div className="muted" style={{ fontSize: '0.68rem', fontWeight: 600 }}>
+                                    ÷{qty}
+                                  </div>
+                                </>
+                              );
+                            })()}
                           </td>
                         </tr>
                       ))
@@ -1726,7 +1991,10 @@ export default function Compras({
                           id: l.id,
                           nombre: l.nombre,
                           qty_pedido: l.qty_pedido,
+                          empaque: Math.max(1, Number(l.empaque) || 1),
                           costo_est: l.costo_est,
+                          costo_paquete: Number(l.costo_est) || 0,
+                          costo: costoPiezaDesdePaquete(l.costo_est, l.qty_pedido),
                         })),
                         total: totalPedido(lineas),
                       })
@@ -1756,7 +2024,14 @@ export default function Compras({
                         proveedor: proveedorNombre,
                         items: lineas
                           .filter((l) => Number(l.qty_pedido) > 0)
-                          .map((l) => ({ id: l.id, nombre: l.nombre, qty: l.qty_pedido, costo: l.costo_est })),
+                          .map((l) => ({
+                            id: l.id,
+                            nombre: l.nombre,
+                            qty: l.qty_pedido,
+                            empaque: Math.max(1, Number(l.empaque) || 1),
+                            costo: costoPiezaDesdePaquete(l.costo_est, l.qty_pedido),
+                            costo_paquete: Number(l.costo_est) || 0,
+                          })),
                         total: totalPedido(lineas),
                       })
                     }
@@ -1785,7 +2060,10 @@ export default function Compras({
                           id: l.id,
                           nombre: l.nombre,
                           qty_pedido: l.qty_pedido,
+                          empaque: Math.max(1, Number(l.empaque) || 1),
                           costo_est: l.costo_est,
+                          costo_paquete: Number(l.costo_est) || 0,
+                          costo: costoPiezaDesdePaquete(l.costo_est, l.qty_pedido),
                         })),
                         total: totalPedido(
                           (compraActiva?.items_pedido || []).length
@@ -1808,7 +2086,14 @@ export default function Compras({
                         folio: compraActiva?.id,
                         items: lineas
                           .filter((l) => Number(l.qty_recibido) > 0)
-                          .map((l) => ({ id: l.id, nombre: l.nombre, qty: l.qty_recibido, costo: l.costo_est })),
+                          .map((l) => ({
+                            id: l.id,
+                            nombre: l.nombre,
+                            qty: l.qty_recibido,
+                            empaque: Math.max(1, Number(l.empaque) || 1),
+                            costo: costoPiezaDesdePaquete(l.costo_est, l.qty_recibido),
+                            costo_paquete: Number(l.costo_est) || 0,
+                          })),
                         total: totalRecibidoCalc(lineas),
                       })
                     }

@@ -502,13 +502,23 @@ export function armarPayloadTicketRecepcion({
     || compra?.items
     || [])
     .filter((l) => Number(l.qty || l.qty_recibido) > 0)
-    .map((l) => ({
-      id: l.id || l.producto_id,
-      nombre: l.nombre || l.descripcion || l.id,
-      descripcion: l.nombre || l.descripcion || l.id,
-      qty: Number(l.qty ?? l.qty_recibido) || 0,
-      costo: Number(l.costo ?? l.costo_est) || 0,
-    }));
+    .map((l) => {
+      const qty = Number(l.qty ?? l.qty_recibido) || 0;
+      const emp = Math.max(1, Number(l.empaque) || 1);
+      const costoPaquete = l.costo_paquete != null
+        ? Number(l.costo_paquete) || 0
+        : (Number(l.costo_est) || 0);
+      const costoPieza = Number(l.costo) || (qty > 0 && costoPaquete > 0 ? costoPaquete / qty : 0);
+      return {
+        id: l.id || l.producto_id,
+        nombre: l.nombre || l.descripcion || l.id,
+        descripcion: l.nombre || l.descripcion || l.id,
+        qty,
+        empaque: emp,
+        costo: round2(costoPieza),
+        costo_paquete: costoPaquete > 0 ? round2(costoPaquete) : round2(costoPieza * Math.max(1, qty)),
+      };
+    });
   const totalTicket = round2(total != null ? total : (compra?.total || 0));
   const pago = pagoTicketRecepcionCompra(compra, venta, totalTicket);
   const folioVr = folioVentaRutaDesdeNotas(compra?.notas) || venta?.folio || null;

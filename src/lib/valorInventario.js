@@ -1,23 +1,11 @@
 import { etiquetaDepartamento, normalizarDepartamento } from './departamentos.js';
 import { round2, sinImpuesto } from './productoForm.js';
 import {
+  debeUsarCostoPrecioRuta,
   precioRutaComoCostoCompra,
   precioRutaEfectivoParaCosto,
   productoUsaCostoPrecioRutaPorMarca,
-  proveedorUsaCostoPrecioRuta,
 } from './proveedoresCostoRuta.js';
-
-function debeUsarCostoPrecioRuta(p, opts = {}) {
-  if (opts.usarPrecioRuta === true || p?.usa_costo_precio_ruta === true) return true;
-  if (opts.proveedorNombre && proveedorUsaCostoPrecioRuta(opts.proveedorNombre)) return true;
-  if (opts.productoIdsCostoRuta instanceof Set && p?.id != null) {
-    return opts.productoIdsCostoRuta.has(String(p.id));
-  }
-  if (productoUsaCostoPrecioRutaPorMarca(p) || productoUsaCostoPrecioRutaPorMarca({ nombre: opts.productoNombre })) {
-    return true;
-  }
-  return false;
-}
 
 function catalogoDeOpts(opts = {}) {
   return Array.isArray(opts.catalogo) ? opts.catalogo : [];
