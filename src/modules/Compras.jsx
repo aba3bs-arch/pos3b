@@ -13,7 +13,14 @@ import {
   aplicarPatchLineaCostoTicket,
   esProductoCostoTicket,
 } from '../lib/comprasCostoTicket.js';
+import {
+  confirmarContinuarSinFotoTicket,
+  esDataUrlImagenTicket,
+  faltaColumnaFotoTicket,
+  mensajeFaltaColumnaFotoTicket,
+} from '../lib/comprasFotoTicket.js';
 import CampoCodigo from '../components/CampoCodigo.jsx';
+import CapturaFotoTicket from '../components/CapturaFotoTicket.jsx';
 import FiltroPeriodo from '../components/FiltroPeriodo.jsx';
 import { rangoDesdePreset } from '../lib/consultasInventario.js';
 import { enRangoYmd, parseYmd, toYmd } from '../lib/fechas.js';
@@ -294,6 +301,7 @@ export default function Compras({
   const [lineas, setLineas] = useState([]);
   const [vinculoProductoIds, setVinculoProductoIds] = useState([]);
   const [codigoRecepcion, setCodigoRecepcion] = useState('');
+  const [fotoTicket, setFotoTicket] = useState('');
   const [ventasPorProducto, setVentasPorProducto] = useState({});
   const [ventasPorDia, setVentasPorDia] = useState({});
   const [ventasListas, setVentasListas] = useState(false);
@@ -880,6 +888,7 @@ export default function Compras({
     setCompraActiva(null);
     setModoRecepcion(false);
     setModoEntregaDirecta(false);
+    setFotoTicket('');
     setHerramientaAbierta(true);
     setNotasPedido('');
   };
@@ -892,6 +901,7 @@ export default function Compras({
     setCompraActiva(null);
     setModoRecepcion(false);
     setModoEntregaDirecta(true);
+    setFotoTicket('');
     setHerramientaAbierta(true);
     setNotasPedido('');
   };
@@ -903,6 +913,7 @@ export default function Compras({
     setModoRecepcion(true);
     setModoEntregaDirecta(false);
     setPrecargarRecepcionPedido(false);
+    setFotoTicket(esDataUrlImagenTicket(compra.foto_ticket) ? compra.foto_ticket : '');
     setHerramientaAbierta(true);
   };
 
@@ -1046,6 +1057,7 @@ export default function Compras({
         qty: Number(l.qty_recibido),
       }));
     if (!items.length) return alert('Anota las cantidades recibidas en la columna Recepción.');
+    if (!confirmarContinuarSinFotoTicket(fotoTicket)) return;
     const calculado = totalRecibidoCalc(lineas.filter((l) => Number(l.qty_recibido) > 0));
     const ticketRaw = prompt(
       `Total calculado por líneas: $${calculado.toFixed(2)} MXN\n\n¿Cuál es el total del ticket del proveedor?`,
@@ -1079,17 +1091,32 @@ export default function Compras({
       return;
     }
 
-    const { data: compraUpd, error } = await supabase
+    const patchRecepcion = {
+      estado: 'recibida',
+      items,
+      total: totalTicket,
+      notas: `${compraActiva.notas || ''} · Ticket proveedor: $${totalTicket.toFixed(2)} · Folio inv ${folioCompra}`.trim(),
+    };
+    if (esDataUrlImagenTicket(fotoTicket)) patchRecepcion.foto_ticket = fotoTicket;
+
+    let compraUpd;
+    let error;
+    ({ data: compraUpd, error } = await supabase
       .from('compras')
-      .update({
-        estado: 'recibida',
-        items,
-        total: totalTicket,
-        notas: `${compraActiva.notas || ''} · Ticket proveedor: $${totalTicket.toFixed(2)} · Folio inv ${folioCompra}`.trim(),
-      })
+      .update(patchRecepcion)
       .eq('id', compraActiva.id)
       .eq('estado', 'pedido')
-      .select('id');
+      .select('id'));
+    if (error && faltaColumnaFotoTicket(error) && patchRecepcion.foto_ticket) {
+      delete patchRecepcion.foto_ticket;
+      ({ data: compraUpd, error } = await supabase
+        .from('compras')
+        .update(patchRecepcion)
+        .eq('id', compraActiva.id)
+        .eq('estado', 'pedido')
+        .select('id'));
+      if (!error) alert(`${mensajeFaltaColumnaFotoTicket()}\n\nLa recepción sí se guardó, pero sin la foto.`);
+    }
     if (error) {
       if (!alertSqlCompras(error)) alert(error.message);
       return;
@@ -1161,6 +1188,7 @@ export default function Compras({
     setModoEntregaDirecta(false);
     setPrecargarRecepcionPedido(false);
     setLineas([]);
+    setFotoTicket('');
     for (const p of inv.productos || []) fusionarProducto?.(p);
     cargarDatos();
     await loadProveedoresYHistorial();
@@ -1182,6 +1210,7 @@ export default function Compras({
         qty: Number(l.qty_pedido),
       }));
     if (!items.length) return alert('Captura las cantidades entregadas en la columna Cantidad.');
+    if (!confirmarContinuarSinFotoTicket(fotoTicket)) return;
     const calculado = items.reduce((a, l) => a + l.costo * l.qty, 0);
     const ticketRaw = prompt(
       `Entrega directa · Total calculado: $${calculado.toFixed(2)} MXN\n\n¿Total del ticket / nota del proveedor?`,
@@ -1215,21 +1244,33 @@ export default function Compras({
       costo_est: l.costo,
     }));
 
-    const { data, error } = await supabase
+    const insertRow = {
+      proveedor_id: proveedorId,
+      sucursal_id: sucursal,
+      total: totalTicket,
+      notas: `${notas} · Folio inv ${folioCompra}`,
+      estado: 'recibida',
+      items_pedido,
+      items,
+    };
+    if (esDataUrlImagenTicket(fotoTicket)) insertRow.foto_ticket = fotoTicket;
+
+    let data;
+    let error;
+    ({ data, error } = await supabase
       .from('compras')
-      .insert([
-        {
-          proveedor_id: proveedorId,
-          sucursal_id: sucursal,
-          total: totalTicket,
-          notas: `${notas} · Folio inv ${folioCompra}`,
-          estado: 'recibida',
-          items_pedido,
-          items,
-        },
-      ])
+      .insert([insertRow])
       .select('*, proveedores(nombre)')
-      .single();
+      .single());
+    if (error && faltaColumnaFotoTicket(error) && insertRow.foto_ticket) {
+      delete insertRow.foto_ticket;
+      ({ data, error } = await supabase
+        .from('compras')
+        .insert([insertRow])
+        .select('*, proveedores(nombre)')
+        .single());
+      if (!error) alert(`${mensajeFaltaColumnaFotoTicket()}\n\nLa entrega sí se guardó, pero sin la foto.`);
+    }
     if (error) {
       if (!alertSqlCompras(error)) alert(error.message);
       return;
@@ -1277,6 +1318,7 @@ export default function Compras({
     setModoEntregaDirecta(false);
     setLineas([]);
     setNotasPedido('');
+    setFotoTicket('');
     for (const p of invPreview.productos || []) fusionarProducto?.(p);
     cargarDatos();
     await loadProveedoresYHistorial();
@@ -1287,6 +1329,7 @@ export default function Compras({
   const cerrarHerramienta = () => {
     if (herramientaAbierta && !confirm('¿Cerrar la herramienta de compra? Los cambios no guardados se perderán.')) return;
     setHerramientaAbierta(false);
+    setFotoTicket('');
     setCompraActiva(null);
     setModoRecepcion(false);
     setModoEntregaDirecta(false);
@@ -1611,6 +1654,9 @@ export default function Compras({
                       (valor ÷ piezas).
                     </p>
                   ) : null}
+                  <div style={{ marginTop: '0.65rem' }}>
+                    <CapturaFotoTicket value={fotoTicket} onChange={setFotoTicket} />
+                  </div>
                 </div>
               )}
 

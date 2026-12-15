@@ -456,6 +456,7 @@ export function consolidarEventos({
       productos_faltantes: [],
       gastos: [],
       notas: c.notas || '',
+      foto_ticket: c.foto_ticket || null,
     });
     registrarFolios(clave, folio, sid);
     if (c.id) registrarFolios(clave, String(c.id), sid);
@@ -892,7 +893,7 @@ export async function cargarConsolidacionComprasInventario(
     fetchAllPages(() => {
       let q = supabase
         .from('compras')
-        .select('id,sucursal_id,sucursal,estado,total,items,items_pedido,proveedor_id,fecha,created_at,notas,proveedores(nombre)')
+        .select('id,sucursal_id,sucursal,estado,total,items,items_pedido,proveedor_id,fecha,created_at,notas,foto_ticket,proveedores(nombre)')
         .gte('created_at', desdeDt.toISOString())
         .lte('created_at', hastaDt.toISOString())
         .order('created_at', { ascending: false });
@@ -938,6 +939,22 @@ export async function cargarConsolidacionComprasInventario(
     supabase.from('proveedores').select('id, nombre').order('nombre'),
   ]);
 
+  if (comprasRes.error && /foto_ticket|column|schema cache/i.test(String(comprasRes.error.message || ''))) {
+    const comprasSinFoto = await fetchAllPages(() => {
+      let q = supabase
+        .from('compras')
+        .select('id,sucursal_id,sucursal,estado,total,items,items_pedido,proveedor_id,fecha,created_at,notas,proveedores(nombre)')
+        .gte('created_at', desdeDt.toISOString())
+        .lte('created_at', hastaDt.toISOString())
+        .order('created_at', { ascending: false });
+      if (suc) q = q.eq('sucursal_id', suc);
+      return q;
+    });
+    if (!comprasSinFoto.error) {
+      comprasRes.data = comprasSinFoto.data;
+      comprasRes.error = null;
+    }
+  }
   if (comprasRes.error && !/does not exist|schema cache|compras/i.test(String(comprasRes.error.message || ''))) {
     avisos.push(`Compras: ${comprasRes.error.message}`);
   }

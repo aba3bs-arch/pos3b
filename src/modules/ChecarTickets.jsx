@@ -20,7 +20,8 @@ export default function ChecarTickets({ supabase, user }) {
         <h2 style={{ margin: 0, color: '#0f766e' }}>Checar tickets</h2>
         <p className="muted" style={{ margin: '0.35rem 0 0' }}>
           Elige los días y la tienda. Cada proveedor va a la izquierda — puede repetirse si hubo más de un ticket —
-          la siguiente columna es el gasto ingresado y cada día trae las piezas del ticket para compararlas con el físico.
+          la siguiente columna es el gasto ingresado y cada día trae las piezas del ticket. En «Ver ticket» puedes abrir
+          la foto del ticket físico (tomada en recepción con el celular) o adjuntarla si faltó.
         </p>
       </div>
       <PanelChecarTickets supabase={supabase} />

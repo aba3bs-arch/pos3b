@@ -10,6 +10,11 @@ import {
 import { armarTableroChecarTickets, rangoSemanaCompleta } from '../lib/checarTicketsCompra.js';
 import { COLOR_LINEA, ETIQUETA_LINEA, lineasComparacionRevision } from '../lib/revisionCompras.js';
 import { imprimirRecepcionCompra } from '../lib/impresion.js';
+import {
+  esDataUrlImagenTicket,
+  guardarFotoTicketCompra,
+} from '../lib/comprasFotoTicket.js';
+import CapturaFotoTicket from './CapturaFotoTicket.jsx';
 
 const COLOR = '#0f766e';
 
@@ -77,10 +82,18 @@ function imprimirElectronico(fila) {
   });
 }
 
-function ModalTicket({ row, onCerrar }) {
+function ModalTicket({ row, onCerrar, supabase, onFotoGuardada }) {
   const fila = row?.fuente;
   const lineas = useMemo(() => (fila ? lineasComparacionRevision(fila) : []), [fila]);
   const meta = GASTO_META[row?.gastoEstado] || GASTO_META.sin_gasto;
+  const compraId = row?.compra_id || fila?.compra_id || null;
+  const [fotoLocal, setFotoLocal] = useState(() => (esDataUrlImagenTicket(fila?.foto_ticket) ? fila.foto_ticket : ''));
+  const [guardandoFoto, setGuardandoFoto] = useState(false);
+  const [vistaFoto, setVistaFoto] = useState(null);
+
+  useEffect(() => {
+    setFotoLocal(esDataUrlImagenTicket(fila?.foto_ticket) ? fila.foto_ticket : '');
+  }, [fila?.foto_ticket, row?.id]);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -89,6 +102,25 @@ function ModalTicket({ row, onCerrar }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onCerrar]);
+
+  const guardarFoto = async (dataUrl) => {
+    setFotoLocal(dataUrl || '');
+    if (!compraId || !supabase) {
+      if (dataUrl) alert('Este registro no está ligado a una compra en Compras; no se puede guardar la foto aquí.');
+      return;
+    }
+    setGuardandoFoto(true);
+    try {
+      const r = await guardarFotoTicketCompra(supabase, compraId, dataUrl);
+      if (!r.ok) {
+        alert(r.error || 'No se pudo guardar la foto.');
+        return;
+      }
+      onFotoGuardada?.(compraId, dataUrl || null);
+    } finally {
+      setGuardandoFoto(false);
+    }
+  };
 
   if (!row || !fila) return null;
 
@@ -125,7 +157,7 @@ function ModalTicket({ row, onCerrar }) {
                   .join(' · ')}
               </p>
               <p style={{ margin: '0.45rem 0 0', fontSize: '0.85rem' }}>
-                Compara este ticket electrónico con el ticket físico del proveedor. Las piezas ingresadas son las que
+                Compara el ticket electrónico con la foto del ticket físico. Las piezas ingresadas son las que
                 entraron al inventario.
               </p>
             </div>
@@ -146,6 +178,46 @@ function ModalTicket({ row, onCerrar }) {
             <Kpi label="Piezas en ticket" value={piezasTexto(row.piezasTicket)} />
             <Kpi label="Total ticket" value={fmtMonto(row.montoTicket)} />
             <Kpi label="Gasto" value={row.montoGasto > 0 ? fmtMonto(row.montoGasto) : meta.texto} accent={meta.color} />
+          </div>
+
+          <div style={{ marginBottom: '0.9rem' }}>
+            <div style={{ fontWeight: 700, marginBottom: '0.45rem' }}>Foto del ticket físico</div>
+            {esDataUrlImagenTicket(fotoLocal) ? (
+              <button
+                type="button"
+                onClick={() => setVistaFoto(fotoLocal)}
+                style={{
+                  display: 'block',
+                  marginBottom: '0.55rem',
+                  padding: 0,
+                  border: '1px solid #bbf7d0',
+                  borderRadius: 8,
+                  overflow: 'hidden',
+                  background: '#fff',
+                  cursor: 'zoom-in',
+                  maxWidth: 280,
+                }}
+              >
+                <img src={fotoLocal} alt="Ticket del proveedor" style={{ display: 'block', width: '100%', height: 'auto' }} />
+              </button>
+            ) : (
+              <p style={{ margin: '0 0 0.55rem', color: '#9a3412', fontWeight: 700, fontSize: '0.88rem' }}>
+                Sin foto todavía. Tómala con el celular de la tienda.
+              </p>
+            )}
+            {compraId ? (
+              <CapturaFotoTicket
+                value={fotoLocal}
+                onChange={(v) => void guardarFoto(v)}
+                disabled={guardandoFoto || !supabase}
+                compact
+                label={esDataUrlImagenTicket(fotoLocal) ? 'Cambiar / quitar foto' : 'Adjuntar foto del ticket'}
+              />
+            ) : (
+              <p className="muted" style={{ margin: 0, fontSize: '0.82rem' }}>
+                Este renglón no viene de una compra en Compras; no se puede adjuntar foto aquí.
+              </p>
+            )}
           </div>
 
           <div style={{ marginBottom: '0.85rem' }}>
@@ -216,6 +288,31 @@ function ModalTicket({ row, onCerrar }) {
           </div>
         </div>
       </div>
+
+      {vistaFoto ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 9600,
+            background: 'rgba(15, 23, 42, 0.72)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem',
+          }}
+          onClick={() => setVistaFoto(null)}
+        >
+          <img
+            src={vistaFoto}
+            alt="Ticket del proveedor"
+            style={{ maxWidth: '100%', maxHeight: '92vh', borderRadius: 8 }}
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      ) : null}
     </PortalFlotante>
   );
 }
@@ -239,6 +336,11 @@ function CeldaTicket({ row, ymd, onVer }) {
       {celda.folio && celda.folio !== '—' ? (
         <code style={{ fontSize: '0.68rem' }}>{celda.folio}</code>
       ) : null}
+      {celda.tieneFoto ? (
+        <span style={{ fontSize: '0.72rem', color: '#15803d', fontWeight: 700 }}>Con foto</span>
+      ) : (
+        <span style={{ fontSize: '0.72rem', color: '#9a3412', fontWeight: 700 }}>Sin foto</span>
+      )}
       <button
         type="button"
         className="btn"
@@ -333,8 +435,33 @@ export default function PanelChecarTickets({ supabase }) {
     if (filtro === 'sin_gasto') return list.filter((r) => r.gastoEstado === 'sin_gasto');
     if (filtro === 'sin_ticket') return list.filter((r) => !r.tieneTicket);
     if (filtro === 'con_ticket') return list.filter((r) => r.tieneTicket);
+    if (filtro === 'sin_foto') return list.filter((r) => r.tieneTicket && !r.tieneFoto);
     return list;
   }, [tablero, filtro]);
+
+  const onFotoGuardada = useCallback((compraId, foto) => {
+    setAbierto((prev) => {
+      if (!prev) return prev;
+      const misma = String(prev.compra_id || prev.fuente?.compra_id || '') === String(compraId);
+      if (!misma) return prev;
+      const fuente = { ...(prev.fuente || {}), foto_ticket: foto || null };
+      return { ...prev, tieneFoto: Boolean(foto), fuente };
+    });
+    setTablero((prev) => {
+      if (!prev) return prev;
+      const rows = (prev.rows || []).map((r) => {
+        if (String(r.compra_id || r.fuente?.compra_id || '') !== String(compraId)) return r;
+        const fuente = { ...(r.fuente || {}), foto_ticket: foto || null };
+        const celdas = {};
+        for (const [ymd, c] of Object.entries(r.celdas || {})) {
+          celdas[ymd] = { ...c, tieneFoto: Boolean(foto) };
+        }
+        return { ...r, tieneFoto: Boolean(foto), fuente, celdas };
+      });
+      const sinFoto = rows.filter((r) => r.tieneTicket && !r.tieneFoto).length;
+      return { ...prev, rows, resumen: { ...(prev.resumen || {}), sinFoto } };
+    });
+  }, []);
   const resumen = tablero?.resumen;
   const piezasDia = useMemo(() => {
     const map = {};
@@ -380,6 +507,7 @@ export default function PanelChecarTickets({ supabase }) {
               <option value="todos">Todos</option>
               <option value="sin_gasto">Sin gasto</option>
               <option value="sin_ticket">Gasto sin ticket</option>
+              <option value="sin_foto">Ticket sin foto</option>
               <option value="con_ticket">Con ticket</option>
             </select>
           </label>
@@ -402,6 +530,7 @@ export default function PanelChecarTickets({ supabase }) {
         <Kpi label="Gastos ingresados" value={resumen?.gastos ?? 0} accent="#15803d" sub={resumen ? fmtMonto(resumen.montoGasto) : ''} />
         <Kpi label="Sin gasto" value={resumen?.sinGasto ?? 0} accent="#b45309" />
         <Kpi label="Gasto sin ticket" value={resumen?.sinTicket ?? 0} accent="#7c3aed" />
+        <Kpi label="Ticket sin foto" value={resumen?.sinFoto ?? 0} accent="#9a3412" />
       </div>
 
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
@@ -458,7 +587,14 @@ export default function PanelChecarTickets({ supabase }) {
         )}
       </div>
 
-      {abierto ? <ModalTicket row={abierto} onCerrar={() => setAbierto(null)} /> : null}
+      {abierto ? (
+        <ModalTicket
+          row={abierto}
+          onCerrar={() => setAbierto(null)}
+          supabase={supabase}
+          onFotoGuardada={onFotoGuardada}
+        />
+      ) : null}
 
       <style>{`
         .checar-tickets { border-collapse: separate; border-spacing: 0; }
