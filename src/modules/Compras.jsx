@@ -9,6 +9,10 @@ import {
   ventasPorProductoDesdeVentas,
   ventasPorProductoPorDia,
 } from '../lib/comprasPedido.js';
+import {
+  aplicarPatchLineaCostoTicket,
+  esProductoCostoTicket,
+} from '../lib/comprasCostoTicket.js';
 import CampoCodigo from '../components/CampoCodigo.jsx';
 import FiltroPeriodo from '../components/FiltroPeriodo.jsx';
 import { rangoDesdePreset } from '../lib/consultasInventario.js';
@@ -732,6 +736,8 @@ export default function Compras({
             : costoEstimadoProducto(p, { proveedorNombre }),
           qty_pedido: ref ? Number(ref.qty_pedido) || 0 : 0,
           qty_recibido: 0,
+          usa_costo_ticket: esProductoCostoTicket(p, proveedorNombre),
+          valor_ticket: '',
         };
       });
 
@@ -749,6 +755,11 @@ export default function Compras({
               costo_est: Number(x.costo_est) || 0,
               qty_pedido: Number(x.qty_pedido) || 0,
               qty_recibido: 0,
+              usa_costo_ticket: esProductoCostoTicket(
+                { nombre: x.nombre || x.id },
+                proveedorNombre,
+              ),
+              valor_ticket: '',
             });
           }
         }
@@ -895,9 +906,20 @@ export default function Compras({
     setHerramientaAbierta(true);
   };
 
+  const modosCostoTicket = useMemo(
+    () => ({ modoRecepcion, modoEntregaDirecta }),
+    [modoRecepcion, modoEntregaDirecta],
+  );
+
   const setLinea = (id, patch) => {
-    setLineas((rows) => rows.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+    setLineas((rows) =>
+      rows.map((x) =>
+        x.id === id ? aplicarPatchLineaCostoTicket(x, patch, modosCostoTicket) : x,
+      ),
+    );
   };
+
+  const mostrarValorTicket = modoRecepcion || modoEntregaDirecta;
 
   const escanearRecepcion = (raw) => {
     const c = String(raw ?? codigoRecepcion).trim();
@@ -1571,6 +1593,24 @@ export default function Compras({
                     }
                     tituloCamara={modoEntregaDirecta ? 'Entrega directa' : 'Recepción de mercancía'}
                   />
+                  {lineas.some((l) => l.usa_costo_ticket) ? (
+                    <p
+                      className="muted"
+                      style={{
+                        margin: '0.5rem 0 0',
+                        fontSize: '0.85rem',
+                        background: '#ecfdf5',
+                        border: '1px solid #a7f3d0',
+                        borderRadius: 8,
+                        padding: '0.5rem 0.65rem',
+                        color: '#065f46',
+                      }}
+                    >
+                      Coca-Cola, Pepsi y Bimbo: captura <strong>piezas recibidas</strong> y el{' '}
+                      <strong>valor del producto en el ticket</strong>. El costo por pieza se calcula solo
+                      (valor ÷ piezas).
+                    </p>
+                  ) : null}
                 </div>
               )}
 
@@ -1605,13 +1645,23 @@ export default function Compras({
                         ))}
                       <th>{modoEntregaDirecta ? 'Cantidad entregada' : 'Pedido'}</th>
                       {!modoEntregaDirecta ? <th>Recepción</th> : null}
-                      <th>Costo</th>
+                      {mostrarValorTicket ? (
+                        <th
+                          style={{ background: '#ecfdf5', color: '#065f46', whiteSpace: 'nowrap' }}
+                          title="Coca-Cola, Pepsi y Bimbo: anota el monto del producto en el ticket. Costo por pieza = valor ÷ piezas recibidas."
+                        >
+                          Valor ticket
+                        </th>
+                      ) : null}
+                      <th title={mostrarValorTicket ? 'Costo por pieza (auto si hay valor ticket)' : 'Costo unitario estimado'}>
+                        Costo
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
                     {lineasVisibles.length === 0 ? (
                       <tr>
-                        <td colSpan={7 + (verDetalleVentas ? diasDetalle.length : 0) + (modoEntregaDirecta ? 0 : 1) + (mostrarRecomendacion ? 1 : 0)} className="muted">
+                        <td colSpan={7 + (verDetalleVentas ? diasDetalle.length : 0) + (modoEntregaDirecta ? 0 : 1) + (mostrarRecomendacion ? 1 : 0) + (mostrarValorTicket ? 1 : 0)} className="muted">
                           Sin productos. Regístralos desde Proveedores → catálogo, o activa “Ver todo el catálogo”.
                         </td>
                       </tr>
@@ -1683,8 +1733,27 @@ export default function Compras({
                                 value={l.qty_recibido}
                                 disabled={!modoRecepcion}
                                 onChange={(e) => setLinea(l.id, { qty_recibido: Math.max(0, parseInt(e.target.value, 10) || 0) })}
-                                title={modoRecepcion ? 'Cantidad recibida del proveedor' : 'Disponible al recibir mercancía'}
+                                title={modoRecepcion ? 'Cantidad recibida del proveedor (piezas)' : 'Disponible al recibir mercancía'}
                               />
+                            </td>
+                          ) : null}
+                          {mostrarValorTicket ? (
+                            <td>
+                              {l.usa_costo_ticket ? (
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step="0.01"
+                                  className="input"
+                                  style={{ width: '88px', padding: '0.35rem', background: '#ecfdf5' }}
+                                  value={l.valor_ticket}
+                                  onChange={(e) => setLinea(l.id, { valor_ticket: e.target.value })}
+                                  placeholder="0.00"
+                                  title="Monto de este producto en el ticket del proveedor. Costo/pieza = valor ÷ piezas."
+                                />
+                              ) : (
+                                <span className="muted" title="Solo Coca-Cola, Pepsi y Bimbo">—</span>
+                              )}
                             </td>
                           ) : null}
                           <td>
@@ -1692,9 +1761,23 @@ export default function Compras({
                               type="number"
                               step="0.01"
                               className="input"
-                              style={{ width: '80px', padding: '0.35rem' }}
+                              style={{
+                                width: '80px',
+                                padding: '0.35rem',
+                                ...(mostrarValorTicket && l.usa_costo_ticket && String(l.valor_ticket || '').trim() !== ''
+                                  ? { background: '#f8fafc', color: '#0f172a' }
+                                  : {}),
+                              }}
                               value={l.costo_est}
+                              readOnly={Boolean(
+                                mostrarValorTicket && l.usa_costo_ticket && String(l.valor_ticket || '').trim() !== '',
+                              )}
                               onChange={(e) => setLinea(l.id, { costo_est: parseFloat(e.target.value) || 0 })}
+                              title={
+                                mostrarValorTicket && l.usa_costo_ticket
+                                  ? 'Costo por pieza = valor ticket ÷ cantidad recibida'
+                                  : 'Costo unitario estimado'
+                              }
                             />
                           </td>
                         </tr>
