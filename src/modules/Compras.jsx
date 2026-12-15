@@ -806,8 +806,13 @@ export default function Compras({
         return { ...r, qty_recibido: ped };
       });
     }
+    // Recepción / entrega: costo caja en 0 para que el cajero capture el del ticket
+    // (no el estimado del catálogo, que confunde).
+    if (modoRecepcion || modoEntregaDirecta) {
+      rows = rows.map((r) => ({ ...r, costo_est: 0 }));
+    }
     setLineas(rows);
-  }, [herramientaAbierta, construirLineas, modoRecepcion, compraActiva, precargarRecepcionPedido]);
+  }, [herramientaAbierta, construirLineas, modoRecepcion, modoEntregaDirecta, compraActiva, precargarRecepcionPedido]);
 
   const refrescarFotosTicket = useCallback(async () => {
     if (!modoRecepcion) {
