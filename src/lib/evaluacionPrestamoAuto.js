@@ -25,6 +25,7 @@ import {
   resumirDiasEmpleado,
   sumarDiasYmd,
 } from './resumenDiasAsistencia.js';
+import { esEmpleadoIndirectoOMain } from './empleadosVisibles.js';
 import { ymdLocal } from './semanaNomina.js';
 import { leerTurnos } from './turnos.js';
 import { sincronizarTurnosDesdeNube } from './turnosSync.js';
@@ -41,6 +42,38 @@ export const UMBRALES_EVAL_AUTO = {
   operacionExcelenteMin: 90,
   operacionBuenaMin: 80,
 };
+
+/** Empleados indirectos / MAIN: faltas y retardos más estrictos. */
+export const UMBRALES_EVAL_AUTO_INDIRECTO = {
+  retardosBuenaMax: 1, // 0 excel · 1 buena · 2+ deficiente
+  faltasBuenaMax: 0, // 0 excel · 1+ deficiente
+};
+
+export function umbralesEvalPrestamoParaEmpleado(empleado) {
+  if (esEmpleadoIndirectoOMain(empleado)) {
+    return { ...UMBRALES_EVAL_AUTO, ...UMBRALES_EVAL_AUTO_INDIRECTO };
+  }
+  return { ...UMBRALES_EVAL_AUTO };
+}
+
+/**
+ * Sin evidencia de asistencia (0 checadas / 0 días trabajados) se califica en contra.
+ * Indirectos usan umbrales más duros de faltas y retardos.
+ */
+export function opcionesAsistenciaPuntualidad({
+  sinDatosAsistencia = false,
+  faltas = 0,
+  retardos = 0,
+  umbrales = UMBRALES_EVAL_AUTO,
+} = {}) {
+  if (sinDatosAsistencia) {
+    return { puntualidad: 'deficiente', asistencia: 'deficiente' };
+  }
+  return {
+    puntualidad: opcionPorConteo(retardos, umbrales.retardosBuenaMax),
+    asistencia: opcionPorConteo(faltas, umbrales.faltasBuenaMax),
+  };
+}
 
 function round2(n) {
   return Math.round((Number(n) || 0) * 100) / 100;
@@ -238,23 +271,44 @@ async function pctOperacionEmpleado(supabase, { empleado, sucursal, desde, hasta
   return { pct: null, fuente: 'sin_datos', sesiones: 0 };
 }
 
+async function enriquecerEmpleadoParaEvaluacion(supabase, empleado) {
+  if (!supabase || !empleado?.id) return empleado || null;
+  if (empleado.tipo_empleado != null && empleado.rol != null && empleado.sucursal_id != null) {
+    return empleado;
+  }
+  try {
+    const { data } = await supabase
+      .from('usuarios')
+      .select('id,nombre,rol,sucursal_id,tipo_empleado,turno_horario,turno_id')
+      .eq('id', empleado.id)
+      .maybeSingle();
+    if (data) return { ...empleado, ...data };
+  } catch {
+    /* ignore */
+  }
+  return empleado;
+}
+
 /**
  * Calcula la evaluación automática de un empleado para un préstamo.
  * @returns {Promise<{ ok: boolean, evaluacion?: object, error?: string }>}
  */
 export async function evaluarPrestamoEmpleadoAutomatico(supabase, {
-  empleado,
+  empleado: empleadoRaw,
   sucursal,
   dias = DIAS_VENTANA_EVAL_PRESTAMO,
   empleados = null,
   fecha = new Date(),
 } = {}) {
-  if (!empleado?.id && !empleado?.nombre) {
+  if (!empleadoRaw?.id && !empleadoRaw?.nombre) {
     return { ok: false, error: 'Empleado inválido para evaluar.' };
   }
+  const empleado = await enriquecerEmpleadoParaEvaluacion(supabase, empleadoRaw);
   const hasta = ymdLocal(fecha);
   const desde = sumarDiasYmd(hasta, -(Math.max(7, Number(dias) || DIAS_VENTANA_EVAL_PRESTAMO) - 1));
   const suc = normalizarCodigoTienda(sucursal || empleado.sucursal_id || '');
+  const umbrales = umbralesEvalPrestamoParaEmpleado(empleado);
+  const esIndirecto = esEmpleadoIndirectoOMain(empleado);
 
   let turnos = [];
   let plan = null;
@@ -290,7 +344,6 @@ export async function evaluarPrestamoEmpleadoAutomatico(supabase, {
     : { data: [] };
   const marcajes = marcajesDelEmpleado(marcRes.data || [], empleado);
   const diasTrab = diasTrabajadosDesdeMarcajes(marcajes);
-  // Sin checadas en la ventana: no asumir faltas (empleados MAIN / sin reloj).
   const sinChecador = marcajes.length === 0;
   const resumen = sinChecador
     ? { dias: 0, faltas: 0, diasFaltaYmd: [], diasTrabajadosYmd: [] }
@@ -303,6 +356,8 @@ export async function evaluarPrestamoEmpleadoAutomatico(supabase, {
       plan,
       descansosAutSet,
     });
+  // Sin checadas o 0 días con ENTRADA: no hay evidencia de asistencia → califica en contra.
+  const sinDatosAsistencia = sinChecador || !(Number(resumen.dias) > 0) || diasTrab.length === 0;
   const retardosPack = sinChecador
     ? { retardos: 0, detalle: [] }
     : contarRetardosPeriodo({
@@ -341,12 +396,21 @@ export async function evaluarPrestamoEmpleadoAutomatico(supabase, {
       : { pct: null, fuente: 'sin_datos', sesiones: 0 },
   ]);
 
+  const asisPun = opcionesAsistenciaPuntualidad({
+    sinDatosAsistencia,
+    faltas: resumen.faltas,
+    retardos: retardosPack.retardos,
+    umbrales,
+  });
   const factores = {
-    puntualidad: opcionPorConteo(retardosPack.retardos, UMBRALES_EVAL_AUTO.retardosBuenaMax),
-    asistencia: opcionPorConteo(resumen.faltas, UMBRALES_EVAL_AUTO.faltasBuenaMax),
-    faltantes: opcionPorMonto(faltantesPack.total, UMBRALES_EVAL_AUTO.faltantesBuenaMax),
-    consumo: opcionPorMonto(consumoPack.total, UMBRALES_EVAL_AUTO.consumoBuenaMax),
-    operacion: opcionPorPctOperacion(operacionPack.pct),
+    puntualidad: asisPun.puntualidad,
+    asistencia: asisPun.asistencia,
+    faltantes: opcionPorMonto(faltantesPack.total, umbrales.faltantesBuenaMax),
+    consumo: opcionPorMonto(consumoPack.total, umbrales.consumoBuenaMax),
+    operacion: opcionPorPctOperacion(operacionPack.pct, {
+      excelenteMin: umbrales.operacionExcelenteMin,
+      buenaMin: umbrales.operacionBuenaMin,
+    }),
   };
   const cal = calificarEvaluacionPrestamo(factores);
   const detalle = {
@@ -354,10 +418,13 @@ export async function evaluarPrestamoEmpleadoAutomatico(supabase, {
     retardos: retardosPack.retardos,
     faltas: resumen.faltas,
     diasTrabajados: resumen.dias,
+    sinChecador,
+    sinDatosAsistencia,
+    tipoEmpleadoEval: esIndirecto ? 'indirecto' : 'tienda',
     faltantes: faltantesPack,
     consumo: { total: consumoPack.total },
     operacion: operacionPack,
-    umbrales: { ...UMBRALES_EVAL_AUTO },
+    umbrales: { ...umbrales },
   };
   const evaluacion = {
     factores: cal.factores,

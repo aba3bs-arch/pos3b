@@ -1,10 +1,9 @@
 {
-  "title": "Borrador del pedido en Compras",
-  "summary": "Si sales de la herramienta de compra a otro módulo, al regresar se restaura lo ya capturado (cantidades, costos y notas) del pedido o entrega directa.",
+  "title": "Préstamos: asistencia sin checadas califica en contra",
+  "summary": "Si no hay evidencia de asistencia en la ventana, puntualidad y asistencia se califican deficientes. Empleados indirectos tienen faltas y retardos más estrictos.",
   "changes": [
-    "Compras: borrador local del pedido / entrega directa",
-    "Al volver al módulo se reabre con lo capturado",
-    "Se limpia al guardar el pedido o al cerrar y descartar",
-    "También conserva cantidades si se refrescan ventas/catálogo"
+    "Sin checadas / 0 días trabajados → Deficiente en asistencia y puntualidad",
+    "Indirectos: 1 falta o 2+ retardos ya bajan la calificación",
+    "El resumen del visto bueno muestra el criterio aplicado"
   ]
 }
