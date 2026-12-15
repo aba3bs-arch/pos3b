@@ -147,6 +147,27 @@ export function productoUsaCostoPrecioRutaPorMarca(producto) {
 }
 
 /**
+ * ¿Debe usarse Precio Venta en Ruta como costo?
+ * Solo marcas CEDIS/cigarros, proveedores configurados o flag explícito.
+ * Bebidas (Coca Cola, etc.) con precio_ruta capturado para el camión NO deben
+ * costearse así en Compras/recepción.
+ */
+export function debeUsarCostoPrecioRuta(p, opts = {}) {
+  if (opts.usarPrecioRuta === true || p?.usa_costo_precio_ruta === true) return true;
+  if (opts.proveedorNombre && proveedorUsaCostoPrecioRuta(opts.proveedorNombre)) return true;
+  if (opts.productoIdsCostoRuta instanceof Set && p?.id != null) {
+    return opts.productoIdsCostoRuta.has(String(p.id));
+  }
+  if (
+    productoUsaCostoPrecioRutaPorMarca(p)
+    || productoUsaCostoPrecioRutaPorMarca({ nombre: opts.productoNombre })
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
  * Ids de productos ligados a proveedores configurados (catálogo / vínculo).
  * @returns {Promise<string[]>}
  */

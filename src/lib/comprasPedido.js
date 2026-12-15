@@ -1,8 +1,7 @@
 import {
+  debeUsarCostoPrecioRuta,
   familiaMarcaPrecioRuta,
   precioRutaEfectivoParaCosto,
-  productoUsaCostoPrecioRutaPorMarca,
-  proveedorUsaCostoPrecioRuta,
   TARIFA_CEDIS_POR_MARCA,
 } from './proveedoresCostoRuta.js';
 
@@ -24,16 +23,13 @@ export function sugerirQtyPedido(p, umbralCatalogo, vendidoPeriodo = 0) {
 
 /**
  * Costo estimado para pedidos/recepción.
- * Precio Venta en Ruta (propio o heredado por marca) manda sobre compra.
+ * Precio Venta en Ruta solo para marcas CEDIS/cigarros o proveedores configurados.
+ * Bebidas (Coca, etc.) usan precio_compra_con aunque tengan precio_ruta del camión.
  */
 export function costoEstimadoProducto(p, opts = {}) {
-  const ruta = precioRutaEfectivoParaCosto(p, opts.catalogo || []);
-  if (ruta != null) return ruta;
-  const usarRuta =
-    opts.usarPrecioRuta === true
-    || productoUsaCostoPrecioRutaPorMarca(p)
-    || (opts.proveedorNombre && proveedorUsaCostoPrecioRuta(opts.proveedorNombre));
-  if (usarRuta) {
+  if (debeUsarCostoPrecioRuta(p, opts)) {
+    const ruta = precioRutaEfectivoParaCosto(p, opts.catalogo || []);
+    if (ruta != null) return ruta;
     // Nunca caer en precio_compra ($5.25) para Smoking/Marlboro/Pall Mall.
     const fam = familiaMarcaPrecioRuta(p?.nombre || p?.producto_nombre);
     const fija = fam ? TARIFA_CEDIS_POR_MARCA[fam] : null;
@@ -44,7 +40,9 @@ export function costoEstimadoProducto(p, opts = {}) {
   }
   const compraCon = Number(p?.precio_compra_con || p?.costo) || 0;
   if (compraCon > 0) return Math.round(compraCon * 100) / 100;
-  const pr = Number(p.precio) || 0;
+  const compraSin = Number(p?.precio_compra_sin) || 0;
+  if (compraSin > 0) return Math.round(compraSin * 100) / 100;
+  const pr = Number(p?.precio) || 0;
   return Math.round(pr * 0.7 * 100) / 100;
 }
 

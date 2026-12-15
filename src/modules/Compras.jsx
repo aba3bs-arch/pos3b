@@ -741,9 +741,19 @@ export default function Compras({
           teorico: Number(p.stock) || 0,
           sugerido,
           vendido14,
-          costo_est: ref
-            ? Number(ref.costo_est) || costoEstimadoProducto(p, { proveedorNombre })
-            : costoEstimadoProducto(p, { proveedorNombre }),
+          // En recepción prioriza costo vivo del catálogo (evita costo_est congelado
+          // con precio_ruta de camión en bebidas). En pedido nuevo sigue estimado actual.
+          costo_est: (() => {
+            const live = costoEstimadoProducto(p, {
+              proveedorNombre,
+              catalogo: inventario || [],
+            });
+            if (ref) {
+              if (live > 0) return live;
+              return Number(ref.costo_est) || 0;
+            }
+            return live;
+          })(),
           qty_pedido: ref ? Number(ref.qty_pedido) || 0 : 0,
           qty_recibido: 0,
         };
