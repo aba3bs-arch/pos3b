@@ -4,6 +4,7 @@ import {
   claveVentaPosCorteCaja,
   aplicarVentaPosEnEstadoAbarrotes,
   aplicarAjusteRecargaMpEnVentaAbarrotes,
+  aplicarVentaPosEnVivoEnEstado,
   compactarMapaVentaPos,
   repararVentaPosEnEstado,
   mapaVentaPosDesdeCortes,
@@ -384,4 +385,65 @@ test('una venta capturada a mano no se pisa con el corte de caja', () => {
   );
   assert.equal(cambio, false);
   assert.equal(estado.venta, 500);
+});
+
+test('en vivo: primera venta del turno llena Venta total y tarjeta', () => {
+  const { estado, cambio } = aplicarVentaPosEnVivoEnEstado(
+    { venta: 0, tarjeta: 0, venta_pos_por_corte: {} },
+    {
+      fecha: '2026-12-15',
+      turnoId: 'diurno',
+      turnoNombre: 'Turno diurno',
+      totalVentas: 350,
+      electronico: 50,
+    },
+  );
+  assert.equal(cambio, true);
+  assert.equal(estado.venta, 350);
+  assert.equal(estado.tarjeta, 50);
+  assert.equal(estado.venta_pos_por_corte['2026-12-15|diurno'], 350);
+});
+
+test('en vivo: nuevas ventas del mismo turno reemplazan, no duplican', () => {
+  const base = aplicarVentaPosEnVivoEnEstado(
+    { venta: 0, tarjeta: 0, venta_pos_por_corte: {} },
+    { fecha: '2026-12-15', turnoId: 'diurno', totalVentas: 200, electronico: 20 },
+  ).estado;
+  const { estado, cambio } = aplicarVentaPosEnVivoEnEstado(
+    base,
+    { fecha: '2026-12-15', turnoId: 'diurno', totalVentas: 455, electronico: 80 },
+  );
+  assert.equal(cambio, true);
+  assert.equal(estado.venta, 455);
+  assert.equal(estado.tarjeta, 80);
+  assert.equal(Object.keys(estado.venta_pos_por_corte).length, 1);
+});
+
+test('en vivo: no pisa captura manual de venta', () => {
+  const { estado, cambio, motivo } = aplicarVentaPosEnVivoEnEstado(
+    { venta: 900, tarjeta: 0, venta_pos_por_corte: {} },
+    { fecha: '2026-12-15', turnoId: 'diurno', totalVentas: 455, electronico: 40 },
+  );
+  assert.equal(cambio, false);
+  assert.equal(motivo, 'captura_manual');
+  assert.equal(estado.venta, 900);
+});
+
+test('en vivo: turno ya cerrado en Abarrotes no regresa al abierto', () => {
+  const cierres = [{
+    folio: 'AB-1',
+    created_at: '2026-12-15T20:00:00Z',
+    detalle: {
+      tipo_cierre: 'cierre_operativo',
+      venta: 455,
+      venta_pos_por_corte: { '2026-12-15|diurno': 455 },
+    },
+  }];
+  const { cambio, motivo } = aplicarVentaPosEnVivoEnEstado(
+    { venta: 0, tarjeta: 0, venta_pos_por_corte: {} },
+    { fecha: '2026-12-15', turnoId: 'diurno', totalVentas: 455, electronico: 40 },
+    cierres,
+  );
+  assert.equal(cambio, false);
+  assert.equal(motivo, 'turno_ya_cerrado');
 });
