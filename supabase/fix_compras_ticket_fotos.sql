@@ -26,6 +26,10 @@ create index if not exists idx_compras_ticket_fotos_suc_estado
 create index if not exists idx_compras_ticket_fotos_usuario
   on public.compras_ticket_fotos (usuario_id, created_at desc);
 
+create index if not exists idx_compras_ticket_fotos_compra
+  on public.compras_ticket_fotos (compra_id, created_at desc)
+  where compra_id is not null;
+
 alter table public.compras_ticket_fotos enable row level security;
 
 drop policy if exists "compras_ticket_fotos_anon_rw" on public.compras_ticket_fotos;

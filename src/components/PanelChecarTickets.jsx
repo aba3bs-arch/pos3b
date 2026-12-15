@@ -10,6 +10,13 @@ import {
 import { armarTableroChecarTickets, rangoSemanaCompleta } from '../lib/checarTicketsCompra.js';
 import { COLOR_LINEA, ETIQUETA_LINEA, lineasComparacionRevision } from '../lib/revisionCompras.js';
 import { imprimirRecepcionCompra } from '../lib/impresion.js';
+import {
+  compraIdDeFilaTicket,
+  comprasConFotoTicket,
+  listarFotosTicketPendientes,
+  marcarFotoTicketUsada,
+  obtenerFotoTicketPorCompra,
+} from '../lib/comprasTicketFoto.js';
 
 const COLOR = '#0f766e';
 
@@ -77,10 +84,44 @@ function imprimirElectronico(fila) {
   });
 }
 
-function ModalTicket({ row, onCerrar }) {
+function ModalTicket({ row, supabase, onCerrar, onFotoVinculada }) {
   const fila = row?.fuente;
   const lineas = useMemo(() => (fila ? lineasComparacionRevision(fila) : []), [fila]);
   const meta = GASTO_META[row?.gastoEstado] || GASTO_META.sin_gasto;
+  const compraId = useMemo(() => compraIdDeFilaTicket(fila), [fila]);
+  const [foto, setFoto] = useState(null);
+  const [pendientes, setPendientes] = useState([]);
+  const [cargandoFoto, setCargandoFoto] = useState(false);
+  const [avisoFoto, setAvisoFoto] = useState('');
+  const [vinculandoId, setVinculandoId] = useState(null);
+
+  const cargarFoto = useCallback(async () => {
+    if (!supabase || !compraId) {
+      setFoto(null);
+      setPendientes([]);
+      setAvisoFoto(compraId ? '' : 'Este registro no tiene compra ligada para buscar la foto.');
+      return;
+    }
+    setCargandoFoto(true);
+    setAvisoFoto('');
+    const [resFoto, resPend] = await Promise.all([
+      obtenerFotoTicketPorCompra(supabase, compraId),
+      listarFotosTicketPendientes(supabase, {
+        sucursal: fila?.sucursal_id || row?.sucursal_id || '',
+        limit: 12,
+        incluirContenido: true,
+      }),
+    ]);
+    setCargandoFoto(false);
+    if (resFoto.aviso || resPend.aviso) setAvisoFoto(resFoto.aviso || resPend.aviso);
+    else if (resFoto.error) setAvisoFoto(resFoto.error);
+    setFoto(resFoto.data || null);
+    setPendientes(resPend.data || []);
+  }, [supabase, compraId, fila?.sucursal_id, row?.sucursal_id]);
+
+  useEffect(() => {
+    void cargarFoto();
+  }, [cargarFoto]);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -90,6 +131,19 @@ function ModalTicket({ row, onCerrar }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [onCerrar]);
 
+  const vincularFoto = async (fotoId) => {
+    if (!fotoId || !compraId) return;
+    setVinculandoId(fotoId);
+    const r = await marcarFotoTicketUsada(supabase, fotoId, { compraId });
+    setVinculandoId(null);
+    if (!r.ok) {
+      alert(r.error || 'No se pudo ligar la foto a esta compra.');
+      return;
+    }
+    onFotoVinculada?.(compraId);
+    await cargarFoto();
+  };
+
   if (!row || !fila) return null;
 
   return (
@@ -97,7 +151,7 @@ function ModalTicket({ row, onCerrar }) {
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Ticket electrónico"
+        aria-label="Ticket de compra"
         style={{
           position: 'fixed',
           inset: 0,
@@ -113,7 +167,7 @@ function ModalTicket({ row, onCerrar }) {
       >
         <div
           className="card"
-          style={{ width: 'min(860px, 100%)', marginTop: '1.5rem', borderTop: `4px solid ${COLOR}` }}
+          style={{ width: 'min(920px, 100%)', marginTop: '1.5rem', borderTop: `4px solid ${COLOR}` }}
           onClick={(e) => e.stopPropagation()}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap' }}>
@@ -125,13 +179,109 @@ function ModalTicket({ row, onCerrar }) {
                   .join(' · ')}
               </p>
               <p style={{ margin: '0.45rem 0 0', fontSize: '0.85rem' }}>
-                Compara este ticket electrónico con el ticket físico del proveedor. Las piezas ingresadas son las que
-                entraron al inventario.
+                Revisa la foto del ticket físico y compárala con piezas y gasto ingresados.
               </p>
             </div>
             <button type="button" className="btn btn-ghost" onClick={onCerrar}>
               Cerrar
             </button>
+          </div>
+
+          <div style={{ margin: '0.95rem 0 0.75rem' }}>
+            <div style={{ fontWeight: 800, marginBottom: '0.4rem', color: COLOR }}>Foto del ticket</div>
+            {cargandoFoto ? (
+              <p className="muted" style={{ margin: 0 }}>Cargando foto…</p>
+            ) : foto?.contenido ? (
+              <div>
+                <a href={foto.contenido} target="_blank" rel="noreferrer" title="Abrir foto completa">
+                  <img
+                    src={foto.contenido}
+                    alt={`Ticket ${row.proveedor}`}
+                    style={{
+                      display: 'block',
+                      width: '100%',
+                      maxHeight: '70vh',
+                      objectFit: 'contain',
+                      borderRadius: 8,
+                      background: '#0f172a',
+                      border: '1px solid var(--border, #e2e8f0)',
+                    }}
+                  />
+                </a>
+                <p className="muted" style={{ margin: '0.35rem 0 0', fontSize: '0.78rem' }}>
+                  {[foto.usuario_nombre, foto.usada_at || foto.created_at]
+                    .filter(Boolean)
+                    .map((v, i) => (i === 1 ? new Date(v).toLocaleString('es-MX') : v))
+                    .join(' · ')}
+                </p>
+              </div>
+            ) : (
+              <div
+                style={{
+                  padding: '0.85rem',
+                  borderRadius: 8,
+                  background: 'rgba(180, 83, 9, 0.08)',
+                  border: '1px solid rgba(180, 83, 9, 0.25)',
+                }}
+              >
+                <p style={{ margin: 0, color: '#b45309', fontWeight: 700 }}>
+                  {avisoFoto || 'No hay foto ligada a esta compra.'}
+                </p>
+                <p className="muted" style={{ margin: '0.35rem 0 0', fontSize: '0.82rem' }}>
+                  Si ya la subiste desde el celular, elígela abajo para ligarla a este folio.
+                </p>
+                {pendientes.length ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem', marginTop: '0.75rem' }}>
+                    {pendientes.map((f) => (
+                      <div
+                        key={f.id}
+                        style={{
+                          display: 'flex',
+                          gap: '0.65rem',
+                          alignItems: 'center',
+                          flexWrap: 'wrap',
+                          padding: '0.45rem',
+                          borderRadius: 8,
+                          background: 'var(--card, #fff)',
+                          border: '1px solid var(--border, #e2e8f0)',
+                        }}
+                      >
+                        {f.contenido ? (
+                          <img
+                            src={f.contenido}
+                            alt="Pendiente"
+                            style={{ width: 88, height: 88, objectFit: 'cover', borderRadius: 6 }}
+                          />
+                        ) : null}
+                        <div style={{ flex: 1, minWidth: 140 }}>
+                          <div style={{ fontWeight: 700, fontSize: '0.85rem' }}>
+                            {f.proveedor_nombre || 'Sin proveedor'}
+                          </div>
+                          <div className="muted" style={{ fontSize: '0.75rem' }}>
+                            {[f.usuario_nombre, f.created_at ? new Date(f.created_at).toLocaleString('es-MX') : '']
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{ background: COLOR, color: '#fff' }}
+                          disabled={!compraId || vinculandoId === f.id}
+                          onClick={() => void vincularFoto(f.id)}
+                        >
+                          {vinculandoId === f.id ? 'Ligando…' : 'Usar en este ticket'}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="muted" style={{ margin: '0.55rem 0 0', fontSize: '0.82rem' }}>
+                    No hay fotos pendientes en esta tienda. Ábrela en el teléfono con «Ticket recepción».
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           <div
@@ -211,7 +361,7 @@ function ModalTicket({ row, onCerrar }) {
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.9rem' }}>
             <button type="button" className="btn" style={{ background: COLOR, color: '#fff' }} onClick={() => imprimirElectronico(fila)}>
-              Imprimir ticket electrónico
+              Imprimir detalle
             </button>
           </div>
         </div>
@@ -220,7 +370,7 @@ function ModalTicket({ row, onCerrar }) {
   );
 }
 
-function CeldaTicket({ row, ymd, onVer }) {
+function CeldaTicket({ row, ymd, onVer, tieneFoto }) {
   const celda = row.celdas?.[ymd];
   if (!celda) return <span className="muted">—</span>;
   const distinto = celda.piezasTicket > 0 && Math.abs(celda.piezas - celda.piezasTicket) > 0.001;
@@ -239,13 +389,16 @@ function CeldaTicket({ row, ymd, onVer }) {
       {celda.folio && celda.folio !== '—' ? (
         <code style={{ fontSize: '0.68rem' }}>{celda.folio}</code>
       ) : null}
+      {tieneFoto ? (
+        <span style={{ fontSize: '0.72rem', color: COLOR, fontWeight: 700 }}>Con foto</span>
+      ) : null}
       <button
         type="button"
         className="btn"
         style={{ padding: '0.28rem 0.5rem', fontSize: '0.75rem', background: COLOR, color: '#fff' }}
         onClick={() => onVer(row)}
       >
-        Ver ticket
+        {tieneFoto ? 'Ver foto' : 'Ver ticket'}
       </button>
     </div>
   );
@@ -289,6 +442,7 @@ export default function PanelChecarTickets({ supabase }) {
   const [tienda, setTienda] = useState('');
   const [filtro, setFiltro] = useState('todos');
   const [tablero, setTablero] = useState(null);
+  const [fotosCompraIds, setFotosCompraIds] = useState(() => new Set());
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState('');
   const [aviso, setAviso] = useState('');
@@ -316,10 +470,15 @@ export default function PanelChecarTickets({ supabase }) {
     setError('');
     setAviso('');
     const res = await cargarConsolidacionComprasInventario(supabase, { desde, hasta, sucursal: tienda });
+    const tab = armarTableroChecarTickets(res.filas || [], { desde, hasta });
+    const compraIds = (tab.rows || []).map((r) => compraIdDeFilaTicket(r.fuente)).filter(Boolean);
+    const fotos = await comprasConFotoTicket(supabase, compraIds);
     setCargando(false);
     if (res.error) setError(res.error);
-    if (res.aviso) setAviso(res.aviso);
-    setTablero(armarTableroChecarTickets(res.filas || [], { desde, hasta }));
+    const avisos = [res.aviso, fotos.aviso].filter(Boolean);
+    if (avisos.length) setAviso(avisos.join(' '));
+    setFotosCompraIds(fotos.ids || new Set());
+    setTablero(tab);
   }, [supabase, desde, hasta, tienda]);
 
   useEffect(() => {
@@ -438,7 +597,12 @@ export default function PanelChecarTickets({ supabase }) {
                     </td>
                     {dias.map((d) => (
                       <td key={d.ymd} style={{ verticalAlign: 'top' }}>
-                        <CeldaTicket row={r} ymd={d.ymd} onVer={setAbierto} />
+                        <CeldaTicket
+                          row={r}
+                          ymd={d.ymd}
+                          onVer={setAbierto}
+                          tieneFoto={fotosCompraIds.has(compraIdDeFilaTicket(r.fuente))}
+                        />
                       </td>
                     ))}
                   </tr>
@@ -458,7 +622,20 @@ export default function PanelChecarTickets({ supabase }) {
         )}
       </div>
 
-      {abierto ? <ModalTicket row={abierto} onCerrar={() => setAbierto(null)} /> : null}
+      {abierto ? (
+        <ModalTicket
+          row={abierto}
+          supabase={supabase}
+          onCerrar={() => setAbierto(null)}
+          onFotoVinculada={(compraId) => {
+            setFotosCompraIds((prev) => {
+              const next = new Set(prev);
+              if (compraId) next.add(String(compraId));
+              return next;
+            });
+          }}
+        />
+      ) : null}
 
       <style>{`
         .checar-tickets { border-collapse: separate; border-spacing: 0; }

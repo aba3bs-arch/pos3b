@@ -229,6 +229,67 @@ export async function obtenerFotoTicket(supabase, id) {
   return { data };
 }
 
+/** Foto ya ligada a una compra (para Checar tickets). */
+export async function obtenerFotoTicketPorCompra(supabase, compraId) {
+  const cid = String(compraId || '').trim();
+  if (!cid) return { data: null };
+  const cols = 'id, sucursal_id, usuario_id, usuario_nombre, compra_id, proveedor_nombre, contenido, bytes_aprox, estado, created_at, usada_at';
+
+  if (!supabase) {
+    const local = leerLocal()
+      .filter((f) => String(f.compra_id || '') === cid && f.estado !== 'descartada')
+      .sort((a, b) => String(b.usada_at || b.created_at || '').localeCompare(String(a.usada_at || a.created_at || '')));
+    return { data: local[0] || null };
+  }
+
+  const { data, error } = await supabase
+    .from('compras_ticket_fotos')
+    .select(cols)
+    .eq('compra_id', cid)
+    .neq('estado', 'descartada')
+    .order('created_at', { ascending: false })
+    .limit(1);
+  if (error && faltaTabla(error)) return { data: null, aviso: AVISO_FALTA_TICKET_FOTOS };
+  if (error) return { data: null, error: error.message };
+  return { data: (data && data[0]) || null };
+}
+
+/**
+ * IDs de compra que sí tienen foto (sin bajar el contenido).
+ * Sirve para marcar «Con foto» en el tablero de Checar tickets.
+ */
+export async function comprasConFotoTicket(supabase, compraIds = []) {
+  const ids = [...new Set((compraIds || []).map((id) => String(id || '').trim()).filter(Boolean))];
+  if (!ids.length) return { ids: new Set() };
+
+  if (!supabase) {
+    const set = new Set(
+      leerLocal()
+        .filter((f) => f.estado !== 'descartada' && ids.includes(String(f.compra_id || '')))
+        .map((f) => String(f.compra_id)),
+    );
+    return { ids: set };
+  }
+
+  const { data, error } = await supabase
+    .from('compras_ticket_fotos')
+    .select('compra_id')
+    .in('compra_id', ids)
+    .neq('estado', 'descartada');
+  if (error && faltaTabla(error)) return { ids: new Set(), aviso: AVISO_FALTA_TICKET_FOTOS };
+  if (error) return { ids: new Set(), error: error.message };
+  return { ids: new Set((data || []).map((r) => String(r.compra_id)).filter(Boolean)) };
+}
+
+/** Extrae uuid de compra desde fila de consolidación / Checar tickets. */
+export function compraIdDeFilaTicket(fila) {
+  if (!fila) return '';
+  if (fila.compra_id) return String(fila.compra_id).trim();
+  const id = String(fila.id || '').trim();
+  if (id.startsWith('compra:')) return id.slice(7).trim();
+  return '';
+}
+
 export async function marcarFotoTicketUsada(supabase, id, { compraId = null, usadaPor = null } = {}) {
   if (!id) return { ok: false, error: 'Sin foto.' };
   const patch = {

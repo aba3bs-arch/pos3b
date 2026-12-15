@@ -816,9 +816,9 @@ export default function Compras({
       setAvisoFotosTicket('');
       return;
     }
+    // Toda la tienda: el celular puede haber entrado con otro PIN del mismo turno.
     const { data, aviso, error } = await listarFotosTicketPendientes(supabase, {
       sucursal,
-      userId: user?.id,
       limit: 12,
       incluirContenido: true,
     });
