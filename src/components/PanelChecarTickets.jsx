@@ -234,7 +234,95 @@ function imprimirElectronico(fila) {
 }
 
 function posInicialFoto() {
-  return clampVentana(16, 56, 460, 200);
+  return clampVentana(16, 56, 420, 200);
+}
+
+/** Foto del ticket con giro (tickets largos suelen verse de lado). */
+function FotoTicketGirable({ src, alt, meta }) {
+  const [rotacion, setRotacion] = useState(0);
+  const [autoHecho, setAutoHecho] = useState(false);
+  const rot = ((rotacion % 360) + 360) % 360;
+  const deLado = rot === 90 || rot === 270;
+
+  useEffect(() => {
+    setRotacion(0);
+    setAutoHecho(false);
+  }, [src]);
+
+  const onLoad = (e) => {
+    if (autoHecho) return;
+    const img = e.currentTarget;
+    const w = img.naturalWidth || 0;
+    const h = img.naturalHeight || 0;
+    // Ticket físico: si viene apaisada, girar a vertical de una vez.
+    if (w > h) setRotacion(90);
+    setAutoHecho(true);
+  };
+
+  return (
+    <div>
+      <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '0.55rem' }}>
+        <button
+          type="button"
+          className="btn btn-ghost"
+          style={{ padding: '0.35rem 0.65rem' }}
+          onClick={() => setRotacion((r) => r - 90)}
+        >
+          Girar ←
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost"
+          style={{ padding: '0.35rem 0.65rem' }}
+          onClick={() => setRotacion((r) => r + 90)}
+        >
+          Girar →
+        </button>
+        <button
+          type="button"
+          className="btn"
+          style={{ padding: '0.35rem 0.65rem', background: COLOR, color: '#fff' }}
+          onClick={() => setRotacion(90)}
+          title="Forzar vertical"
+        >
+          Vertical
+        </button>
+      </div>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'center',
+          alignItems: 'center',
+          overflow: 'auto',
+          background: '#0f172a',
+          borderRadius: 8,
+          border: '1px solid var(--border, #e2e8f0)',
+          minHeight: deLado ? 320 : undefined,
+          maxHeight: 'calc(100vh - 200px)',
+          padding: deLado ? '0.5rem 0' : 0,
+        }}
+      >
+        <img
+          src={src}
+          alt={alt}
+          onLoad={onLoad}
+          style={{
+            display: 'block',
+            transform: `rotate(${rot}deg)`,
+            transformOrigin: 'center center',
+            maxWidth: deLado ? 'min(72vh, 560px)' : '100%',
+            maxHeight: deLado ? '100%' : 'calc(100vh - 220px)',
+            width: deLado ? 'auto' : '100%',
+            height: 'auto',
+            objectFit: 'contain',
+          }}
+        />
+      </div>
+      {meta ? (
+        <p className="muted" style={{ margin: '0.35rem 0 0', fontSize: '0.78rem' }}>{meta}</p>
+      ) : null}
+    </div>
+  );
 }
 
 function posInicialDetalle() {
@@ -343,29 +431,14 @@ function ModalTicket({ row, supabase, onCerrar, onFotoVinculada }) {
           {cargandoFoto ? (
             <p className="muted" style={{ margin: 0 }}>Cargando foto…</p>
           ) : foto?.contenido ? (
-            <div>
-              <a href={foto.contenido} target="_blank" rel="noreferrer" title="Abrir foto completa">
-                <img
-                  src={foto.contenido}
-                  alt={`Ticket ${row.proveedor}`}
-                  style={{
-                    display: 'block',
-                    width: '100%',
-                    maxHeight: 'calc(100vh - 160px)',
-                    objectFit: 'contain',
-                    borderRadius: 8,
-                    background: '#0f172a',
-                    border: '1px solid var(--border, #e2e8f0)',
-                  }}
-                />
-              </a>
-              <p className="muted" style={{ margin: '0.35rem 0 0', fontSize: '0.78rem' }}>
-                {[foto.usuario_nombre, foto.usada_at || foto.created_at]
-                  .filter(Boolean)
-                  .map((v, i) => (i === 1 ? new Date(v).toLocaleString('es-MX') : v))
-                  .join(' · ')}
-              </p>
-            </div>
+            <FotoTicketGirable
+              src={foto.contenido}
+              alt={`Ticket ${row.proveedor}`}
+              meta={[foto.usuario_nombre, foto.usada_at || foto.created_at]
+                .filter(Boolean)
+                .map((v, i) => (i === 1 ? new Date(v).toLocaleString('es-MX') : v))
+                .join(' · ')}
+            />
           ) : (
             <div
               style={{
