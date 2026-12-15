@@ -1332,7 +1332,9 @@ export default function Compras({
       nombre: l.nombre,
       stock_teorico: lineas.find((x) => x.id === l.id)?.teorico ?? 0,
       qty_pedido: l.qty,
-      costo_est: l.costo,
+      empaque: Math.max(1, Number(l.empaque) || 1),
+      costo_est: l.costo_paquete ?? costoPaqueteDesdePieza(l.costo, l.empaque),
+      costo_pieza: l.costo,
     }));
 
     const { data, error } = await supabase
@@ -1973,7 +1975,10 @@ export default function Compras({
                           id: l.id,
                           nombre: l.nombre,
                           qty_pedido: l.qty_pedido,
+                          empaque: Math.max(1, Number(l.empaque) || 1),
                           costo_est: l.costo_est,
+                          costo_paquete: Number(l.costo_est) || 0,
+                          costo: costoPiezaDesdePaquete(l.costo_est, l.empaque),
                         })),
                         total: totalPedido(lineas),
                       })
@@ -2039,7 +2044,10 @@ export default function Compras({
                           id: l.id,
                           nombre: l.nombre,
                           qty_pedido: l.qty_pedido,
+                          empaque: Math.max(1, Number(l.empaque) || 1),
                           costo_est: l.costo_est,
+                          costo_paquete: Number(l.costo_est) || 0,
+                          costo: costoPiezaDesdePaquete(l.costo_est, l.empaque),
                         })),
                         total: totalPedido(
                           (compraActiva?.items_pedido || []).length
