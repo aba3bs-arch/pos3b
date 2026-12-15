@@ -514,7 +514,7 @@ export const PROCESOS_SEMILLA = [
         responsable: 'Encargada · auditor',
         ref: 'Compras · Checar tickets · Corte Abarrotes',
         bullets: [
-          'Coteja tickets físicos vs Historial de Compras / movimientos.',
+          'Coteja la foto del ticket (Checar tickets → Ver foto) vs lo capturado en Compras.',
           'Recargas: terminal vs caja/ventas del POS.',
           'Regla de oro: sin movimientos pendientes no hay inventario.',
         ],

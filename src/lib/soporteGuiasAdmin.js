@@ -244,9 +244,18 @@ export const GUIAS_MODULOS = [
     tema: 'checar tickets de compra por día',
     modulos: ['Checar tickets'],
     claves: [
-      ['checar tickets', 12], ['checar ticket', 8], ['tickets de compra', 8], ['ticket de compra', 7], ['ticket electronico', 7], ['comparar con el fisico', 8], ['gasto de proveedor', 6], ['gastos de proveedores', 7],
+      ['checar tickets', 12], ['checar ticket', 8], ['tickets de compra', 8], ['ticket de compra', 7], ['ver foto', 8], ['foto del ticket', 9], ['ticket recepcion', 10], ['comparar con el fisico', 8], ['gasto de proveedor', 6], ['gastos de proveedores', 7],
     ],
-    texto: 'Menú → «Checar tickets» (auditor y administrador). Elige el rango de fechas y la tienda y pulsa «Actualizar». Los proveedores quedan a la izquierda (pueden salir más de una vez), la siguiente columna es el gasto ingresado y cada día trae las piezas del ticket. «Ver foto» / «Ver ticket» abre la foto del ticket físico (capturada en el celular con «Ticket recepción») y el detalle de piezas/gasto. Si la foto quedó pendiente, puedes ligarla ahí. «Sin gasto» es mercancía sin gasto de proveedor; «Sin ticket» es un gasto sin mercancía ligada.',
+    texto: 'Menú → «Checar tickets» (auditor y administrador). Elige el rango de fechas y la tienda y pulsa «Actualizar». Los proveedores quedan a la izquierda (pueden salir más de una vez), la siguiente columna es el gasto ingresado y cada día trae las piezas del ticket. «Ver foto» abre dos ventanas flotantes: la foto del ticket (desde «Ticket recepción» en el celular; se puede girar o poner vertical) y el detalle capturado para comparar. Si la foto quedó pendiente, «Usar en este ticket» la liga al folio. «Sin gasto» es mercancía sin gasto de proveedor; «Sin ticket» es un gasto sin mercancía ligada.',
+  },
+  {
+    id: 'ticket_recepcion',
+    tema: 'foto del ticket desde el celular a compras',
+    modulos: ['Ticket recepción', 'Compras'],
+    claves: [
+      ['ticket recepcion', 14], ['foto ticket compras', 12], ['foto del ticket', 10], ['enviar foto a compras', 11], ['ticket desde el celular', 12], ['escaner caja ticket', 8],
+    ],
+    texto: 'En el celular: Menú → «Ticket recepción» (mismo PIN y tienda). Toma la foto del ticket del proveedor y «Enviar». En la PC: Compras → recepción o entrega directa; la foto aparece en «Ticket desde el celular». Elígela al recibir. «Costo caja» inicia en 0: captura el del ticket. No captures cantidades en el celular (como Escáner caja). Luego audita en «Checar tickets» → «Ver foto».',
   },
   {
     id: 'registro_gastos',
