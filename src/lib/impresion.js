@@ -153,39 +153,35 @@ function htmlTablaLineas(lineas, cols) {
   return `<table>${colgroup}<thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
 }
 
-function empaqueLineaCompra(r) {
-  return Math.max(1, Number(r?.empaque) || 1);
-}
-
-/** Costo de caja/paquete (lo que se paga al proveedor por el empaque). */
-function costoPaqueteLinea(r) {
-  if (r?.costo_paquete != null && Number.isFinite(Number(r.costo_paquete))) {
-    return Number(r.costo_paquete) || 0;
-  }
-  const emp = empaqueLineaCompra(r);
-  const pieza = Number(r?.costo ?? r?.costo_est) || 0;
-  // Si viene costo_est con empaque > 1 y no hay costo_paquete, costo_est es la caja.
-  if (r?.costo_est != null && emp > 1 && r?.costo == null) return Number(r.costo_est) || 0;
-  return pieza * emp;
-}
-
-/** Precio de compra por pieza. */
-function costoPiezaLinea(r) {
-  if (r?.costo != null && Number.isFinite(Number(r.costo)) && r?.costo_paquete == null && !(Number(r?.empaque) > 1 && r?.costo_est != null)) {
-    return Number(r.costo) || 0;
-  }
-  const emp = empaqueLineaCompra(r);
-  const caja = costoPaqueteLinea(r);
-  return Math.round((caja / emp) * 100) / 100;
-}
-
 function qtyLineaCompra(r) {
   return Number(r?.qty ?? r?.qty_recibido ?? r?.qty_pedido) || 0;
 }
 
+/** Importe del lote/caja en el ticket (no se vuelve a multiplicar por piezas). */
+function costoPaqueteLinea(r) {
+  if (r?.costo_paquete != null && Number.isFinite(Number(r.costo_paquete))) {
+    return Number(r.costo_paquete) || 0;
+  }
+  if (r?.costo_est != null && Number.isFinite(Number(r.costo_est))) {
+    return Number(r.costo_est) || 0;
+  }
+  const qty = qtyLineaCompra(r);
+  const pieza = Number(r?.costo) || 0;
+  return Math.round((pieza * Math.max(1, qty)) * 100) / 100;
+}
+
+/** Precio de compra por pieza = costo caja ÷ piezas de esa línea. */
+function costoPiezaLinea(r) {
+  const qty = qtyLineaCompra(r);
+  if (qty > 0) {
+    return Math.round((costoPaqueteLinea(r) / qty) * 100) / 100;
+  }
+  return Number(r?.costo) || 0;
+}
+
 function importeLineaCompra(r) {
   if (r?.importe != null && Number.isFinite(Number(r.importe))) return Number(r.importe);
-  return qtyLineaCompra(r) * costoPiezaLinea(r);
+  return costoPaqueteLinea(r);
 }
 
 /** Normaliza metodo_pago a efectivo | credito | mixto | ''. */

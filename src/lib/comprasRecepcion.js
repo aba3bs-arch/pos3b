@@ -22,22 +22,25 @@ export function empaqueCompraPiezas(producto) {
   return 1;
 }
 
-/** Costo unitario (pieza) a partir del costo de caja/paquete. */
-export function costoPiezaDesdePaquete(costoPaquete, empaque = 1) {
-  const emp = Math.max(1, Number(empaque) || 1);
-  return round2((Number(costoPaquete) || 0) / emp);
+/**
+ * Costo por pieza = costo de la caja/lote ÷ piezas de esa compra.
+ * Ej.: caja $334 y 24 piezas recibidas → $13.92 (no ÷ empaque fijo de 12).
+ */
+export function costoPiezaDesdePaquete(costoPaquete, piezas = 1) {
+  const n = Math.max(1, Number(piezas) || 1);
+  return round2((Number(costoPaquete) || 0) / n);
 }
 
-/** Costo de caja/paquete a partir del costo por pieza. */
-export function costoPaqueteDesdePieza(costoPieza, empaque = 1) {
-  const emp = Math.max(1, Number(empaque) || 1);
-  return round2((Number(costoPieza) || 0) * emp);
+/** Costo de caja/lote a partir del costo por pieza × piezas. */
+export function costoPaqueteDesdePieza(costoPieza, piezas = 1) {
+  const n = Math.max(1, Number(piezas) || 1);
+  return round2((Number(costoPieza) || 0) * n);
 }
 
 /**
  * Suma de la recepción/pedido.
- * Por defecto `costo_est` es costo de caja/paquete: el importe de línea es
- * (costo_caja / empaque) × qty piezas.
+ * `costo_est` = importe del paquete/lote comprado (lo del ticket para esa línea).
+ * No se multiplica otra vez por la cantidad de piezas.
  */
 export function totalLineasCompra(lines, {
   qtyKey = 'qty_recibido',
@@ -49,13 +52,8 @@ export function totalLineasCompra(lines, {
       const qty = Number(l?.[qtyKey]) || 0;
       if (!(qty > 0)) return acc;
       const costoRaw = Number(l?.[costoKey]) || 0;
-      const emp = Math.max(1, Number(l.empaque) || 1);
-      if (!costoEsPaquete) return acc + round2(qty * costoRaw);
-      // Si la qty es múltiplo del empaque, usa cajas enteras (evita 334/12*12 = 333.96).
-      if (emp > 1 && qty % emp === 0) {
-        return acc + round2(costoRaw * (qty / emp));
-      }
-      return acc + round2(qty * (costoRaw / emp));
+      if (costoEsPaquete) return acc + round2(costoRaw);
+      return acc + round2(qty * costoRaw);
     }, 0),
   );
 }
