@@ -26,7 +26,18 @@ import { folioCompraConPago, folioVisibleCompra } from '../lib/foliosInventario.
 import { metodoPagoDesdeNotasCompra } from '../lib/compraGastoCorte.js';
 import { pedirFolioEditado, renombrarFolioInventario } from '../lib/folioInventarioEditar.js';
 import { etiquetaTienda, esSucursalNoVenta, normalizarCodigoTienda } from '../constants/sucursales.js';
-import { buscarProductoInventario } from '../lib/comprasRecepcion.js';
+import {
+  ajustarCostosAlTicket,
+  buscarProductoInventario,
+  parseTotalTicket,
+  totalLineasCompra,
+} from '../lib/comprasRecepcion.js';
+import {
+  descartarFotoTicket,
+  listarFotosTicketPendientes,
+  marcarFotoTicketUsada,
+  suscribirFotoTicketRecepcion,
+} from '../lib/comprasTicketFoto.js';
 import {
   MODOS_COMPRA_PROVEEDOR,
   etiquetaModoCompraProveedor,
@@ -198,11 +209,11 @@ async function aplicarInventarioCompra(supabase, items, motivoBase, { sucursal, 
 }
 
 function totalPedido(lines) {
-  return lines.reduce((a, l) => a + (Number(l.costo_est) || 0) * (Number(l.qty_pedido) || 0), 0);
+  return totalLineasCompra(lines, { qtyKey: 'qty_pedido', costoKey: 'costo_est' });
 }
 
 function totalRecibidoCalc(lines) {
-  return lines.reduce((a, l) => a + (Number(l.costo_est) || 0) * (Number(l.qty_recibido) || 0), 0);
+  return totalLineasCompra(lines, { qtyKey: 'qty_recibido', costoKey: 'costo_est' });
 }
 
 function alertSqlCompras(error) {
@@ -290,6 +301,9 @@ export default function Compras({
   const [lineas, setLineas] = useState([]);
   const [vinculoProductoIds, setVinculoProductoIds] = useState([]);
   const [codigoRecepcion, setCodigoRecepcion] = useState('');
+  const [fotosTicket, setFotosTicket] = useState([]);
+  const [fotoTicketActivaId, setFotoTicketActivaId] = useState(null);
+  const [avisoFotosTicket, setAvisoFotosTicket] = useState('');
   const [ventasPorProducto, setVentasPorProducto] = useState({});
   const [ventasPorDia, setVentasPorDia] = useState({});
   const [ventasListas, setVentasListas] = useState(false);
@@ -772,6 +786,49 @@ export default function Compras({
     setLineas(rows);
   }, [herramientaAbierta, construirLineas, modoRecepcion, compraActiva, precargarRecepcionPedido]);
 
+  const refrescarFotosTicket = useCallback(async () => {
+    if (!modoRecepcion) {
+      setFotosTicket([]);
+      setFotoTicketActivaId(null);
+      setAvisoFotosTicket('');
+      return;
+    }
+    const { data, aviso, error } = await listarFotosTicketPendientes(supabase, {
+      sucursal,
+      userId: user?.id,
+      limit: 12,
+      incluirContenido: true,
+    });
+    if (aviso) setAvisoFotosTicket(aviso);
+    else if (error) setAvisoFotosTicket(error);
+    else setAvisoFotosTicket('');
+    setFotosTicket(data || []);
+    setFotoTicketActivaId((prev) => {
+      if (prev && (data || []).some((f) => String(f.id) === String(prev))) return prev;
+      return data?.[0]?.id || null;
+    });
+  }, [modoRecepcion, supabase, sucursal, user?.id]);
+
+  useEffect(() => {
+    void refrescarFotosTicket();
+  }, [refrescarFotosTicket, herramientaAbierta, compraActiva?.id]);
+
+  useEffect(() => {
+    if (!modoRecepcion || !supabase || !user?.id) return undefined;
+    return suscribirFotoTicketRecepcion(supabase, {
+      sucursal,
+      userId: user.id,
+      onFoto: () => {
+        void refrescarFotosTicket();
+      },
+    });
+  }, [modoRecepcion, supabase, sucursal, user?.id, refrescarFotosTicket]);
+
+  const fotoTicketActiva = useMemo(
+    () => (fotosTicket || []).find((f) => String(f.id) === String(fotoTicketActivaId)) || null,
+    [fotosTicket, fotoTicketActivaId],
+  );
+
   const mostrarRecomendacion = herramientaAbierta && !modoRecepcion && !modoEntregaDirecta;
 
   const diasVisitaProveedor = useMemo(() => {
@@ -1015,7 +1072,7 @@ export default function Compras({
       return;
     }
 
-    const items = lineas
+    let items = lineas
       .filter((l) => Number(l.qty_recibido) > 0)
       .map((l) => ({
         id: l.id,
@@ -1030,8 +1087,23 @@ export default function Compras({
       calculado.toFixed(2),
     );
     if (ticketRaw === null) return;
-    const totalTicket = parseFloat(String(ticketRaw).replace(',', '.'));
+    const totalTicket = parseTotalTicket(ticketRaw);
     if (Number.isNaN(totalTicket) || totalTicket < 0) return alert('Total del ticket no válido.');
+
+    if (Math.abs(totalTicket - calculado) >= 0.01) {
+      const okAjuste = window.confirm(
+        `El ticket ($${totalTicket.toFixed(2)}) difiere del cálculo por líneas ($${calculado.toFixed(2)}).\n\n`
+          + 'Se ajustarán los costos unitarios para que cuadren con el ticket (el gasto e inventario usarán ese total).\n\n'
+          + '¿Continuar?',
+      );
+      if (!okAjuste) return;
+      const adj = ajustarCostosAlTicket(items, totalTicket);
+      items = adj.items;
+      const porId = new Map(items.map((it) => [String(it.id), it.costo]));
+      setLineas((prev) => prev.map((l) => (
+        porId.has(String(l.id)) ? { ...l, costo_est: porId.get(String(l.id)) } : l
+      )));
+    }
 
     const errores = [];
     let aplicados = 0;
@@ -1133,6 +1205,14 @@ export default function Compras({
         folio: folioCompra,
       },
     );
+    if (fotoTicketActivaId) {
+      await marcarFotoTicketUsada(supabase, fotoTicketActivaId, {
+        compraId: compraActiva.id,
+        usadaPor: user?.nombre || null,
+      });
+    }
+    setFotosTicket([]);
+    setFotoTicketActivaId(null);
     setHerramientaAbierta(false);
     setCompraActiva(null);
     setModoRecepcion(false);
@@ -1151,7 +1231,7 @@ export default function Compras({
 
   const registrarEntregaDirecta = async () => {
     if (!supabase || !proveedorId) return;
-    const items = lineas
+    let items = lineas
       .filter((l) => Number(l.qty_pedido) > 0)
       .map((l) => ({
         id: l.id,
@@ -1160,14 +1240,28 @@ export default function Compras({
         qty: Number(l.qty_pedido),
       }));
     if (!items.length) return alert('Captura las cantidades entregadas en la columna Cantidad.');
-    const calculado = items.reduce((a, l) => a + l.costo * l.qty, 0);
+    const calculado = totalLineasCompra(items, { qtyKey: 'qty', costoKey: 'costo' });
     const ticketRaw = prompt(
       `Entrega directa · Total calculado: $${calculado.toFixed(2)} MXN\n\n¿Total del ticket / nota del proveedor?`,
       calculado.toFixed(2),
     );
     if (ticketRaw === null) return;
-    const totalTicket = parseFloat(String(ticketRaw).replace(',', '.'));
+    const totalTicket = parseTotalTicket(ticketRaw);
     if (Number.isNaN(totalTicket) || totalTicket < 0) return alert('Total no válido.');
+
+    if (Math.abs(totalTicket - calculado) >= 0.01) {
+      const okAjuste = window.confirm(
+        `El ticket ($${totalTicket.toFixed(2)}) difiere del cálculo ($${calculado.toFixed(2)}).\n\n`
+          + 'Se ajustarán los costos unitarios para que cuadren con el ticket.\n\n¿Continuar?',
+      );
+      if (!okAjuste) return;
+      const adj = ajustarCostosAlTicket(items, totalTicket);
+      items = adj.items;
+      const porId = new Map(items.map((it) => [String(it.id), it.costo]));
+      setLineas((prev) => prev.map((l) => (
+        porId.has(String(l.id)) ? { ...l, costo_est: porId.get(String(l.id)) } : l
+      )));
+    }
 
     const notas = `Entrega directa · metodo efectivo · ${notasPedido || proveedorNombre}`.trim();
     const folioCompra = await siguienteFolioMovimiento(supabase, 'entrada', sucursal);
@@ -1422,6 +1516,97 @@ export default function Compras({
                   {modoRecepcion && <>Recibido: ${totalRecibidoCalc(lineas).toFixed(2)}</>}
                 </div>
               </div>
+
+              {modoRecepcion && (
+                <div
+                  className="card"
+                  style={{
+                    marginBottom: '0.85rem',
+                    padding: '0.75rem',
+                    background: '#f8fafc',
+                    border: '1px solid var(--border)',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                    <div>
+                      <strong style={{ color: 'var(--brand-blue)' }}>Ticket desde el celular</strong>
+                      <p className="muted" style={{ margin: '0.25rem 0 0', fontSize: '0.85rem' }}>
+                        Abre <strong>Ticket recepción</strong> en el teléfono (mismo PIN). La foto aparece aquí para comparar al recibir.
+                      </p>
+                    </div>
+                    <button type="button" className="btn btn-ghost" onClick={() => void refrescarFotosTicket()}>
+                      Actualizar fotos
+                    </button>
+                  </div>
+                  {avisoFotosTicket && (
+                    <p style={{ margin: '0.5rem 0 0', color: '#b45309', fontSize: '0.85rem' }}>{avisoFotosTicket}</p>
+                  )}
+                  {(fotosTicket || []).length === 0 ? (
+                    <p className="muted" style={{ margin: '0.65rem 0 0', fontSize: '0.85rem' }}>
+                      Sin fotos pendientes.
+                    </p>
+                  ) : (
+                    <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginTop: '0.65rem', alignItems: 'flex-start' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', minWidth: 120 }}>
+                        {(fotosTicket || []).map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            className="btn btn-ghost"
+                            style={{
+                              justifyContent: 'flex-start',
+                              border: String(f.id) === String(fotoTicketActivaId) ? '2px solid var(--brand-blue)' : undefined,
+                              fontWeight: String(f.id) === String(fotoTicketActivaId) ? 700 : 500,
+                            }}
+                            onClick={() => setFotoTicketActivaId(f.id)}
+                          >
+                            {f.created_at
+                              ? new Date(f.created_at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })
+                              : 'Foto'}
+                          </button>
+                        ))}
+                      </div>
+                      {fotoTicketActiva?.contenido ? (
+                        <div style={{ flex: '1 1 220px', maxWidth: 420 }}>
+                          <img
+                            src={fotoTicketActiva.contenido}
+                            alt="Ticket del proveedor"
+                            style={{
+                              width: '100%',
+                              maxHeight: 320,
+                              objectFit: 'contain',
+                              borderRadius: 8,
+                              border: '1px solid var(--border)',
+                              background: '#fff',
+                            }}
+                          />
+                          <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
+                            <a
+                              className="btn btn-ghost"
+                              href={fotoTicketActiva.contenido}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              Ampliar
+                            </a>
+                            <button
+                              type="button"
+                              className="btn btn-ghost"
+                              onClick={async () => {
+                                const r = await descartarFotoTicket(supabase, fotoTicketActiva.id);
+                                if (!r.ok) return alert(r.error || 'No se descartó.');
+                                await refrescarFotosTicket();
+                              }}
+                            >
+                              Descartar foto
+                            </button>
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
+              )}
 
               <FiltroPeriodo
                 labelPeriodo="Ventas para sugerencia de pedido"
