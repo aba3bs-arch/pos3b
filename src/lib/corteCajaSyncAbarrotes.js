@@ -581,3 +581,177 @@ export async function hidratarVentaAbarrotesDesdeCortesCaja(supabase, sucursal, 
     return { estado, cambio: false, error: err?.message || String(err) };
   }
 }
+
+/**
+ * Total sistema en vivo del turno actual (mismas ventas que ve Corte de caja),
+ * sin esperar a guardar el corte de caja.
+ */
+export async function cargarAporteVentaPosEnVivo(supabase, { sucursal, fecha, turno } = {}) {
+  if (!supabase || !sucursal) {
+    return { ok: false, skipped: true, error: 'Sin sucursal' };
+  }
+  try {
+    const { fechaCorteSugerida } = await import('./corteCaja.js');
+    const { cargarDiaCaja, resumirMovimientosCaja } = await import('./movimientosCaja.js');
+    const { turnoActual, nombreTurnoLegible } = await import('./turnos.js');
+    const t = turno || turnoActual();
+    if (!t?.id) {
+      return { ok: false, skipped: true, error: 'Sin turno' };
+    }
+    const ymd = fecha || fechaCorteSugerida(t);
+    const dia = await cargarDiaCaja(supabase, { sucursal, fecha: ymd, turno: t });
+    if (dia?.error) {
+      return { ok: false, error: String(dia.error) };
+    }
+    const resumen = resumirMovimientosCaja(dia?.ventas || [], dia?.cancelaciones || []);
+    return {
+      ok: true,
+      fecha: ymd,
+      turnoId: t.id,
+      turnoNombre: nombreTurnoLegible(t) || t.nombre || t.id,
+      totalVentas: round2(resumen.total),
+      electronico: round2(resumen.electronico),
+      tickets: Number(resumen.ticketsBruto) || 0,
+    };
+  } catch (err) {
+    return { ok: false, error: err?.message || String(err) };
+  }
+}
+
+/**
+ * Aplica el Total sistema en vivo al estado abierto de Abarrotes.
+ * Misma clave fecha|turno que al guardar Corte de caja; no pisa captura manual
+ * ni turnos ya cerrados en Abarrotes.
+ * Si el mapa abierto queda en un solo turno, alinea tarjeta al electrónico en vivo
+ * (subtotal / caja chica). Con varios turnos abiertos solo mueve venta.
+ */
+export function aplicarVentaPosEnVivoEnEstado(estado = {}, aporte = {}, cierres = []) {
+  if (!aporte || aporte.ok === false) {
+    return { estado: { ...estado }, cambio: false };
+  }
+  const clave = canonicalizarClaveVentaPos(
+    String(aporte.clave || claveVentaPosCorteCaja(aporte) || '').trim(),
+    aporte.turnoNombre,
+  );
+  if (!clave) return { estado: { ...estado }, cambio: false };
+
+  const baseRep = repararVentaPosEnEstado(estado).estado;
+  const base = estadoSinVentasYaCerradas(baseRep, cierres).estado;
+  const aplicados = montosAplicadosEnCierres(cierres);
+  const ya = round2(aplicados[clave] || 0);
+  const nuevo = round2(aporte.totalVentas ?? aporte.efectivoEsperado);
+  const falta = round2(nuevo - ya);
+  if (ya > 0.009 && falta <= 0.009) {
+    return { estado: base, cambio: false, motivo: 'turno_ya_cerrado' };
+  }
+
+  const mapAntes = compactarMapaVentaPos(base.venta_pos_por_corte);
+  const ventaCampo = round2(base.venta);
+  const sumaMap = sumaMapa(mapAntes);
+  const capturaManual = ventaCampo > 0.009 && Math.abs(ventaCampo - sumaMap) > 0.009;
+  if (capturaManual) {
+    return { estado: base, cambio: false, motivo: 'captura_manual' };
+  }
+
+  const montoAplicar = ya > 0.009 ? falta : nuevo;
+  const next = aplicarVentaPosEnEstadoAbarrotes(base, {
+    clave,
+    fecha: aporte.fecha,
+    turnoId: aporte.turnoId,
+    turnoNombre: aporte.turnoNombre,
+    totalVentas: montoAplicar,
+  });
+
+  const mapDespues = compactarMapaVentaPos(next.venta_pos_por_corte);
+  const keys = Object.keys(mapDespues);
+  // Un solo turno abierto: tarjeta = electrónico del POS (misma lógica que Total sistema).
+  if (keys.length === 1 && keys[0] === clave) {
+    next.tarjeta = round2(aporte.electronico);
+  }
+
+  const ventaCambio = Math.abs(round2(next.venta) - round2(base.venta)) > 0.009;
+  const tarjetaCambio = Math.abs(round2(next.tarjeta) - round2(base.tarjeta)) > 0.009;
+  const mapaCambio = !mapasVentaPosIguales(mapAntes, mapDespues);
+  if (!ventaCambio && !tarjetaCambio && !mapaCambio) {
+    return { estado: base, cambio: false };
+  }
+  return { estado: next, cambio: true, clave, venta: next.venta };
+}
+
+/**
+ * Lee ventas del turno en curso y actualiza venta (+ tarjeta si aplica) del corte
+ * Abarrotes abierto. Pensado para realtime/polling mientras la vista está abierta.
+ */
+export async function sincronizarVentaAbarrotesDesdePosEnVivo(supabase, {
+  sucursal,
+  estado,
+  cierres = [],
+  fecha,
+  turno,
+  persistir = true,
+} = {}) {
+  if (!supabase || !sucursal) {
+    return { ok: false, skipped: true, error: 'Sin sucursal', estado };
+  }
+  const aporte = await cargarAporteVentaPosEnVivo(supabase, { sucursal, fecha, turno });
+  if (!aporte?.ok) {
+    return {
+      ok: false,
+      skipped: !!aporte?.skipped,
+      error: aporte?.error,
+      estado,
+    };
+  }
+  let estadoBase = estado;
+  let cierresBase = cierres;
+  if (!estadoBase) {
+    try {
+      const { cargarEstadoCorte, listarCierresCorte } = await import('./corteContabilidad/store.js');
+      const cargado = await cargarEstadoCorte(supabase, sucursal, 'abarrotes');
+      if (cargado?.lecturaFallida) {
+        return { ok: false, error: cargado.error || 'No se pudo leer abarrotes', estado };
+      }
+      estadoBase = cargado?.estado || {};
+      if (!cierresBase?.length) {
+        const hist = await listarCierresCorte(supabase, sucursal, 'abarrotes', 5);
+        cierresBase = hist?.data || [];
+      }
+    } catch (err) {
+      return { ok: false, error: err?.message || String(err), estado };
+    }
+  }
+  const aplicado = aplicarVentaPosEnVivoEnEstado(estadoBase, aporte, cierresBase);
+  if (!aplicado.cambio) {
+    return {
+      ok: true,
+      cambio: false,
+      motivo: aplicado.motivo,
+      estado: aplicado.estado,
+      aporte,
+    };
+  }
+  if (persistir) {
+    try {
+      const { guardarEstadoCorte } = await import('./corteContabilidad/store.js');
+      const guardado = await guardarEstadoCorte(supabase, sucursal, 'abarrotes', aplicado.estado);
+      if (!guardado?.ok) {
+        return {
+          ok: false,
+          error: guardado?.error || 'No se pudo guardar venta en vivo',
+          estado: aplicado.estado,
+          aporte,
+        };
+      }
+    } catch (err) {
+      return { ok: false, error: err?.message || String(err), estado: aplicado.estado, aporte };
+    }
+  }
+  return {
+    ok: true,
+    cambio: true,
+    estado: aplicado.estado,
+    venta: aplicado.venta,
+    clave: aplicado.clave,
+    aporte,
+  };
+}

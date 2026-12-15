@@ -371,6 +371,110 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
     return () => clearTimeout(saveTimer.current);
   }, [cargar]);
 
+  // Refs de venta en vivo: el canal Realtime no debe recrearse en cada patch.
+  const ventaVivoEstadoRef = useRef(estado);
+  const ventaVivoHistorialRef = useRef(historial);
+  useEffect(() => {
+    ventaVivoEstadoRef.current = estado;
+  }, [estado]);
+  useEffect(() => {
+    ventaVivoHistorialRef.current = historial;
+  }, [historial]);
+
+  /**
+   * Corte Abarrotes: Venta total (+) sigue el Total sistema en vivo del turno
+   * (mismas ventas que Corte de caja) vía Realtime + polling corto.
+   */
+  useEffect(() => {
+    if (modulo !== 'abarrotes' || !supabase || !sucursal) return undefined;
+
+    let cancel = false;
+    let debounce = null;
+    let enVuelo = false;
+
+    const syncVentaVivo = async () => {
+      if (cancel || !lecturaOk.current || enVuelo) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      enVuelo = true;
+      try {
+        const { sincronizarVentaAbarrotesDesdePosEnVivo } = await import('../corteCajaSyncAbarrotes.js');
+        // Solo calcula: persistimos el merge con el estado más reciente para no
+        // pisar un patchEstado pendiente (comentarios, folio, etc.).
+        const res = await sincronizarVentaAbarrotesDesdePosEnVivo(supabase, {
+          sucursal,
+          estado: ventaVivoEstadoRef.current,
+          cierres: ventaVivoHistorialRef.current,
+          persistir: false,
+        });
+        if (cancel || !res?.ok || !res.cambio || !res.estado) return;
+        setEstado((prev) => {
+          const next = {
+            ...prev,
+            venta: res.estado.venta,
+            venta_pos_por_corte: res.estado.venta_pos_por_corte,
+            tarjeta: res.estado.tarjeta,
+          };
+          const ventaCambio = Math.abs(Number(prev.venta) - Number(next.venta)) > 0.009
+            || JSON.stringify(prev.venta_pos_por_corte || {}) !== JSON.stringify(next.venta_pos_por_corte || {})
+            || Math.abs(Number(prev.tarjeta) - Number(next.tarjeta)) > 0.009;
+          if (!ventaCambio) return prev;
+          ventaVivoEstadoRef.current = next;
+          clearTimeout(saveTimer.current);
+          saveTimer.current = setTimeout(() => persistir(next), 400);
+          return next;
+        });
+      } catch (err) {
+        console.warn('[abarrotes-venta-vivo]', err);
+      } finally {
+        enVuelo = false;
+      }
+    };
+
+    const programar = () => {
+      clearTimeout(debounce);
+      debounce = setTimeout(() => { void syncVentaVivo(); }, 700);
+    };
+
+    const idPoll = setInterval(() => { void syncVentaVivo(); }, 15_000);
+    const onFocus = () => { void syncVentaVivo(); };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+
+    let channel = null;
+    try {
+      channel = supabase
+        .channel(`abarrotes-venta-vivo-${sucursal}`)
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'ventas' },
+          programar,
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'cancelaciones' },
+          programar,
+        )
+        .subscribe();
+    } catch {
+      channel = null;
+    }
+
+    // Primera pasada al montar / cambiar tienda (después de cargar).
+    const idBoot = setTimeout(() => { void syncVentaVivo(); }, 900);
+
+    return () => {
+      cancel = true;
+      clearTimeout(debounce);
+      clearTimeout(idBoot);
+      clearInterval(idPoll);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+      if (channel) {
+        try { supabase.removeChannel(channel); } catch { /* ignore */ }
+      }
+    };
+  }, [modulo, supabase, sucursal, persistir]);
+
   const agregarGasto = async (gasto) => {
     if (!puedeEditarCorteCampo(perm, 'gastos')) return;
     if (gastoRequiereEmpleado(modulo, gasto?.categoria) && !gasto?.usuario_id) {
