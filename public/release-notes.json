@@ -1,10 +1,10 @@
 {
-  "title": "Escáner en herramienta de compra",
-  "summary": "En Pedido, recepción y entrega directa puedes escanear el código para ir directo al producto. Si no estaba en la lista del proveedor (p. ej. Coca), se agrega solo.",
+  "title": "Borrador del pedido en Compras",
+  "summary": "Si sales de la herramienta de compra a otro módulo, al regresar se restaura lo ya capturado (cantidades, costos y notas) del pedido o entrega directa.",
   "changes": [
-    "Compras: escáner USB/cámara en pedido, recepción y entrega",
-    "Si el producto no aparece en la tabla, el escaneo lo agrega",
-    "Soporta 12*código para sumar varias piezas de una vez",
-    "La fila escaneada se resalta y hace scroll"
+    "Compras: borrador local del pedido / entrega directa",
+    "Al volver al módulo se reabre con lo capturado",
+    "Se limpia al guardar el pedido o al cerrar y descartar",
+    "También conserva cantidades si se refrescan ventas/catálogo"
   ]
 }

@@ -75,6 +75,14 @@ import {
 } from '../lib/comprasRecomendacion.js';
 import VisorTutorialModal from '../components/VisorTutorialModal.jsx';
 import { TUTORIAL_COMPRAS } from '../content/tutorialCompras.js';
+import {
+  capturarLineasBorrador,
+  fusionarBorradorEnLineas,
+  guardarBorradorPedidoCompra,
+  leerBorradorPedidoCompra,
+  limpiarBorradorPedidoCompra,
+  listarBorradoresPedidoCompra,
+} from '../lib/comprasBorradorPedidoPersistencia.js';
 
 /** ¿Ya hay entrada de compra con este folio+producto? Evita doble toque / doble recepción. */
 async function yaAplicoCompraProducto(supabase, folio, productoId) {
@@ -306,6 +314,7 @@ export default function Compras({
   const [vinculoProductoIds, setVinculoProductoIds] = useState([]);
   const [codigoRecepcion, setCodigoRecepcion] = useState('');
   const [lineaResaltadaId, setLineaResaltadaId] = useState('');
+  const [avisoBorrador, setAvisoBorrador] = useState('');
   const [fotosTicket, setFotosTicket] = useState([]);
   const [fotoTicketActivaId, setFotoTicketActivaId] = useState(null);
   const [avisoFotosTicket, setAvisoFotosTicket] = useState('');
@@ -328,6 +337,12 @@ export default function Compras({
   const recepcionInputRefs = useRef({});
   const filaLineaRefs = useRef({});
   const resalteTimerRef = useRef(null);
+  const lineasRef = useRef([]);
+  const notasPedidoRef = useRef('');
+  const proveedorIdRef = useRef('');
+  const modoEntregaDirectaRef = useRef(false);
+  const borradorPendienteRef = useRef(null);
+  const borradorRestauradoRef = useRef(false);
 
   const PRESETS_VENTAS_COMPRAS = [
     { id: '7d', label: 'Últimos 7 días' },
@@ -608,6 +623,70 @@ export default function Compras({
     loadPedidosPendientes();
   }, [supabase, sucursal]);
 
+  useEffect(() => {
+    lineasRef.current = lineas;
+  }, [lineas]);
+  useEffect(() => {
+    notasPedidoRef.current = notasPedido;
+  }, [notasPedido]);
+  useEffect(() => {
+    proveedorIdRef.current = proveedorId;
+  }, [proveedorId]);
+  useEffect(() => {
+    modoEntregaDirectaRef.current = modoEntregaDirecta;
+  }, [modoEntregaDirecta]);
+
+  /** Al volver a Compras: restaura el último borrador de pedido / entrega directa. */
+  useEffect(() => {
+    if (borradorRestauradoRef.current) return;
+    if (compraIdInicial) {
+      borradorRestauradoRef.current = true;
+      return;
+    }
+    if (!proveedores.length) return;
+    borradorRestauradoRef.current = true;
+    const lista = listarBorradoresPedidoCompra(sucursal, user?.id);
+    if (!lista.length) return;
+    const draft = lista[0];
+    const existeProv = proveedores.some((p) => String(p.id) === String(draft.proveedorId));
+    if (!existeProv) return;
+    borradorPendienteRef.current = draft;
+    setProveedorId(draft.proveedorId);
+    setNotasPedido(draft.notasPedido || '');
+    setCompraActiva(null);
+    setModoRecepcion(false);
+    setModoEntregaDirecta(draft.modo === 'entrega_directa');
+    setPestana('herramienta');
+    setAvisoBorrador(
+      draft.modo === 'entrega_directa'
+        ? 'Se restauró el borrador de entrega directa. Puedes seguir capturando o cerrar para descartarlo.'
+        : 'Se restauró el borrador del pedido. Puedes seguir capturando o cerrar para descartarlo.',
+    );
+    if (draft.herramientaAbierta !== false) setHerramientaAbierta(true);
+  }, [proveedores, sucursal, user?.id, compraIdInicial]);
+
+  /** Persiste captura al editar y al salir del módulo (unmount). */
+  useEffect(() => {
+    if (!herramientaAbierta || modoRecepcion || !proveedorId) return undefined;
+    const payload = {
+      modo: modoEntregaDirecta ? 'entrega_directa' : 'pedido',
+      herramientaAbierta: true,
+      notasPedido,
+      lineasCaptura: capturarLineasBorrador(lineas),
+    };
+    guardarBorradorPedidoCompra(sucursal, user?.id, proveedorId, payload);
+    return () => {
+      const pid = proveedorIdRef.current;
+      if (!pid) return;
+      guardarBorradorPedidoCompra(sucursal, user?.id, pid, {
+        modo: modoEntregaDirectaRef.current ? 'entrega_directa' : 'pedido',
+        herramientaAbierta: true,
+        notasPedido: notasPedidoRef.current,
+        lineasCaptura: capturarLineasBorrador(lineasRef.current),
+      });
+    };
+  }, [lineas, notasPedido, herramientaAbierta, modoRecepcion, modoEntregaDirecta, proveedorId, sucursal, user?.id]);
+
   /** Abre recepción del pedido creado por venta en ruta (o compraId pasado por navegación). */
   useEffect(() => {
     if (!compraIdInicial || !supabase) return undefined;
@@ -816,6 +895,16 @@ export default function Compras({
     if (modoRecepcion || modoEntregaDirecta) {
       rows = rows.map((r) => ({ ...r, costo_est: 0 }));
     }
+    // Pedido / entrega: conservar cantidades del cajero (y borrador) al refrescar catálogo/ventas.
+    if (!modoRecepcion) {
+      rows = fusionarBorradorEnLineas(rows, {
+        lineasCaptura: capturarLineasBorrador(lineasRef.current),
+      });
+      if (borradorPendienteRef.current) {
+        rows = fusionarBorradorEnLineas(rows, borradorPendienteRef.current);
+        borradorPendienteRef.current = null;
+      }
+    }
     setLineas(rows);
   }, [herramientaAbierta, construirLineas, modoRecepcion, modoEntregaDirecta, compraActiva, precargarRecepcionPedido]);
 
@@ -956,11 +1045,21 @@ export default function Compras({
     if (!vinculoProductoIds.length) {
       return alert('Este proveedor no tiene productos en su catálogo ni vinculados. Ve a Proveedores → edita el proveedor, agrega productos al catálogo y regístralos en inventario.');
     }
+    const draft = leerBorradorPedidoCompra(sucursal, user?.id, proveedorId);
     setCompraActiva(null);
     setModoRecepcion(false);
     setModoEntregaDirecta(false);
+    lineasRef.current = [];
+    if (draft && draft.modo !== 'entrega_directa') {
+      borradorPendienteRef.current = draft;
+      setNotasPedido(draft.notasPedido || '');
+      setAvisoBorrador('Se restauró el borrador del pedido para este proveedor.');
+    } else {
+      borradorPendienteRef.current = null;
+      setNotasPedido('');
+      setAvisoBorrador('');
+    }
     setHerramientaAbierta(true);
-    setNotasPedido('');
   };
 
   const abrirEntregaDirecta = () => {
@@ -968,11 +1067,21 @@ export default function Compras({
     if (!vinculoProductoIds.length) {
       return alert('Este proveedor no tiene productos vinculados. Regístralos en Proveedores → catálogo.');
     }
+    const draft = leerBorradorPedidoCompra(sucursal, user?.id, proveedorId);
     setCompraActiva(null);
     setModoRecepcion(false);
     setModoEntregaDirecta(true);
+    lineasRef.current = [];
+    if (draft && draft.modo === 'entrega_directa') {
+      borradorPendienteRef.current = draft;
+      setNotasPedido(draft.notasPedido || '');
+      setAvisoBorrador('Se restauró el borrador de entrega directa para este proveedor.');
+    } else {
+      borradorPendienteRef.current = null;
+      setNotasPedido('');
+      setAvisoBorrador('');
+    }
     setHerramientaAbierta(true);
-    setNotasPedido('');
   };
 
   const abrirHerramientaRecepcion = (compra) => {
@@ -1118,6 +1227,8 @@ export default function Compras({
       `Pedido guardado en «Por recibir» (${items_pedido.length} producto(s)).\n` +
         'Cuando llegue la mercancía: Por recibir → Recibir. Al confirmar pasa a Historial de compras.',
     );
+    limpiarBorradorPedidoCompra(sucursal, user?.id, proveedorId);
+    setAvisoBorrador('');
     setHerramientaAbierta(false);
     setCompraActiva(null);
     setModoRecepcion(false);
@@ -1452,6 +1563,8 @@ export default function Compras({
       total: totalTicket,
       folio: folioCompra,
     });
+    limpiarBorradorPedidoCompra(sucursal, user?.id, proveedorId);
+    setAvisoBorrador('');
     setHerramientaAbierta(false);
     setModoEntregaDirecta(false);
     setLineas([]);
@@ -1464,7 +1577,13 @@ export default function Compras({
   };
 
   const cerrarHerramienta = () => {
-    if (herramientaAbierta && !confirm('¿Cerrar la herramienta de compra? Los cambios no guardados se perderán.')) return;
+    if (herramientaAbierta && !modoRecepcion) {
+      if (!confirm('¿Cerrar la herramienta? Se descartará el borrador local de este pedido.')) return;
+      limpiarBorradorPedidoCompra(sucursal, user?.id, proveedorId);
+      setAvisoBorrador('');
+    } else if (herramientaAbierta && !confirm('¿Cerrar la herramienta de compra? Los cambios no guardados se perderán.')) {
+      return;
+    }
     setHerramientaAbierta(false);
     setCompraActiva(null);
     setModoRecepcion(false);
@@ -1497,6 +1616,25 @@ export default function Compras({
 
       {pestana === 'herramienta' && (
         <>
+          {avisoBorrador ? (
+            <div
+              className="card"
+              style={{
+                borderColor: 'rgba(245, 158, 11, 0.55)',
+                background: '#fffbeb',
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: '0.75rem',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              <p style={{ margin: 0, fontSize: '0.9rem' }}>{avisoBorrador}</p>
+              <button type="button" className="btn btn-ghost" onClick={() => setAvisoBorrador('')}>
+                Entendido
+              </button>
+            </div>
+          ) : null}
           <div className="card" style={{ borderTop: '4px solid var(--brand-gold)' }}>
             <h3 style={{ margin: '0 0 0.5rem', color: 'var(--brand-blue)' }}>Proveedor</h3>
             <p className="muted" style={{ marginTop: 0, fontSize: '0.85rem' }}>
@@ -1516,11 +1654,21 @@ export default function Compras({
                   style={{ marginTop: '0.35rem' }}
                   value={proveedorId}
                   onChange={(e) => {
-                    setProveedorId(e.target.value);
+                    const next = e.target.value;
+                    if (herramientaAbierta && !modoRecepcion && proveedorId) {
+                      guardarBorradorPedidoCompra(sucursal, user?.id, proveedorId, {
+                        modo: modoEntregaDirecta ? 'entrega_directa' : 'pedido',
+                        herramientaAbierta: true,
+                        notasPedido,
+                        lineasCaptura: capturarLineasBorrador(lineas),
+                      });
+                    }
+                    setProveedorId(next);
                     setHerramientaAbierta(false);
                     setCompraActiva(null);
                     setModoRecepcion(false);
                     setModoEntregaDirecta(false);
+                    setAvisoBorrador('');
                   }}
                   disabled={herramientaAbierta && (modoRecepcion || modoEntregaDirecta)}
                 >
@@ -1592,7 +1740,8 @@ export default function Compras({
           {!herramientaAbierta && (
             <div className="card">
               <p className="muted" style={{ margin: 0 }}>
-                Elige un proveedor y pulsa <strong>Abrir herramienta de compra</strong>, o selecciona un pedido pendiente para recibir mercancía.
+                Elige un proveedor y abre <strong>Pedido</strong> o <strong>Entrega directa</strong>, o selecciona un pedido pendiente para recibir.
+                Si sales a otro módulo a mitad del pedido, al volver se restaura el borrador capturado.
               </p>
             </div>
           )}
