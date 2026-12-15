@@ -1,9 +1,10 @@
 {
-  "title": "Ticket recepción visible en sucursales",
-  "summary": "Se corrige el permiso del módulo Ticket recepción: ahora aparece en el menú de cajeros y roles de piso que ya tenían Escáner caja.",
+  "title": "Escáner en herramienta de compra",
+  "summary": "En Pedido, recepción y entrega directa puedes escanear el código para ir directo al producto. Si no estaba en la lista del proveedor (p. ej. Coca), se agrega solo.",
   "changes": [
-    "Menú: Ticket recepción deja de ocultarse por privilegios",
-    "Migración automática para roles/usuarios con Escáner caja",
-    "Supervisor / Gerente / Cajero reciben el módulo al actualizar"
+    "Compras: escáner USB/cámara en pedido, recepción y entrega",
+    "Si el producto no aparece en la tabla, el escaneo lo agrega",
+    "Soporta 12*código para sumar varias piezas de una vez",
+    "La fila escaneada se resalta y hace scroll"
   ]
 }

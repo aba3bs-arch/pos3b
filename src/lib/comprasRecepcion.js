@@ -276,6 +276,96 @@ export function resumenRecepcion(lineas) {
   };
 }
 
+/**
+ * Fila de la herramienta Compras a partir de un producto del inventario.
+ * Sirve para agregar por escáner productos que no estaban en el catálogo del proveedor.
+ */
+export function lineaHerramientaDesdeProducto(producto, {
+  qtyPedido = 0,
+  qtyRecibido = 0,
+  costoEst = 0,
+  sugerido = 0,
+  vendido14 = 0,
+} = {}) {
+  if (!producto?.id) return null;
+  return {
+    id: producto.id,
+    nombre: producto.nombre || String(producto.id),
+    precio: Number(producto.precio) || 0,
+    teorico: Number(producto.stock) || 0,
+    sugerido: Math.max(0, Number(sugerido) || 0),
+    vendido14: Math.max(0, Number(vendido14) || 0),
+    empaque: empaqueCompraPiezas(producto),
+    costo_est: Math.max(0, Number(costoEst) || 0),
+    qty_pedido: Math.max(0, Number(qtyPedido) || 0),
+    qty_recibido: Math.max(0, Number(qtyRecibido) || 0),
+  };
+}
+
+/**
+ * Escaneo en herramienta de compra: localiza el producto (código / nombre único),
+ * lo agrega a `lineas` si faltaba e incrementa qty_pedido o qty_recibido.
+ *
+ * @param {'pedido'|'recepcion'|'entrega'} modo
+ * @returns {{ ok: boolean, lineas: array, lineaId?: string, agregada?: boolean, error?: string, ambiguo?: boolean }}
+ */
+export function aplicarEscaneoLineasCompra(lineas, inventario, codigoRaw, {
+  modo = 'recepcion',
+  qty = 1,
+  costoCajaCero = false,
+  costoEst = 0,
+  sugerido = 0,
+  vendido14 = 0,
+} = {}) {
+  const codigo = String(codigoRaw || '').trim();
+  if (!codigo) return { ok: false, lineas: lineas || [], error: 'sin_codigo' };
+
+  const delta = Math.max(1, Math.floor(Number(qty) || 1));
+  const qtyKey = modo === 'recepcion' ? 'qty_recibido' : 'qty_pedido';
+
+  const porId = (lineas || []).find((l) => String(l.id) === codigo);
+  if (porId) {
+    const next = (lineas || []).map((l) => (
+      String(l.id) === String(porId.id)
+        ? { ...l, [qtyKey]: (Number(l[qtyKey]) || 0) + delta }
+        : l
+    ));
+    return { ok: true, lineas: next, lineaId: String(porId.id), agregada: false };
+  }
+
+  const { producto, ambiguo } = buscarProductoInventario(inventario, codigo);
+  if (ambiguo) {
+    return { ok: false, lineas: lineas || [], ambiguo: true, error: 'ambiguo' };
+  }
+  if (!producto) {
+    return { ok: false, lineas: lineas || [], error: 'no_encontrado' };
+  }
+
+  const existente = (lineas || []).find((l) => String(l.id) === String(producto.id));
+  if (existente) {
+    const next = (lineas || []).map((l) => (
+      String(l.id) === String(producto.id)
+        ? { ...l, [qtyKey]: (Number(l[qtyKey]) || 0) + delta }
+        : l
+    ));
+    return { ok: true, lineas: next, lineaId: String(producto.id), agregada: false };
+  }
+
+  const nueva = lineaHerramientaDesdeProducto(producto, {
+    qtyPedido: qtyKey === 'qty_pedido' ? delta : 0,
+    qtyRecibido: qtyKey === 'qty_recibido' ? delta : 0,
+    costoEst: costoCajaCero ? 0 : costoEst,
+    sugerido,
+    vendido14,
+  });
+  return {
+    ok: true,
+    lineas: [...(lineas || []), nueva],
+    lineaId: String(producto.id),
+    agregada: true,
+  };
+}
+
 export function lineasParaInventario(lineas) {
   return (lineas || [])
     .filter((l) => Number(l.qty) > 0)
