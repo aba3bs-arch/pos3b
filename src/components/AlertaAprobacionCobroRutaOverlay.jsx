@@ -8,6 +8,8 @@ import InputPin from './InputPin.jsx';
 import PortalFlotante from './PortalFlotante.jsx';
 
 const INTERVALO_MS = 20_000;
+/** Con la app en segundo plano el push es la vía principal; el polling lento es respaldo. */
+const INTERVALO_OCULTO_MS = 45_000;
 
 /**
  * Aviso al vendedor de ruta: el cajero quiere cobrar un crédito que él recolectará.
@@ -66,11 +68,16 @@ export default function AlertaAprobacionCobroRutaOverlay({ supabase, user, sesio
   useEffect(() => {
     void cargar();
     if (!aliases.length || !supabase) return undefined;
+    let ultimoTick = 0;
     const t = setInterval(() => {
-      // Con la app en segundo plano el push es la vía principal; al volver se refresca.
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const oculta = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+      const ahora = Date.now();
+      // Visible: cada 20s. Oculta: cada 45s (respaldo si el push no llegó).
+      const minGap = oculta ? INTERVALO_OCULTO_MS : INTERVALO_MS;
+      if (ahora - ultimoTick < minGap - 500) return;
+      ultimoTick = ahora;
       void cargar();
-    }, INTERVALO_MS);
+    }, 5_000);
     const alVolver = () => { if (document.visibilityState === 'visible') void cargar(); };
     document.addEventListener('visibilitychange', alVolver);
     const onEvt = () => void cargar();

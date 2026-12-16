@@ -306,13 +306,14 @@ export default function CobranzaRuta({ supabase, user, sucursal, embedded = fals
     return Math.round(n * 100) / 100;
   }, [montoPagarStr]);
 
-  // Firma de la selección: solo al marcar/desmarcar se propone el total.
-  // Si el cajero edita el Monto (parcial), no lo pisamos en cada refresh.
+  // Firma solo por IDs marcados: al marcar/desmarcar se propone el total.
+  // No incluir totalFoliosSel: un refresh/sync que cambie montos no debe pisar
+  // la cantidad fija que el cajero ya escribió.
   const seleccionFirma = useMemo(
     () => (idsSeleccionados.length
-      ? `${idsSeleccionados.map(String).sort().join(',')}|${totalFoliosSel}`
+      ? idsSeleccionados.map(String).sort().join(',')
       : ''),
-    [idsSeleccionados, totalFoliosSel],
+    [idsSeleccionados],
   );
   const seleccionFirmaPrev = useRef('');
   useEffect(() => {
