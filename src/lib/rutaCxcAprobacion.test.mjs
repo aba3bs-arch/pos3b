@@ -204,9 +204,34 @@ test('solicitar: otra sucursal, monto excesivo, Recolecciones y mezcla', async (
   const base = { sucursal: 'FUSION', cajeroUser: cajero };
   assert.match((await solicitarCobroCreditos(db, { ...base, movimientoIds: ['o'], monto: 10 }, deps)).error, /no pertenecen/);
   assert.equal((await solicitarCobroCreditos(db, { ...base, movimientoIds: ['a'], monto: 500 }, deps)).ok, false);
-  assert.deepEqual(await solicitarCobroCreditos(db, { ...base, movimientoIds: ['r'], monto: 40 }, deps), { ok: true, modo: 'directo' });
+  const directo = await solicitarCobroCreditos(db, { ...base, movimientoIds: ['r'], monto: 40 }, deps);
+  assert.equal(directo.ok, true);
+  assert.equal(directo.modo, 'directo');
+  assert.deepEqual(directo.movimientoIds, ['r']);
+  assert.equal(directo.monto, 40);
   assert.match((await solicitarCobroCreditos(db, { ...base, movimientoIds: ['a', 'r'], monto: 140 }, deps)).error, /por separado/);
   assert.equal(db.t.ruta_cxc_aprobaciones.length, 0);
+});
+
+test('solicitar: monto que coincide con un folio solo incluye ese en la solicitud', async () => {
+  const db = dbEnMemoria({
+    ruta_cxc_movimientos: [
+      cargo('viejo', 45, { created_at: '2026-01-01T10:00:00Z' }),
+      cargo('medio', 2897, { created_at: '2026-01-02T10:00:00Z' }),
+      cargo('exacto', 320, { created_at: '2026-01-03T10:00:00Z' }),
+    ],
+  });
+  const r = await solicitarCobroCreditos(db, {
+    movimientoIds: ['viejo', 'medio', 'exacto'], monto: 320, sucursal: 'FUSION', cajeroUser: cajero,
+  }, {
+    resolverVendedores: resolver({ viejo: luis, medio: luis, exacto: luis }),
+    avisar: async () => ({ ok: true }),
+  });
+  assert.equal(r.ok, true);
+  assert.equal(r.solicitudes.length, 1);
+  assert.deepEqual(r.solicitudes[0].movimiento_ids, ['exacto']);
+  assert.equal(r.solicitudes[0].monto, 320);
+  assert.equal(r.solicitudes[0].parcial, false);
 });
 
 test('solicitar: sin la tabla pide ejecutar el SQL', async () => {

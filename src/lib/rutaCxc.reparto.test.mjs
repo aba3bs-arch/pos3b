@@ -62,6 +62,35 @@ function cargo(id, monto, created_at) {
     [['f1', 700, false], ['f2', 300, true]],
   );
   assert.equal(r.montoAplicado, 1000);
+  assert.equal(r.modo, 'fifo_parcial');
+}
+
+// Si el monto coincide con un solo folio (aunque no sea el más viejo), se cobra ese.
+{
+  const r = repartirMontoEntreCargos([
+    cargo('viejo', 45, '2026-01-01T10:00:00Z'),
+    cargo('medio', 2897, '2026-01-02T10:00:00Z'),
+    cargo('exacto', 320, '2026-01-03T10:00:00Z'),
+  ], 320);
+  assert.equal(r.ok, true);
+  assert.equal(r.modo, 'folio_exacto');
+  assert.equal(r.partes.length, 1);
+  assert.equal(r.partes[0].cargo.id, 'exacto');
+  assert.equal(r.partes[0].monto, 320);
+  assert.equal(r.partes[0].parcial, false);
+}
+
+// Dos folios con el mismo monto: no hay coincidencia única → FIFO.
+{
+  const r = repartirMontoEntreCargos([
+    cargo('a', 100, '2026-01-01T10:00:00Z'),
+    cargo('b', 100, '2026-01-02T10:00:00Z'),
+    cargo('c', 50, '2026-01-03T10:00:00Z'),
+  ], 100);
+  assert.equal(r.ok, true);
+  assert.equal(r.modo, 'fifo');
+  assert.equal(r.partes.length, 1);
+  assert.equal(r.partes[0].cargo.id, 'a');
 }
 
 assert.equal(puedeEliminarCreditosRuta('Administrador'), true);
