@@ -21,6 +21,7 @@ import {
   leerCarritoVenta,
   limpiarCarritoVenta,
 } from '../lib/carritoVentaPersistencia.js';
+import { marcarCobroEnCurso } from '../lib/cobroEnCurso.js';
 import { encolarVentaOffline, esErrorDeRed } from '../lib/ventasOffline.js';
 import {
   esMetodoTarjeta,
@@ -180,6 +181,11 @@ export default function Ventas({
     const t = setTimeout(() => setAvisoEscanerRemoto(''), 3500);
     return () => clearTimeout(t);
   }, [avisoEscanerRemoto]);
+
+  useEffect(() => {
+    marcarCobroEnCurso(mostrarCobro || finalizando || Boolean(resultadoVenta));
+    return () => marcarCobroEnCurso(false);
+  }, [mostrarCobro, finalizando, resultadoVenta]);
 
   useEffect(() => {
     if (mostrarCobro) {

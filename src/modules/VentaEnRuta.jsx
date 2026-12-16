@@ -49,6 +49,7 @@ import {
   leerCarritoPosRuta,
   limpiarCarritoPosRuta,
 } from '../lib/carritoPosRutaPersistencia.js';
+import { marcarCobroEnCurso } from '../lib/cobroEnCurso.js';
 import {
   subcomandosVentaRutaVisibles,
   puedeAccionVentaRuta,
@@ -1926,6 +1927,11 @@ function VistaPos({ supabase, user, vendedorSesion, productoPorId, inventario, s
   const [montoCredito, setMontoCredito] = useState('');
   const [guardando, setGuardando] = useState(false);
   const [tickCamion, setTickCamion] = useState(0);
+
+  useEffect(() => {
+    marcarCobroEnCurso(mostrarCobro || guardando);
+    return () => marcarCobroEnCurso(false);
+  }, [mostrarCobro, guardando]);
   const [lastAddedId, setLastAddedId] = useState('');
   const carritoRef = useRef(carrito);
   const clienteKeyRef = useRef(clienteKey);
