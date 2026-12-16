@@ -765,9 +765,11 @@ export async function verificarPinCajero(supabase, pin, sucursal) {
 }
 
 /**
- * Reparte un monto a pagar entre cargos pendientes (FIFO por fecha).
- * Permite pago parcial del último cargo tocado.
- * @returns {{ ok: true, partes: Array<{ cargo: object, monto: number, parcial: boolean }> } | { ok: false, error: string }}
+ * Reparte un monto fijo del cajero entre cargos pendientes.
+ * 1) Si el monto coincide con exactamente un folio marcado → solo ese folio (gasto de uno).
+ * 2) Si no, FIFO por fecha: liquida folios completos y el último puede quedar con saldo
+ *    (varios gastos, uno por cada folio tocado; el remanente sigue pendiente).
+ * @returns {{ ok: true, partes: Array<{ cargo: object, monto: number, parcial: boolean }>, modo?: string } | { ok: false, error: string }}
  */
 export function repartirMontoEntreCargos(cargos, montoPagar) {
   const totalDisp = round2(
@@ -778,6 +780,19 @@ export function repartirMontoEntreCargos(cargos, montoPagar) {
   if (!(totalDisp > 0)) return { ok: false, error: 'No hay créditos pendientes en la selección.' };
   if (monto > totalDisp + 0.001) {
     return { ok: false, error: `El monto no puede superar el acumulado (${totalDisp.toFixed(2)}).` };
+  }
+
+  // Coincidencia exacta con un solo folio: el cajero escribió esa cantidad a propósito.
+  const exactos = (cargos || []).filter((c) => Math.abs(round2(c.monto) - monto) < 0.001);
+  if (exactos.length === 1) {
+    const cargo = exactos[0];
+    return {
+      ok: true,
+      partes: [{ cargo, monto: round2(cargo.monto), parcial: false }],
+      montoAplicado: round2(cargo.monto),
+      totalDisponible: totalDisp,
+      modo: 'folio_exacto',
+    };
   }
 
   const orden = [...(cargos || [])].sort(
@@ -796,7 +811,13 @@ export function repartirMontoEntreCargos(cargos, montoPagar) {
     resto = round2(resto - aplica);
   }
   if (!partes.length) return { ok: false, error: 'No se pudo aplicar el monto a ningún crédito.' };
-  return { ok: true, partes, montoAplicado: round2(monto - resto), totalDisponible: totalDisp };
+  return {
+    ok: true,
+    partes,
+    montoAplicado: round2(monto - resto),
+    totalDisponible: totalDisp,
+    modo: partes.some((p) => p.parcial) ? 'fifo_parcial' : 'fifo',
+  };
 }
 
 /**

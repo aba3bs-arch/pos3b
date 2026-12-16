@@ -174,7 +174,7 @@ const GUIAS = [
       ['cobranza', 6], ['credito', 3], ['creditos', 3], ['cobrar credito', 6], ['cobro de credito', 6], ['pagar folios', 5], ['solicitar cobro', 5], ['pin cajero', 4],
       ['repartidor', 2], ['por pagar', 3],
     ],
-    texto: 'Cobranza · créditos ruta: abre Cobranza, captura tu PIN cajero → «Abrir con PIN». Abre la tienda (▸), marca los folios a pagar (o «Marcar todos»). El Monto se llena con el total marcado: bájalo si solo vas a cobrar una parte (abono parcial FIFO) y pulsa «Solicitar cobro $…». El vendedor de ruta recibe el aviso y el pago se registra cuando lo aprueba con su PIN; sigue el estado en «Solicitudes de cobro» (Esperando al vendedor, Aprobada y cobrada, Rechazada).',
+    texto: 'Cobranza · créditos ruta: abre Cobranza, captura tu PIN cajero → «Abrir con PIN». Abre la tienda (▸), marca los folios a pagar (o «Marcar todos»). En Monto anota la cantidad fija a cobrar (a tu criterio). Si esa cantidad coincide con un solo folio, se registra ese folio en gastos; si abarca dos (sin pasar del total marcado), uno puede quedar con saldo y el gasto registra ambos. Pulsa «Solicitar cobro $…». El vendedor de ruta recibe el aviso y el pago se registra cuando lo aprueba con su PIN; sigue el estado en «Solicitudes de cobro».',
   },
   {
     id: 'compras',

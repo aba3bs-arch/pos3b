@@ -28,7 +28,8 @@ import {
  * - Una fila / cuenta por tienda (nunca mezclar sucursales).
  * - Al tocar una tienda se despliegan sus folios.
  * - Solo se selecciona y paga UNA tienda a la vez.
- * - Se pueden marcar folios concretos y/o pagar un monto parcial (FIFO).
+ * - Se pueden marcar folios y cobrar un monto fijo a criterio del cajero
+ *   (si coincide con un folio → ese; si no → FIFO y el último puede quedar con saldo).
  * - Administrador puede eliminar créditos por error.
  * - Al pagar el cajero SOLICITA el cobro; el vendedor de ruta lo aprueba con su PIN y
  *   entonces se registra: gasto abarrotes + efectivo a tránsito (recolección reusa la ficha).
@@ -412,16 +413,24 @@ export default function CobranzaRuta({ supabase, user, sucursal, embedded = fals
         `${omitidos} folio(s) ya están en aprobación y se omitirán.\n`
         + `Se solicitará el cobro de ${idsLibres.length} folio(s) por ${fmtMonto(monto)}. ¿Continuar?`,
       )) return;
-    } else if (!confirm(
-      `¿Solicitar el cobro de ${fmtMonto(monto)} de ${grupoSel.label}?\n`
-      + `${idsLibres.length} folio(s) marcado(s) · ${fmtMonto(totalLibres)}`
-      + (monto < totalLibres - 0.001
-        ? `\nParcial FIFO: se descuenta ${fmtMonto(monto)} y queda ${fmtMonto(Math.round((totalLibres - monto) * 100) / 100)} en los folios.`
-        : '')
-      + `\nSaldo tienda ${fmtMonto(totalTienda)}\n\n`
-      + 'El vendedor de ruta recibirá un aviso y debe aprobarlo con su PIN. '
-      + 'Hasta entonces no se registra gasto, efectivo ni abono.',
-    )) return;
+    } else {
+      const exactosMarcados = itemsLibres.filter(
+        (m) => Math.abs((Number(m.monto) || 0) - monto) < 0.001,
+      );
+      const notaReparto = exactosMarcados.length === 1
+        ? `\nCoincide con un folio (${exactosMarcados[0].folio_venta || exactosMarcados[0].id}): se registra ese en gastos.`
+        : (monto < totalLibres - 0.001
+          ? `\nMonto fijo: se aplica a los folios en orden; puede quedar ${fmtMonto(Math.round((totalLibres - monto) * 100) / 100)} de saldo en el último tocado.`
+          : '');
+      if (!confirm(
+        `¿Solicitar el cobro de ${fmtMonto(monto)} de ${grupoSel.label}?\n`
+        + `${idsLibres.length} folio(s) marcado(s) · ${fmtMonto(totalLibres)}`
+        + notaReparto
+        + `\nSaldo tienda ${fmtMonto(totalTienda)}\n\n`
+        + 'El vendedor de ruta recibirá un aviso y debe aprobarlo con su PIN. '
+        + 'Hasta entonces no se registra gasto, efectivo ni abono.',
+      )) return;
+    }
     const firma = JSON.stringify([idsLibres.map(String).sort(), monto, grupoSel.id || sucActiva, cajero?.nombre]);
     if (solicitudPago.current?.firma !== firma) {
       solicitudPago.current = { firma, id: crypto.randomUUID() };
@@ -437,11 +446,13 @@ export default function CobranzaRuta({ supabase, user, sucursal, embedded = fals
       if (!sol.ok) {
         r = sol;
       } else if (sol.modo === 'directo') {
+        // Solo los folios que tocó el monto (exacto o FIFO); no todo lo marcado.
+        const idsPago = (sol.movimientoIds?.length ? sol.movimientoIds : idsLibres).map(String);
         r = await pagarCreditosRutaConPin(supabase, {
-          movimientoIds: idsLibres,
+          movimientoIds: idsPago,
           sucursal: sucPago,
           cajeroUser: cajero,
-          montoPagar: monto,
+          montoPagar: sol.monto != null ? sol.monto : monto,
           solicitudId: solicitudPago.current.id,
         });
       } else {
@@ -532,8 +543,8 @@ export default function CobranzaRuta({ supabase, user, sucursal, embedded = fals
         <p className="muted" style={{ margin: '0.35rem 0 0', fontSize: '0.85rem' }}>
           Cajero: <strong>{cajero.nombre || '—'}</strong>.
           {verTodasLasTiendas
-            ? ' Central: toca una tienda, marca 2 o 3 folios (o todos) y cóbralos juntos; baja el Monto solo si es abono parcial.'
-            : ` Créditos de ${tiendaLabelActiva || sucActiva}: marca 2 o 3 folios (o todos) y cóbralos juntos; baja el Monto solo si es abono parcial.`}
+            ? ' Central: toca una tienda, marca folios y anota en Monto la cantidad fija a cobrar. Si coincide con un folio, se liquida ese; si abarca dos, uno puede quedar con saldo.'
+            : ` Créditos de ${tiendaLabelActiva || sucActiva}: marca folios y anota en Monto la cantidad fija a cobrar. Si coincide con un folio, se liquida ese; si abarca dos, uno puede quedar con saldo.`}
           {puedeEliminar ? ' · Admin: puedes eliminar folios marcados por error.' : ''}
         </p>
       </div>
@@ -814,7 +825,7 @@ export default function CobranzaRuta({ supabase, user, sucursal, embedded = fals
               whiteSpace: 'nowrap',
               margin: 0,
             }}
-            title="Monto fijo a cobrar: se descuenta de los folios marcados en orden (FIFO). Ej. $1000 de $1200 deja $200 en el último folio."
+            title="Cantidad fija a criterio del cajero. Si iguala un folio marcado, se cobra ese folio. Si no, se descuenta en orden (el último puede quedar con saldo)."
           >
             Monto
             <input
@@ -826,9 +837,16 @@ export default function CobranzaRuta({ supabase, user, sucursal, embedded = fals
               value={montoPagarStr}
               disabled={!grupoSel || !idsSeleccionados.length || guardando}
               onChange={(e) => setMontoPagarStr(e.target.value)}
-              style={{ width: 110, padding: '0.28rem 0.4rem', fontSize: '0.85rem' }}
+              onFocus={(e) => e.target.select()}
+              style={{
+                width: 118,
+                padding: '0.28rem 0.4rem',
+                fontSize: '0.9rem',
+                fontWeight: 600,
+                borderColor: '#0f766e',
+              }}
               placeholder="0.00"
-              aria-label="Monto fijo a cobrar; se descuenta FIFO de los folios marcados"
+              aria-label="Monto fijo a cobrar a criterio del cajero"
             />
           </label>
 
@@ -850,8 +868,8 @@ export default function CobranzaRuta({ supabase, user, sucursal, embedded = fals
             style={{ flexShrink: 0 }}
             title={
               montoPagarNum > 0 && montoPagarNum < totalFoliosSel - 0.001
-                ? 'Cobro parcial: el resto de los folios marcados queda pendiente'
-                : undefined
+                ? 'Monto fijo menor al marcado: liquida folio(s) y puede dejar saldo en el último'
+                : 'Cobra la cantidad anotada en Monto'
             }
           >
             {guardando

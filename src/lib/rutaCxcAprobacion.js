@@ -298,13 +298,26 @@ export async function solicitarCobroCreditos(supabase, {
       return { ok: false, error: 'Los créditos no pertenecen a la sucursal seleccionada.' };
     }
     const deRecoleccion = cargos.filter(esCreditoDeRecoleccion);
-    if (deRecoleccion.length === cargos.length) return { ok: true, modo: 'directo' };
-    if (deRecoleccion.length) {
+    if (deRecoleccion.length && deRecoleccion.length !== cargos.length) {
       return { ok: false, error: 'Cobra por separado los créditos de Recolecciones y los de Venta en Ruta.' };
     }
 
+    // Valida y reparte el monto fijo (folio exacto o FIFO con remanente) antes de
+    // pedir PIN o de cobrar directo en Recolecciones.
     const reparto = repartirMontoEntreCargos(cargos, monto);
     if (!reparto.ok) return reparto;
+    const idsAplicar = reparto.partes.map((p) => String(p.cargo.id));
+
+    if (deRecoleccion.length === cargos.length) {
+      return {
+        ok: true,
+        modo: 'directo',
+        movimientoIds: idsAplicar,
+        monto: reparto.montoAplicado,
+        parcial: reparto.partes.some((p) => p.parcial),
+        modoReparto: reparto.modo,
+      };
+    }
 
     const vendedorPorCargo = await resolverVendedores(supabase, reparto.partes.map((p) => p.cargo));
     const agrupado = agruparPartesPorVendedor(reparto.partes, vendedorPorCargo);
