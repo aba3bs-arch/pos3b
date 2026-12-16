@@ -131,22 +131,21 @@ export async function idsPushDestinatariosVendedor(supabase, { aliases = [], nom
   try {
     const aliasLista = [...ids];
     // Camión activo: repartidor_id (Panel RT) → usuario_id del POS suscrito al push.
+    // Matching en JS (normalizado): en BD a veces viene REP_Luis vs rep_luis y el .in() falla.
     if (aliasLista.length) {
-      const porRep = await supabase
+      const aliasSet = new Set(aliasLista);
+      const { data: camiones } = await supabase
         .from('ruta_camiones')
         .select('usuario_id, repartidor_id')
         .eq('activo', true)
-        .in('repartidor_id', aliasLista)
-        .limit(40);
-      const porUsu = await supabase
-        .from('ruta_camiones')
-        .select('usuario_id, repartidor_id')
-        .eq('activo', true)
-        .in('usuario_id', aliasLista)
-        .limit(40);
-      for (const c of [...(porRep.data || []), ...(porUsu.data || [])]) {
-        if (c?.usuario_id) addId(c.usuario_id);
-        if (c?.repartidor_id) addId(c.repartidor_id);
+        .limit(200);
+      for (const c of camiones || []) {
+        const rid = normalizarAliasVendedor(c?.repartidor_id);
+        const uid = normalizarAliasVendedor(c?.usuario_id);
+        if ((rid && aliasSet.has(rid)) || (uid && aliasSet.has(uid))) {
+          if (c?.usuario_id) addId(c.usuario_id);
+          if (c?.repartidor_id) addId(c.repartidor_id);
+        }
       }
     }
 

@@ -45,6 +45,22 @@ create policy ruta_cxc_aprob_acceso on public.ruta_cxc_aprobaciones
   for all to anon, authenticated using (true) with check (true);
 grant select, insert, update on public.ruta_cxc_aprobaciones to anon, authenticated;
 
+-- Realtime: el overlay del repartidor escucha INSERT/UPDATE sin esperar al polling.
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'ruta_cxc_aprobaciones'
+  ) then
+    alter publication supabase_realtime add table public.ruta_cxc_aprobaciones;
+  end if;
+exception when others then
+  raise notice 'No se pudo agregar ruta_cxc_aprobaciones a supabase_realtime: %', sqlerrm;
+end $$;
+
 do $$
 begin
   perform pg_notify('pgrst', 'reload schema');

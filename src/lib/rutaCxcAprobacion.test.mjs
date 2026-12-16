@@ -347,6 +347,19 @@ test('push: el camión enlaza repartidor Panel RT → usuario POS (recolector)',
   assert.equal(ids.includes('uuid-otro'), false);
 });
 
+test('push: camión con mayúsculas distintas igual enlaza al usuario POS', async () => {
+  const db = dbEnMemoria({
+    ruta_camiones: [
+      { id: 'cam1', activo: true, repartidor_id: 'REP_Luis', usuario_id: 'UUID-LUIS-POS' },
+    ],
+    usuarios: [
+      { id: 'UUID-LUIS-POS', nombre: 'Luis Pérez', rol: 'Repartidor', activo: true },
+    ],
+  });
+  const ids = await idsPushDestinatariosVendedor(db, { aliases: ['rep_luis'], nombre: 'Luis' });
+  assert.ok(ids.includes('uuid-luis-pos'), `case-insensitive camión → POS: ${ids.join(',')}`);
+});
+
 test('push: por nombre encuentra Repartidor aunque solo venga el id Panel RT', async () => {
   const db = dbEnMemoria({
     ruta_camiones: [],
