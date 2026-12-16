@@ -318,6 +318,27 @@ export function decidirGastoRecepcionCompra({ compra, totalTicket, venta = null 
 }
 
 /**
+ * Proveedor que queda al abrir la recepción.
+ * El pedido manda: si no trae proveedor (venta en ruta), no se conserva el que esté elegido en Compras.
+ */
+export function proveedorIdAlAbrirRecepcion(compra) {
+  const propio = compra?.proveedor_id;
+  return propio ? String(propio) : '';
+}
+
+/**
+ * Nombre para el gasto y el ticket.
+ * Una compra de venta en ruta no es entrega de Pepsi ni de otro proveedor de Compras,
+ * aunque ese nombre siga seleccionado en pantalla.
+ */
+export function etiquetaProveedorCompra(compra, proveedorSeleccionado = '') {
+  if (esCompraVentaEnRuta(compra)) return 'Venta en ruta';
+  const propio = String(compra?.proveedores?.nombre || '').trim();
+  if (propio) return propio;
+  return String(proveedorSeleccionado || '').trim();
+}
+
+/**
  * Arma el payload de gasto para el corte Abarrotes.
  * Incluye el folio CMP en comentario (y folios_inventario) para consolidación / Smoking.
  */
@@ -330,11 +351,9 @@ export function payloadGastoDesdeCompra({
   comentarioExtra = null,
 } = {}) {
   const esRuta = esCompraVentaEnRuta(compra);
-  const prov = String(
-    proveedorNombre
-    || compra?.proveedores?.nombre
-    || '',
-  ).trim();
+  const prov = esRuta
+    ? ''
+    : String(proveedorNombre || compra?.proveedores?.nombre || '').trim();
   const subcategoria = (prov || (esRuta ? 'VENTA EN RUTA' : 'MERCANCIA')).toUpperCase();
   const folio = String(folioCompra || '').trim();
   const partes = [
@@ -544,7 +563,9 @@ export function armarPayloadTicketRecepcion({
   }
   return {
     sucursal: sucursal || compra?.sucursal_id || null,
-    proveedor: proveedor || compra?.proveedores?.nombre || (esCompraVentaEnRuta(compra) ? 'Venta en ruta' : '—'),
+    proveedor: esCompraVentaEnRuta(compra)
+      ? 'Venta en ruta'
+      : (proveedor || compra?.proveedores?.nombre || '—'),
     folio: folioTicket || compra?.id || null,
     folioVenta: folioVr,
     folio_efectivo: folioEfectivo,

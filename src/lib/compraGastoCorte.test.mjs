@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {
   esCompraVentaEnRuta,
+  etiquetaProveedorCompra,
+  proveedorIdAlAbrirRecepcion,
   payloadGastoDesdeCompra,
   metodoPagoDesdeNotasCompra,
   folioVentaRutaDesdeNotas,
@@ -62,14 +64,48 @@ assert.match(ruta.comentario, /COMPRA VENTA EN RUTA/);
 assert.match(ruta.comentario, /CMP-5-ABCD1234/);
 assert.equal(ruta.usuario_nombre, 'Cajero');
 
-const conProv = payloadGastoDesdeCompra({
-  compra: { notas: 'Venta en ruta VR-1', proveedores: { nombre: 'Smoking Norte' } },
-  folioCompra: 'CMP-MAIN-FFFF0000',
-  totalTicket: 200,
-  proveedorNombre: 'Smoking Norte',
+// 3B6: al recibir la venta en ruta con Pepsi elegido en Compras, el gasto no queda de Pepsi.
+const pepsiEnPantalla = payloadGastoDesdeCompra({
+  compra: {
+    notas: 'Venta en ruta VR-MXPG17ME-E · Luis Enrique Mada Osuna · metodo efectivo',
+    proveedores: null,
+  },
+  folioCompra: 'CMP-6-2434A66E-E',
+  totalTicket: 780,
+  proveedorNombre: 'Pepsi',
+  usuarioNombre: 'Sandra Lourdes Martinez Galindo',
 });
-assert.equal(conProv.subcategoria, 'SMOKING NORTE');
-assert.match(conProv.comentario, /Smoking Norte/i);
+assert.equal(pepsiEnPantalla.categoria, 'PROVEEDORES');
+assert.equal(pepsiEnPantalla.subcategoria, 'VENTA EN RUTA');
+assert.equal(pepsiEnPantalla.comentario, 'COMPRA VENTA EN RUTA · CMP-6-2434A66E-E');
+assert.equal(pepsiEnPantalla.monto, 780);
+assert.doesNotMatch(pepsiEnPantalla.comentario, /pepsi/i);
+
+assert.equal(
+  etiquetaProveedorCompra(
+    { notas: 'Venta en ruta VR-MXPG17ME-E · metodo efectivo' },
+    'Pepsi',
+  ),
+  'Venta en ruta',
+);
+assert.equal(proveedorIdAlAbrirRecepcion({ proveedor_id: null }), '');
+assert.equal(proveedorIdAlAbrirRecepcion({ proveedor_id: 'pep-1' }), 'pep-1');
+assert.equal(
+  etiquetaProveedorCompra({ notas: 'Pedido semanal', proveedores: { nombre: 'Coca Cola' } }, 'Pepsi'),
+  'Coca Cola',
+);
+
+const ticketRuta = armarPayloadTicketRecepcion({
+  compra: {
+    notas: 'Venta en ruta VR-MXPG17ME-E · metodo efectivo',
+    sucursal_id: '3B6',
+  },
+  proveedor: 'Pepsi',
+  total: 780,
+  folio: 'CMP-6-2434A66E-E',
+});
+assert.equal(ticketRuta.proveedor, 'Venta en ruta');
+assert.equal(ticketRuta.esVentaRuta, true);
 
 const mayorista = payloadGastoDesdeCompra({
   compra: { notas: 'Pedido semanal' },

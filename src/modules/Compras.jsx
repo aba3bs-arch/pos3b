@@ -52,6 +52,9 @@ import { filtrarProveedoresPorAmbito, listarProveedoresPorAmbito } from '../lib/
 import {
   armarPayloadTicketRecepcionAsync,
   cargarGastoCompraACorteAbarrotes,
+  esCompraVentaEnRuta,
+  etiquetaProveedorCompra,
+  proveedorIdAlAbrirRecepcion,
 } from '../lib/compraGastoCorte.js';
 import { liberarCargosVentaRutaAlRecibir } from '../lib/ventaEnRuta.js';
 import {
@@ -1086,7 +1089,7 @@ export default function Compras({
 
   const abrirHerramientaRecepcion = (compra) => {
     if (!compra) return;
-    setProveedorId(compra.proveedor_id || proveedorId);
+    setProveedorId(proveedorIdAlAbrirRecepcion(compra));
     setCompraActiva(compra);
     setModoRecepcion(true);
     setModoEntregaDirecta(false);
@@ -1358,7 +1361,9 @@ export default function Compras({
       sucursal: compraActiva.sucursal_id || sucursal,
       folioCompra,
       totalTicket,
-      proveedorNombre: compraActiva.proveedores?.nombre || proveedorNombre,
+      proveedorNombre: esCompraVentaEnRuta(compraActiva)
+        ? ''
+        : (compraActiva.proveedores?.nombre || proveedorNombre),
       usuarioNombre: user?.nombre || null,
       rolActor: user?.rol || null,
     });
@@ -1401,7 +1406,7 @@ export default function Compras({
       { ...compraActiva, total: totalTicket, items, proveedores: compraActiva.proveedores },
       {
         sucursal,
-        proveedor: compraActiva.proveedores?.nombre || proveedorNombre,
+        proveedor: etiquetaProveedorCompra(compraActiva, proveedorNombre),
         items,
         total: totalTicket,
         folio: folioCompra,
@@ -2273,7 +2278,7 @@ export default function Compras({
                     onClick={() =>
                       imprimirPedidoCompra({
                         sucursal,
-                        proveedor: compraActiva?.proveedores?.nombre || proveedorNombre,
+                        proveedor: etiquetaProveedorCompra(compraActiva, proveedorNombre),
                         folio: compraActiva?.id,
                         notas: compraActiva?.notas || notasPedido,
                         items: (compraActiva?.items_pedido || lineas.filter((l) => Number(l.qty_pedido) > 0)).map((l) => ({
@@ -2302,7 +2307,7 @@ export default function Compras({
                     onClick={() =>
                       void imprimirTicketRecepcion(compraActiva, {
                         sucursal,
-                        proveedor: compraActiva?.proveedores?.nombre || proveedorNombre,
+                        proveedor: etiquetaProveedorCompra(compraActiva, proveedorNombre),
                         folio: compraActiva?.id,
                         items: lineas
                           .filter((l) => Number(l.qty_recibido) > 0)
@@ -2413,7 +2418,6 @@ export default function Compras({
                               className="btn btn-ghost"
                               style={{ fontSize: '0.8rem' }}
                               onClick={() => {
-                                setProveedorId(c.proveedor_id);
                                 setPestana('herramienta');
                                 abrirHerramientaRecepcion(c);
                               }}
@@ -2431,7 +2435,7 @@ export default function Compras({
                               onClick={() =>
                                 imprimirPedidoCompra({
                                   sucursal: c.sucursal_id || sucursal,
-                                  proveedor: c.proveedores?.nombre || '—',
+                                  proveedor: etiquetaProveedorCompra(c, '') || '—',
                                   folio: c.id,
                                   notas: c.notas,
                                   items: c.items_pedido || [],
@@ -2453,7 +2457,7 @@ export default function Compras({
                               onClick={() =>
                                 void imprimirTicketRecepcion(c, {
                                   sucursal: c.sucursal_id || sucursal,
-                                  proveedor: c.proveedores?.nombre || '—',
+                                  proveedor: etiquetaProveedorCompra(c, '') || '—',
                                   items: c.items,
                                   total: Number(c.total) || 0,
                                 })
