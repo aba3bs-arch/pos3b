@@ -408,21 +408,8 @@ export async function guardarCorte(supabase, corte, usuarioId = null) {
     id: cloudId || corte.id || `corte_${Date.now()}`,
     cloudId,
   });
-  let syncAbarrotes = null;
-  try {
-    const { sincronizarVentaAbarrotesDesdeCorteCaja } = await import('./corteCajaSyncAbarrotes.js');
-    syncAbarrotes = await sincronizarVentaAbarrotesDesdeCorteCaja(supabase, {
-      sucursal: corte.sucursal || corte.sucursal_id,
-      fecha: corte.fecha,
-      turnoId: corte.turno_id,
-      turnoNombre: corte.turno_nombre,
-      totalVentas: corte.totalVentas ?? corte.total_ventas,
-      electronico: corte.electronico,
-    });
-  } catch (err) {
-    syncAbarrotes = { ok: false, error: err?.message || String(err) };
-  }
-  return { ok: true, id: cloudId, local, syncAbarrotes };
+  // El corte de caja solo se guarda. La venta de Abarrotes sale del POS, en vivo.
+  return { ok: true, id: cloudId, local };
 }
 
 /**
@@ -485,36 +472,7 @@ export async function corregirCorte(supabase, corte, usuarioId = null, corteId =
     hora: new Date().toISOString(),
     corregido_at: new Date().toISOString(),
   });
-  let syncAbarrotes = null;
-  try {
-    const { sincronizarVentaAbarrotesDesdeCorteCaja, claveVentaPosCorteCaja } = await import('./corteCajaSyncAbarrotes.js');
-    const claveActual = claveVentaPosCorteCaja({
-      fecha: corte.fecha,
-      turnoId: corte.turno_id,
-      turnoNombre: corte.turno_nombre,
-    });
-    const clavesReemplazar = [];
-    if (corte.turno_id_original || corte.fecha_original) {
-      clavesReemplazar.push(claveVentaPosCorteCaja({
-        fecha: corte.fecha_original || corte.fecha,
-        turnoId: corte.turno_id_original || corte.turno_id,
-        turnoNombre: corte.turno_nombre_original || corte.turno_nombre,
-      }));
-    }
-    if (!clavesReemplazar.includes(claveActual)) clavesReemplazar.push(claveActual);
-    syncAbarrotes = await sincronizarVentaAbarrotesDesdeCorteCaja(supabase, {
-      sucursal: corte.sucursal || corte.sucursal_id,
-      fecha: corte.fecha,
-      turnoId: corte.turno_id,
-      turnoNombre: corte.turno_nombre,
-      totalVentas: corte.totalVentas ?? corte.total_ventas,
-      electronico: corte.electronico,
-      clavesReemplazar,
-    });
-  } catch (err) {
-    syncAbarrotes = { ok: false, error: err?.message || String(err) };
-  }
-  return { ok: true, id, local, corregido: true, syncAbarrotes };
+  return { ok: true, id, local, corregido: true };
 }
 
 export async function consultarCortes(supabase, opts = {}) {

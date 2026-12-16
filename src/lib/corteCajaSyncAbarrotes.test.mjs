@@ -5,6 +5,8 @@ import {
   aplicarVentaPosEnEstadoAbarrotes,
   aplicarAjusteRecargaMpEnVentaAbarrotes,
   aplicarVentaPosEnVivoEnEstado,
+  aplicarAportesVentaPosEnVivo,
+  clavesDeVentaAbierta,
   compactarMapaVentaPos,
   repararVentaPosEnEstado,
   mapaVentaPosDesdeCortes,
@@ -427,6 +429,27 @@ test('en vivo: no pisa captura manual de venta', () => {
   assert.equal(cambio, false);
   assert.equal(motivo, 'captura_manual');
   assert.equal(estado.venta, 900);
+});
+
+test('en vivo: el turno que sigue abierto se completa y el turno en curso se suma', () => {
+  const estado = {
+    venta: 249,
+    tarjeta: 0,
+    venta_pos_por_corte: { '2026-12-15|nocturno': 249 },
+  };
+  assert.deepEqual(
+    clavesDeVentaAbierta(estado, '2026-12-16|diurno'),
+    ['2026-12-15|nocturno', '2026-12-16|diurno'],
+  );
+  const { estado: next, cambio } = aplicarAportesVentaPosEnVivo(estado, [
+    { fecha: '2026-12-15', turnoId: 'nocturno', totalVentas: 1235, electronico: 39 },
+    { fecha: '2026-12-16', turnoId: 'diurno', totalVentas: 25, electronico: 0 },
+  ]);
+  assert.equal(cambio, true);
+  assert.equal(next.venta_pos_por_corte['2026-12-15|nocturno'], 1235);
+  assert.equal(next.venta_pos_por_corte['2026-12-16|diurno'], 25);
+  assert.equal(next.venta, 1260);
+  assert.equal(next.tarjeta, 39);
 });
 
 test('en vivo: turno ya cerrado en Abarrotes no regresa al abierto', () => {

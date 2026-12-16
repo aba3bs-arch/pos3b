@@ -678,6 +678,52 @@ export function aplicarVentaPosEnVivoEnEstado(estado = {}, aporte = {}, cierres 
   return { estado: next, cambio: true, clave, venta: next.venta };
 }
 
+/** Turnos que el corte abierto todavía no cerró, más el turno en curso. */
+export function clavesDeVentaAbierta(estado = {}, claveActual = '') {
+  const map = compactarMapaVentaPos(estado?.venta_pos_por_corte);
+  const out = Object.keys(map);
+  const actual = canonicalizarClaveVentaPos(claveActual);
+  if (actual && !out.includes(actual)) out.push(actual);
+  return out;
+}
+
+/**
+ * Aplica varios totales del POS (un turno cada uno).
+ * El turno en curso debe ir al final para que la tarjeta de un solo turno quede en ese electrónico.
+ */
+export function aplicarAportesVentaPosEnVivo(estado = {}, aportes = [], cierres = []) {
+  let actual = estado;
+  let cambio = false;
+  for (const aporte of aportes) {
+    if (!aporte || aporte.ok === false) continue;
+    const r = aplicarVentaPosEnVivoEnEstado(actual, aporte, cierres);
+    actual = r.estado;
+    if (r.motivo === 'captura_manual') {
+      return { estado: actual, cambio: false, motivo: 'captura_manual' };
+    }
+    if (r.cambio) cambio = true;
+  }
+  return { estado: actual, cambio, motivo: cambio ? null : 'sin_cambio' };
+}
+
+function turnoDeCatalogo(turnoId, turnos = []) {
+  const canon = turnoCanonVentaPos(turnoId, turnoId);
+  const found = (turnos || []).find((t) => turnoCanonVentaPos(t.id, t.nombre) === canon);
+  if (found?.hora_inicio && found?.hora_fin) return found;
+  if (canon === 'nocturno' || canon === 'noche') {
+    return { id: canon, nombre: 'Turno nocturno', hora_inicio: '19:00', hora_fin: '07:00' };
+  }
+  if (canon === 'tarde') {
+    return { id: 'tarde', nombre: 'Tarde', hora_inicio: '14:00', hora_fin: '22:00' };
+  }
+  if (canon === 'manana') {
+    return { id: 'manana', nombre: 'Mañana', hora_inicio: '06:00', hora_fin: '14:00' };
+  }
+  return { id: canon || 'diurno', nombre: 'Turno diurno', hora_inicio: '07:00', hora_fin: '19:00' };
+}
+
+export const EVENTO_VENTA_ABARROTES_VIVO = 'pos3b-abarrotes-venta-vivo';
+
 /**
  * Lee ventas del turno en curso y actualiza venta (+ tarjeta si aplica) del corte
  * Abarrotes abierto. Pensado para realtime/polling mientras la vista está abierta.
@@ -754,4 +800,86 @@ export async function sincronizarVentaAbarrotesDesdePosEnVivo(supabase, {
     clave: aplicado.clave,
     aporte,
   };
+}
+
+/**
+ * La venta del corte abierto sale del POS, no del corte de caja.
+ * Actualiza cada turno que sigue abierto y el turno en curso, con el Total sistema completo.
+ * Corre con cualquier pantalla de la sucursal abierta.
+ */
+export async function sincronizarVentaAbiertaDesdePos(supabase, { sucursal, persistir = true } = {}) {
+  if (!supabase || !sucursal) {
+    return { ok: false, skipped: true, error: 'Sin sucursal' };
+  }
+  let estadoBase = {};
+  let cierresBase = [];
+  try {
+    const { cargarEstadoCorte, listarCierresCorte } = await import('./corteContabilidad/store.js');
+    const cargado = await cargarEstadoCorte(supabase, sucursal, 'abarrotes');
+    if (cargado?.lecturaFallida) {
+      return { ok: false, error: cargado.error || 'No se pudo leer abarrotes' };
+    }
+    estadoBase = cargado?.estado || {};
+    const hist = await listarCierresCorte(supabase, sucursal, 'abarrotes', 20);
+    cierresBase = hist?.data || [];
+  } catch (err) {
+    return { ok: false, error: err?.message || String(err) };
+  }
+
+  const actual = await cargarAporteVentaPosEnVivo(supabase, { sucursal });
+  if (!actual?.ok) {
+    return { ok: false, skipped: !!actual?.skipped, error: actual?.error, estado: estadoBase };
+  }
+
+  let turnos = [];
+  try {
+    const { leerTurnos } = await import('./turnos.js');
+    turnos = leerTurnos(sucursal) || [];
+  } catch {
+    turnos = [];
+  }
+
+  const claveActual = claveVentaPosCorteCaja(actual);
+  const aportes = [];
+  for (const clave of clavesDeVentaAbierta(estadoBase, claveActual)) {
+    if (clave === claveActual) continue;
+    const { fecha, turnoId } = parseClaveVentaPos(clave);
+    if (!fecha) continue;
+    const ap = await cargarAporteVentaPosEnVivo(supabase, {
+      sucursal,
+      fecha,
+      turno: turnoDeCatalogo(turnoId, turnos),
+    });
+    if (ap?.ok) aportes.push(ap);
+  }
+  aportes.push(actual);
+
+  const aplicado = aplicarAportesVentaPosEnVivo(estadoBase, aportes, cierresBase);
+  if (!aplicado.cambio || !persistir) {
+    return {
+      ok: true,
+      cambio: !!aplicado.cambio,
+      motivo: aplicado.motivo,
+      estado: aplicado.estado,
+      venta: aplicado.estado?.venta,
+      aporte: actual,
+    };
+  }
+
+  try {
+    const { cargarEstadoCorte, guardarEstadoCorte } = await import('./corteContabilidad/store.js');
+    const fresco = await cargarEstadoCorte(supabase, sucursal, 'abarrotes');
+    const base = fresco?.lecturaFallida ? estadoBase : (fresco?.estado || estadoBase);
+    const otra = aplicarAportesVentaPosEnVivo(base, aportes, cierresBase);
+    if (!otra.cambio) {
+      return { ok: true, cambio: false, motivo: otra.motivo, estado: otra.estado, aporte: actual };
+    }
+    const guardado = await guardarEstadoCorte(supabase, sucursal, 'abarrotes', otra.estado);
+    if (!guardado?.ok) {
+      return { ok: false, error: guardado?.error || 'No se pudo guardar venta en vivo', estado: otra.estado };
+    }
+    return { ok: true, cambio: true, estado: otra.estado, venta: otra.estado.venta, aporte: actual };
+  } catch (err) {
+    return { ok: false, error: err?.message || String(err), estado: aplicado.estado };
+  }
 }
