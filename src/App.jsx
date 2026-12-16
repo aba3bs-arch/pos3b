@@ -160,6 +160,7 @@ import AlertaExtensionTurnoOverlay from './components/AlertaExtensionTurnoOverla
 import AlertaPrestamoOverlay from './components/AlertaPrestamoOverlay.jsx';
 import AlertaAsaltoOverlay from './components/AlertaAsaltoOverlay.jsx';
 import ActualizacionPendienteOverlay from './components/ActualizacionPendienteOverlay.jsx';
+import VentaAbarrotesEnVivo from './components/VentaAbarrotesEnVivo.jsx';
 import ReleaseAvisoOverlay from './components/ReleaseAvisoOverlay.jsx';
 import SelectorSucursal from './components/SelectorSucursal.jsx';
 import { usePresenciaSucursales } from './hooks/usePresenciaSucursales.js';
@@ -2204,6 +2205,7 @@ function App() {
         </div>
         {user ? <ReleaseAvisoOverlay user={user} /> : null}
         {user ? <ActualizacionPendienteOverlay /> : null}
+        {user && sucursal ? <VentaAbarrotesEnVivo supabase={supabase} sucursal={sucursal} /> : null}
         <AnuncioPosOverlay supabase={supabase} onIrVentas={() => irAModulo('Ventas')} />
         {user && !user.esCtMovil ? (
           <AlertaConsumoLimiteOverlay supabase={supabase} user={user} />

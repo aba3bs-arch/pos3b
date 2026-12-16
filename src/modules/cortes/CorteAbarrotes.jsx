@@ -79,9 +79,20 @@ export default function CorteAbarrotes({ supabase, sucursal, user }) {
   const [recargasPosDetalle, setRecargasPosDetalle] = useState([]);
   const [cargandoCandado, setCargandoCandado] = useState(false);
 
+  const ventaPosAlCierre = async () => {
+    try {
+      const { sincronizarVentaAbiertaDesdePos } = await import('../../lib/corteCajaSyncAbarrotes.js');
+      return await sincronizarVentaAbiertaDesdePos(supabase, { sucursal, persistir: true });
+    } catch (err) {
+      console.warn('[abarrotes-venta-vivo]', err);
+      return null;
+    }
+  };
+
   const abrirCandadoCierre = async () => {
     const f = estado.folio || folio;
     if (!f?.trim()) return alert('Capture el folio de abarrotes.');
+    await ventaPosAlCierre();
     setCargandoCandado(true);
     try {
       // Periodo del corte (días completos): evita ver solo $30 de un turno
@@ -114,7 +125,14 @@ export default function CorteAbarrotes({ supabase, sucursal, user }) {
       const f = estado.folio || folio;
       let recargasMp = candado?.recargas_mp || null;
       let gastosPreview = gastos;
-      let estadoCierre = { ...estado };
+      const vivo = await ventaPosAlCierre();
+      const ventaLista = vivo?.ok && vivo.estado ? vivo.estado : estado;
+      let estadoCierre = {
+        ...estado,
+        venta: ventaLista.venta,
+        tarjeta: ventaLista.tarjeta,
+        venta_pos_por_corte: ventaLista.venta_pos_por_corte,
+      };
       const montoVentaMp = Number(candado?.montoVenta) > 0.009 ? Number(candado.montoVenta) : 0;
       const conFaltante = Number(candado?.faltante) > 0.009;
       // Opción 1 (solo venta) u opción 2 (faltante): ambas registran la recarga en POS
@@ -227,6 +245,7 @@ export default function CorteAbarrotes({ supabase, sucursal, user }) {
           : {}),
       });
       if (res?.ok) {
+        await ventaPosAlCierre();
         imprimirCorteContabilidad(
           datosImpresionCorteActual({
             modulo: 'abarrotes',
@@ -311,7 +330,7 @@ export default function CorteAbarrotes({ supabase, sucursal, user }) {
           <div>
             <h3 style={{ margin: 0, color: COLOR }}>Corte Abarrotes</h3>
             <p className="muted" style={{ margin: '0.25rem 0 0', fontSize: '0.85rem' }}>
-              Venta = Total sistema en vivo del turno (+ ajuste candado MP al cerrar) · {turno}
+              Venta = Total sistema del POS, en vivo (+ ajuste candado MP al cerrar) · {turno}
             </p>
           </div>
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
@@ -377,7 +396,7 @@ export default function CorteAbarrotes({ supabase, sucursal, user }) {
                   value={estado[key] ?? 0}
                   readOnly={!editable}
                   title={key === 'venta' && !editable
-                    ? 'Se actualiza en vivo con las ventas del turno (Total sistema); también al guardar/corregir Corte de caja'
+                    ? 'Se actualiza sola con las ventas del POS. Al cerrar el corte ya está el total del turno.'
                     : undefined}
                   onFocus={editable ? (e) => e.target.select() : undefined}
                   onChange={(e) => patchEstado({ [key]: e.target.value })}
