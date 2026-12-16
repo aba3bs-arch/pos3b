@@ -43,7 +43,7 @@ export function posponerActualizacion(minutos = 60) {
   }
 }
 
-function estaPospuesta() {
+export function actualizacionPospuesta() {
   try {
     const hasta = Number(sessionStorage.getItem(LS_POSPUESTO) || 0);
     return hasta > Date.now();
@@ -64,10 +64,6 @@ function urlVersionJson() {
  */
 export async function checarActualizacionApp() {
   // En dev también avisamos si hay version.json distinto (útil en preview).
-  if (estaPospuesta()) {
-    return { pendiente: false, motivo: 'pospuesta' };
-  }
-
   const actual = buildActual();
   let remota = null;
   try {
@@ -119,6 +115,102 @@ export async function aplicarActualizacionApp(remota) {
   const url = new URL(window.location.href);
   url.searchParams.set('_upd', String(Date.now()));
   window.location.replace(url.toString());
+}
+
+/**
+ * Qué hacer con un build nuevo.
+ * El administrador principal lo suelta. Sucursales y los demás administradores
+ * lo toman solos. Si hay un cobro abierto, se espera a que termine.
+ *
+ * @returns {{ accion: 'nada'|'pedir_aplicar'|'esperar_principal'|'esperar_cobro'|'aplicar' }}
+ */
+export function decidirActualizacion({
+  buildLocal = '',
+  buildRemoto = '',
+  buildLiberado = '',
+  sinLiberacion = false,
+  esPrincipal = false,
+  cobroEnCurso = false,
+  enDesarrollo = false,
+} = {}) {
+  const remoto = String(buildRemoto || '').trim();
+  const local = String(buildLocal || '').trim();
+  const liberado = String(buildLiberado || '').trim();
+  if (!remoto) return { accion: 'nada' };
+  if (local && local === remoto) return { accion: 'nada' };
+  if (enDesarrollo) return { accion: 'nada' };
+  if (sinLiberacion || liberado !== remoto) {
+    return { accion: esPrincipal ? 'pedir_aplicar' : 'esperar_principal' };
+  }
+  if (cobroEnCurso) return { accion: 'esperar_cobro' };
+  return { accion: 'aplicar' };
+}
+
+function faltaLiberacion(error) {
+  const msg = String(error?.message || error || '').toLowerCase();
+  return error?.code === '42P01'
+    || error?.code === '42703'
+    || error?.code === 'PGRST204'
+    || msg.includes('app_build_liberado')
+    || msg.includes('pos_config')
+    || (msg.includes('schema cache') && msg.includes('app_build'));
+}
+
+/** Build que el administrador principal ya soltó para todas las sesiones. */
+export async function leerBuildLiberado(supabase) {
+  if (!supabase) return { buildId: '', sinLiberacion: true };
+  const { data, error } = await supabase
+    .from('pos_config')
+    .select('app_build_liberado')
+    .eq('id', 'global')
+    .maybeSingle();
+  if (error) {
+    if (faltaLiberacion(error)) return { buildId: '', sinLiberacion: true, error: error.message };
+    return { buildId: '', sinLiberacion: true, error: error.message };
+  }
+  return { buildId: String(data?.app_build_liberado || '').trim(), sinLiberacion: false };
+}
+
+/** El administrador principal suelta este build. Las demás sesiones lo toman solas. */
+export async function liberarBuild(supabase, buildId, nombre = '') {
+  const id = String(buildId || '').trim();
+  if (!supabase || !id) return { ok: false, error: 'Sin actualización para soltar' };
+  const patch = {
+    app_build_liberado: id,
+    app_build_liberado_at: new Date().toISOString(),
+    app_build_liberado_por: String(nombre || '').trim() || 'Administrador principal',
+  };
+  const { data, error } = await supabase
+    .from('pos_config')
+    .update(patch)
+    .eq('id', 'global')
+    .select('id');
+  if (error) {
+    if (faltaLiberacion(error)) {
+      return {
+        ok: false,
+        sinLiberacion: true,
+        error: 'Falta preparar Supabase. Ejecuta supabase/fix_app_actualizacion_liberada.sql y vuelve a aplicar.',
+      };
+    }
+    return { ok: false, error: error.message };
+  }
+  if (!data?.length) {
+    return {
+      ok: false,
+      sinLiberacion: true,
+      error: 'No está la configuración global. Ejecuta supabase/fix_app_actualizacion_liberada.sql y vuelve a aplicar.',
+    };
+  }
+  return { ok: true, buildId: id };
+}
+
+export function enDesarrolloLocal() {
+  try {
+    return Boolean(import.meta.env?.DEV);
+  } catch {
+    return false;
+  }
 }
 
 export function emitirChequeoActualizacion() {

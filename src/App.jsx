@@ -2204,7 +2204,7 @@ function App() {
           {vista === 'Ayuda' && <Ayuda user={user} />}
         </div>
         {user ? <ReleaseAvisoOverlay user={user} /> : null}
-        {user ? <ActualizacionPendienteOverlay /> : null}
+        {user ? <ActualizacionPendienteOverlay user={user} supabase={supabase} /> : null}
         {user && sucursal ? <VentaAbarrotesEnVivo supabase={supabase} sucursal={sucursal} /> : null}
         <AnuncioPosOverlay supabase={supabase} onIrVentas={() => irAModulo('Ventas')} />
         {user && !user.esCtMovil ? (
