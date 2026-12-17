@@ -577,3 +577,21 @@ test('turno a entregar: la venta del saliente llena Venta total (no el diurno en
   assert.equal(estado.tarjeta, 120);
   assert.equal(estado.venta_pos_por_corte['2026-12-16|nocturno'], 2450);
 });
+
+test('3B10 contaminada: quitar diurno $21 y poner venta del saliente', () => {
+  const contaminada = {
+    venta: 21,
+    tarjeta: 0,
+    _abarrotes_vivo_en_curso: true,
+    turno_sesion: { id: 'diurno', nombre: 'Turno diurno' },
+    venta_pos_por_corte: { '2026-12-17|diurno': 21 },
+  };
+  const sinDiurno = estadoSinClaveVentaPos(contaminada, '2026-12-17|diurno').estado;
+  const next = aplicarVentaPosEnEstadoAbarrotes(sinDiurno, {
+    clave: '2026-12-16|nocturno',
+    totalVentas: 1890,
+  });
+  assert.equal(next.venta_pos_por_corte['2026-12-17|diurno'], undefined);
+  assert.equal(next.venta_pos_por_corte['2026-12-16|nocturno'], 1890);
+  assert.equal(next.venta, 1890);
+});
