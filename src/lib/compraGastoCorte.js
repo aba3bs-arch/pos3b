@@ -330,12 +330,19 @@ export function payloadGastoDesdeCompra({
   comentarioExtra = null,
 } = {}) {
   const esRuta = esCompraVentaEnRuta(compra);
-  const prov = String(
-    proveedorNombre
-    || compra?.proveedores?.nombre
-    || '',
-  ).trim();
-  const subcategoria = (prov || (esRuta ? 'VENTA EN RUTA' : 'MERCANCIA')).toUpperCase();
+  // Venta en ruta: siempre «VENTA EN RUTA». Un proveedor previo en Compras
+  // (p. ej. Smoking) no debe colarse: si sub/comentario dicen Smoking, el
+  // sustento rechaza el folio CMP de ruta y el gasto no se guarda.
+  const prov = esRuta
+    ? ''
+    : String(
+      proveedorNombre
+      || compra?.proveedores?.nombre
+      || '',
+    ).trim();
+  const subcategoria = esRuta
+    ? 'VENTA EN RUTA'
+    : (prov || 'MERCANCIA').toUpperCase();
   const folio = String(folioCompra || '').trim();
   const partes = [
     esRuta ? 'COMPRA VENTA EN RUTA' : 'COMPRA RECIBIDA',
