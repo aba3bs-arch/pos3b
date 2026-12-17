@@ -19,6 +19,7 @@ import {
   aplicarPendienteEnEstadoAbierto,
   tarjetaPendientePorCorteCaja,
   decidirVivoEnCursoAbarrotes,
+  fusionarVentaPosSobreFresco,
 } from './corteCajaSyncAbarrotes.js';
 
 test('clave estable por fecha y turno', () => {
@@ -635,6 +636,38 @@ test('tras cerrar: flag + saliente ya cerrado → vivo del turno en curso', () =
   );
 });
 
+test('tras cerrar diurno: flag + diurno cerrado → vivo del nocturno (ambas direcciones)', () => {
+  const cierres = [{
+    folio: 'AB-288',
+    created_at: '2026-12-18T02:10:00Z',
+    turno: 'Turno diurno',
+    detalle: {
+      tipo_cierre: 'cierre_operativo',
+      venta: 2200,
+      venta_pos_por_corte: { '2026-12-17|diurno': 2200 },
+    },
+  }];
+  // Clave correcta (fecha del diurno = 17). Con fecha mal (18) fallaría.
+  assert.equal(
+    decidirVivoEnCursoAbarrotes({
+      flagVivoEnCurso: true,
+      claveEntrega: '2026-12-17|diurno',
+      claveClock: '2026-12-17|nocturno',
+      cierres,
+    }),
+    true,
+  );
+  assert.equal(
+    decidirVivoEnCursoAbarrotes({
+      flagVivoEnCurso: true,
+      claveEntrega: '2026-12-18|diurno',
+      claveClock: '2026-12-17|nocturno',
+      cierres,
+    }),
+    false,
+  );
+});
+
 test('3B10 sticky: flag true pero saliente aún no cerrado → forzar entrega', () => {
   assert.equal(
     decidirVivoEnCursoAbarrotes({
@@ -670,4 +703,40 @@ test('permitirTurnoEnCurso (path de cierre) siempre permite vivo', () => {
     }),
     true,
   );
+});
+
+test('tras cerrar: el sync no reinyecta Pago tarjeta del turno pasado', () => {
+  // Fresco = folio nuevo (tarjeta 0). next = cálculo de un poll que aún traía 931.
+  const fresco = {
+    venta: 0,
+    tarjeta: 0,
+    _abarrotes_vivo_en_curso: true,
+    venta_pos_por_corte: {},
+  };
+  const nextStale = {
+    venta: 210,
+    tarjeta: 931,
+    venta_pos_por_corte: { '2026-12-17|diurno': 210 },
+  };
+  const merged = fusionarVentaPosSobreFresco(fresco, nextStale, { vivoEnCurso: true });
+  assert.equal(merged.venta, 210);
+  assert.equal(merged.tarjeta, 0);
+  assert.equal(merged._abarrotes_vivo_en_curso, true);
+  assert.equal(merged.venta_pos_por_corte['2026-12-17|diurno'], 210);
+});
+
+test('abierto sin cerrar: conserva la tarjeta que el cajero ya capturó', () => {
+  const fresco = {
+    venta: 1395,
+    tarjeta: 931,
+    venta_pos_por_corte: { '2026-12-16|nocturno': 1395 },
+  };
+  const next = {
+    venta: 1395,
+    tarjeta: 0,
+    venta_pos_por_corte: { '2026-12-16|nocturno': 1395 },
+  };
+  const merged = fusionarVentaPosSobreFresco(fresco, next, { vivoEnCurso: false });
+  assert.equal(merged.tarjeta, 931);
+  assert.equal(merged.venta, 1395);
 });

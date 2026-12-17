@@ -938,6 +938,20 @@ export function estadoSinClaveVentaPos(estado = {}, clave) {
 }
 
 /**
+ * Al persistir el sync: aplica venta/mapa del cálculo sobre el estado fresco,
+ * pero deja Pago tarjeta del fresco (0 tras cerrar; lo que el cajero escribió si no).
+ * Evita que un poll con estadoBase viejo reinyecte la tarjeta del turno ya cerrado.
+ */
+export function fusionarVentaPosSobreFresco(base = {}, next = {}, { vivoEnCurso = false } = {}) {
+  return {
+    ...base,
+    ...next,
+    _abarrotes_vivo_en_curso: !!vivoEnCurso,
+    tarjeta: round2(base.tarjeta),
+  };
+}
+
+/**
  * ¿El abierto puede mostrar el vivo del turno del reloj?
  * - Tras cerrar Abarrotes (flag o permitirTurnoEnCurso): sí.
  * - Si el saliente aún no está en un cierre: no (forzar turno a entregar).
@@ -995,26 +1009,32 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
 
   let turnos = [];
   let turnoEntrega = null;
+  let turnoReloj = null;
   try {
-    const { leerTurnos, turnoEnEntrega } = await import('./turnos.js');
+    const { leerTurnos, turnoEnEntrega, turnoActual } = await import('./turnos.js');
     turnos = leerTurnos(sucursal) || [];
     turnoEntrega = turnoEnEntrega(turnos) || null;
+    turnoReloj = turnoActual(turnos) || null;
   } catch {
     turnos = [];
   }
 
-  const { fechaCorteSugerida } = await import('./corteCaja.js');
+  const { fechaCorteTurnoAEntregar } = await import('./corteCaja.js');
   const clock = await cargarAporteVentaPosEnVivo(supabase, { sucursal });
   const claveClock = clock?.ok ? claveVentaPosCorteCaja(clock) : '';
 
   let claveEntrega = '';
   if (turnoEntrega?.id) {
     const tEnt = turnoDeCatalogo(turnoEntrega.id, turnos);
-    const fechaEnt = fechaCorteSugerida({
+    const entregaFull = {
       ...tEnt,
+      id: turnoEntrega.id,
+      nombre: turnoEntrega.nombre || tEnt.nombre,
       hora_inicio: turnoEntrega.hora_inicio || tEnt.hora_inicio,
       hora_fin: turnoEntrega.hora_fin || tEnt.hora_fin,
-    });
+    };
+    // Diurno en madrugada del nocturno → fecha de ayer (no hoy tras medianoche).
+    const fechaEnt = fechaCorteTurnoAEntregar(entregaFull, turnoReloj);
     claveEntrega = claveVentaPosCorteCaja({
       fecha: fechaEnt,
       turnoId: turnoEntrega.id,
@@ -1101,6 +1121,7 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
     } catch { /* POS sigue siendo la fuente */ }
 
     // No pisar una venta saliente ya buena con 0 (POS vacío / ventana mala).
+    const mapAbierto = compactarMapaVentaPos(baseTrabajo.venta_pos_por_corte);
     const yaSaliente = round2(mapAbierto[claveEntrega] || 0);
     const montoEscribir = totalEntrega > 0.009
       ? totalEntrega
@@ -1154,7 +1175,8 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
     || quitoClock
     || JSON.stringify(compactarMapaVentaPos(next?.venta_pos_por_corte))
       !== JSON.stringify(compactarMapaVentaPos(estadoBase.venta_pos_por_corte))
-    || JSON.stringify(next?.turno_sesion || {}) !== JSON.stringify(estadoBase.turno_sesion || {});
+    || JSON.stringify(next?.turno_sesion || {}) !== JSON.stringify(estadoBase.turno_sesion || {})
+    || !!next?._abarrotes_vivo_en_curso !== !!estadoBase?._abarrotes_vivo_en_curso;
 
   if (!cambio || !persistir) {
     return {
@@ -1172,11 +1194,13 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
     const fresco = await cargarEstadoCorte(supabase, sucursal, 'abarrotes');
     let base = fresco?.lecturaFallida ? estadoBase : (fresco?.estado || estadoBase);
     // Reaplicar sobre fresco para no pisar otros campos con carrera.
+    // Pago tarjeta: SIEMPRE el del fresco (tras cierre es 0). Nunca el de un
+    // estadoBase viejo del poll — si no, el folio nuevo hereda la tarjeta del turno pasado.
     if (!vivoEnCursoPermitido && claveEntrega && turnoEntrega) {
       if (claveClock && claveClock !== claveEntrega) {
         base = estadoSinClaveVentaPos(base, claveClock).estado;
       }
-      const tarjetaKeep = round2(base.tarjeta);
+      const tarjetaFresco = round2(base.tarjeta);
       const monto = round2(next.venta_pos_por_corte?.[claveEntrega] ?? next.venta);
       base = aplicarVentaPosEnEstadoAbarrotes(base, {
         clave: claveEntrega,
@@ -1185,19 +1209,15 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
         turnoNombre: turnoEntrega.nombre,
         totalVentas: monto,
       });
-      base.tarjeta = tarjetaKeep;
+      base.tarjeta = tarjetaFresco;
       base.turno_sesion = next.turno_sesion;
       base._abarrotes_vivo_en_curso = false;
       next = base;
     } else if (vivoEnCursoPermitido) {
-      const tarjetaKeep = round2(base.tarjeta);
-      next = { ...base, ...next, _abarrotes_vivo_en_curso: true };
-      // Conservar pago tarjeta del abierto (no el electrónico del aporte).
-      if (tarjetaKeep > 0.009) next.tarjeta = tarjetaKeep;
+      next = fusionarVentaPosSobreFresco(base, next, { vivoEnCurso: true });
     } else {
       // sin_turno_entrega: no rearmar el flag (3B10/3B5 quedaban trabadas en diurno).
-      const tarjetaKeep = round2(base.tarjeta);
-      next = { ...base, ...next, _abarrotes_vivo_en_curso: false, tarjeta: tarjetaKeep };
+      next = fusionarVentaPosSobreFresco(base, next, { vivoEnCurso: false });
     }
     const guardado = await guardarEstadoCorte(supabase, sucursal, 'abarrotes', next);
     if (!guardado?.ok) {

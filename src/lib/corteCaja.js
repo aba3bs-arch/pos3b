@@ -155,6 +155,38 @@ export function fechaCorteSugerida(turno = null, now = new Date()) {
   return hoy;
 }
 
+/**
+ * Fecha de negocio del turno a entregar (ya terminó).
+ * El diurno cerrado durante la madrugada del nocturno sigue siendo el día
+ * en que corrió (ayer), no el calendario de «hoy» tras medianoche.
+ */
+export function fechaCorteTurnoAEntregar(turnoEntrega = null, turnoReloj = null, now = new Date()) {
+  const hoy = ymdNogalesFromDate(now);
+  if (!turnoEntrega) return hoy;
+  if (turnoCruzaMedianoche(turnoEntrega)) {
+    return fechaCorteSugerida(turnoEntrega, now);
+  }
+  const reloj = turnoReloj && turnoCruzaMedianoche(turnoReloj) ? turnoReloj : null;
+  if (!reloj) return hoy;
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: TZ_CAJA,
+      hour: 'numeric',
+      minute: 'numeric',
+      hourCycle: 'h23',
+    }).formatToParts(now);
+    const hour = Number(parts.find((p) => p.type === 'hour')?.value || 0);
+    const minute = Number(parts.find((p) => p.type === 'minute')?.value || 0);
+    const nowMin = hour * 60 + minute;
+    const iniMin = minutosHora(reloj.hora_inicio);
+    // Madrugada del nocturno (antes de hora_inicio): el diurno entregado es de ayer.
+    if (nowMin < iniMin) return addDaysYmd(hoy, -1);
+  } catch {
+    /* ignore */
+  }
+  return hoy;
+}
+
 /** Clasifica metodo_pago guardado en ventas */
 export function clasificarPago(metodoPago) {
   const m = String(metodoPago || '').toLowerCase();
