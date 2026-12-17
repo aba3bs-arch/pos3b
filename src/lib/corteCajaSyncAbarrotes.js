@@ -295,6 +295,78 @@ function esCierreGeneralFila(row) {
   return turno === 'corte general';
 }
 
+/** Recolección / temporal: no cierra la venta del turno; no debe restar del vivo. */
+function esRecoleccionFila(row) {
+  const tipo = String(row?.detalle?.tipo_cierre || '').toLowerCase();
+  return tipo === 'recoleccion' || tipo === 'recoleccion_temporal';
+}
+
+/**
+ * Solo cierres operativos de cajero cuentan para «venta ya aplicada».
+ * Corte general y recolecciones no restan del Total sistema en vivo.
+ */
+function cierresQueAplicanVenta(cierres = []) {
+  return [...(cierres || [])].filter((c) => c && !esCierreGeneralFila(c) && !esRecoleccionFila(c));
+}
+
+function turnoCierreCanon(cierre) {
+  const id = cierre?.turno_id || cierre?.turnoId || cierre?.detalle?.turno_id || '';
+  const nom = cierre?.turno || cierre?.turno_nombre || cierre?.detalle?.turno_nombre || '';
+  if (!String(id).trim() && !String(nom).trim()) return '';
+  return turnoCanonVentaPos(id, nom);
+}
+
+/**
+ * ¿El turno de la clave ya había terminado a la hora del cierre?
+ * Evita que un cierre nocturno a las 07:10 “se trague” el diurno recién arrancado.
+ */
+function turnoDeClaveYaTerminadoEn(clave, atDate) {
+  const { turnoId } = parseClaveVentaPos(clave);
+  const t = turnoDeCatalogo(turnoId, []);
+  if (!t?.hora_inicio || !t?.hora_fin) return true;
+  const ini = String(t.hora_inicio).slice(0, 5);
+  const fin = String(t.hora_fin).slice(0, 5);
+  const [hi, mi] = ini.split(':').map(Number);
+  const [hf, mf] = fin.split(':').map(Number);
+  const d = atDate instanceof Date ? atDate : new Date(atDate || Date.now());
+  if (Number.isNaN(d.getTime())) return true;
+  // Misma lógica que turnos.horaEnTurno (Nogales).
+  let parts;
+  try {
+    parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Hermosillo',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(d);
+  } catch {
+    return true;
+  }
+  const hora = Number(parts.find((p) => p.type === 'hour')?.value);
+  const minuto = Number(parts.find((p) => p.type === 'minute')?.value);
+  const ahora = (Number.isFinite(hora) ? hora : 0) * 60 + (Number.isFinite(minuto) ? minuto : 0);
+  const a = (hi || 0) * 60 + (mi || 0);
+  const b = (hf || 0) * 60 + (mf || 0);
+  const enTurno = a < b ? (ahora >= a && ahora < b) : (ahora >= a || ahora < b);
+  return !enTurno;
+}
+
+/**
+ * Un cierre de otro turno no cuenta montos de una clave cuyo turno aún corre
+ * (caso 3B2: nocturno cierra a las 07:xx y el mapa ya traía ventas del diurno).
+ * Un cierre del mismo turno, o de un turno ya terminado, sí cuenta (caso 3B5).
+ */
+function montoAplicadoDeCierreParaClave(cierre, clave, monto) {
+  const v = round2(monto);
+  if (!(v > 0.009)) return 0;
+  const turnoClave = turnoDeClaveVentaPos(clave);
+  const turnoCierre = turnoCierreCanon(cierre);
+  if (!turnoCierre || !turnoClave || turnoCierre === turnoClave) return v;
+  const at = new Date(cierre?.created_at || cierre?.hora || Date.now());
+  if (turnoDeClaveYaTerminadoEn(clave, at)) return v;
+  return 0;
+}
+
 function subconjuntoQueSuma(map, venta) {
   const entries = Object.entries(map);
   const n = entries.length;
@@ -342,17 +414,15 @@ export function montosAplicadosDeDetalle(detalle = {}) {
   return { ...map };
 }
 
-function cierresOperativos(cierres = []) {
-  return [...(cierres || [])].filter((c) => c && !esCierreGeneralFila(c));
-}
-
-/** Lo ya metido en algún cierre operativo. El corte general no cuenta. */
+/** Lo ya metido en algún cierre operativo. Corte general y recolecciones no cuentan. */
 export function montosAplicadosEnCierres(cierres = []) {
   const aplicados = {};
-  for (const c of cierresOperativos(cierres)) {
+  for (const c of cierresQueAplicanVenta(cierres)) {
     const parte = montosAplicadosDeDetalle(c.detalle);
     for (const [k, v] of Object.entries(parte)) {
-      aplicados[k] = Math.max(round2(aplicados[k] || 0), round2(v));
+      const cuenta = montoAplicadoDeCierreParaClave(c, k, v);
+      if (!(cuenta > 0.009)) continue;
+      aplicados[k] = Math.max(round2(aplicados[k] || 0), cuenta);
     }
   }
   return aplicados;
@@ -426,16 +496,22 @@ export function aplicarPendienteEnEstadoAbierto(estado = {}, pendiente = {}, tar
   };
 }
 
-/** Claves de venta del último cierre de cajero que sí entraron a su venta. El corte general no cuenta. */
+/** Claves de venta del último cierre de cajero que sí entraron a su venta. */
 export function clavesVentaPosCerradas(cierres = []) {
-  const lista = cierresOperativos(cierres);
+  const lista = cierresQueAplicanVenta(cierres);
   lista.sort((a, b) => {
     const ta = new Date(a?.created_at || 0).getTime();
     const tb = new Date(b?.created_at || 0).getTime();
     return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
   });
-  const aplicados = montosAplicadosDeDetalle(lista[0]?.detalle);
-  return new Set(Object.keys(aplicados).filter((k) => round2(aplicados[k]) > 0.009));
+  const ultimo = lista[0];
+  if (!ultimo) return new Set();
+  const aplicados = montosAplicadosDeDetalle(ultimo.detalle);
+  const out = new Set();
+  for (const [k, v] of Object.entries(aplicados)) {
+    if (montoAplicadoDeCierreParaClave(ultimo, k, v) > 0.009) out.add(k);
+  }
+  return out;
 }
 
 export function turnoVentaYaCerrado(clave, cierres = []) {
@@ -628,11 +704,12 @@ export async function cargarAporteVentaPosEnVivo(supabase, { sucursal, fecha, tu
 }
 
 /**
- * Aplica el Total sistema en vivo al estado abierto de Abarrotes.
+ * Aplica el Total sistema en vivo al estado abierto de Abarrotes
+ * (debe verse ANTES del cierre manual).
  * Misma clave fecha|turno que al guardar Corte de caja; no pisa captura manual
- * ni turnos ya cerrados en Abarrotes.
- * Si el mapa abierto queda en un solo turno, alinea tarjeta al electrónico en vivo
- * (subtotal / caja chica). Con varios turnos abiertos solo mueve venta.
+ * ni turnos ya cerrados en Abarrotes. Recolecciones / cierres de otro turno
+ * que aún corre no cuentan como «ya cerrado» (ver montosAplicadosEnCierres).
+ * Si el mapa abierto queda en un solo turno, alinea tarjeta al electrónico.
  */
 export function aplicarVentaPosEnVivoEnEstado(estado = {}, aporte = {}, cierres = []) {
   if (!aporte || aporte.ok === false) {
@@ -673,7 +750,6 @@ export function aplicarVentaPosEnVivoEnEstado(estado = {}, aporte = {}, cierres 
 
   const mapDespues = compactarMapaVentaPos(next.venta_pos_por_corte);
   const keys = Object.keys(mapDespues);
-  // Un solo turno abierto: tarjeta = electrónico del POS (misma lógica que Total sistema).
   if (keys.length === 1 && keys[0] === clave) {
     next.tarjeta = round2(aporte.electronico);
   }

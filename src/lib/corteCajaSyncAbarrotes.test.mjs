@@ -456,6 +456,7 @@ test('en vivo: turno ya cerrado en Abarrotes no regresa al abierto', () => {
   const cierres = [{
     folio: 'AB-1',
     created_at: '2026-12-15T20:00:00Z',
+    turno: 'Turno diurno',
     detalle: {
       tipo_cierre: 'cierre_operativo',
       venta: 455,
@@ -469,4 +470,50 @@ test('en vivo: turno ya cerrado en Abarrotes no regresa al abierto', () => {
   );
   assert.equal(cambio, false);
   assert.equal(motivo, 'turno_ya_cerrado');
+});
+
+test('en vivo: una recolección no deja Venta total en 0', () => {
+  const cierres = [{
+    folio: 'AB-R1',
+    created_at: '2026-12-17T16:00:00Z',
+    turno: 'Turno diurno',
+    detalle: {
+      tipo_cierre: 'recoleccion',
+      venta: 1000,
+      venta_pos_por_corte: { '2026-12-17|diurno': 1000 },
+    },
+  }];
+  const { estado, cambio } = aplicarVentaPosEnVivoEnEstado(
+    { venta: 0, tarjeta: 0, venta_pos_por_corte: {} },
+    { fecha: '2026-12-17', turnoId: 'diurno', totalVentas: 1000, electronico: 100 },
+    cierres,
+  );
+  assert.equal(cambio, true);
+  assert.equal(estado.venta, 1000);
+  assert.equal(estado.tarjeta, 100);
+});
+
+test('en vivo: cierre nocturno a las 07:xx no se traga el diurno recién arrancado', () => {
+  // 14:10 UTC = 07:10 America/Hermosillo
+  const cierres = [{
+    folio: 'AB-280',
+    created_at: '2026-12-17T14:10:00Z',
+    turno: 'Turno nocturno',
+    detalle: {
+      tipo_cierre: 'cierre_operativo',
+      venta: 1800,
+      venta_pos_por_corte: {
+        '2026-12-16|nocturno': 1750,
+        '2026-12-17|diurno': 50,
+      },
+    },
+  }];
+  const { estado, cambio } = aplicarVentaPosEnVivoEnEstado(
+    { venta: 0, tarjeta: 0, venta_pos_por_corte: {} },
+    { fecha: '2026-12-17', turnoId: 'diurno', totalVentas: 50, electronico: 0 },
+    cierres,
+  );
+  assert.equal(cambio, true);
+  assert.equal(estado.venta, 50);
+  assert.equal(estado.venta_pos_por_corte['2026-12-17|diurno'], 50);
 });
