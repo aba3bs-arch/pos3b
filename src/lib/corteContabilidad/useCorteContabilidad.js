@@ -382,13 +382,10 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
           permitirTurnoEnCurso: false,
         });
         if (vivo?.ok && vivo.estado) {
-          const tarjetaPrev = Number(nextEstado.tarjeta) || 0;
-          const tarjetaSync = Number(vivo.estado.tarjeta) || 0;
-          const tarjeta = tarjetaPrev > 0.009 ? tarjetaPrev : tarjetaSync;
+          // No tocar Pago tarjeta (manual). Solo Venta total / mapa POS.
           nextEstado = {
             ...nextEstado,
             venta: vivo.estado.venta,
-            tarjeta,
             venta_pos_por_corte: vivo.estado.venta_pos_por_corte,
             turno_sesion: vivo.estado.turno_sesion || nextEstado.turno_sesion,
             _abarrotes_vivo_en_curso: vivo.motivo === 'turno_a_entregar' || vivo.motivo === 'turno_en_curso_diferido'
@@ -397,7 +394,6 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
           };
           ventaVivoPatchRef.current = {
             venta: nextEstado.venta,
-            tarjeta: nextEstado.tarjeta,
             venta_pos_por_corte: nextEstado.venta_pos_por_corte,
           };
         }
@@ -451,21 +447,16 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
       if (d.sucursal && normalizarCodigoTienda(d.sucursal) !== normalizarCodigoTienda(sucursal)) return;
       if (!d.estado) return;
       setEstado((prev) => {
-        const tarjetaPrev = Number(prev.tarjeta) || 0;
-        const tarjetaSync = Number(d.estado.tarjeta) || 0;
-        // Si el cajero ya capturó pago tarjeta, no lo borres con el sync (electrónico 0).
-        const tarjeta = tarjetaPrev > 0.009 ? tarjetaPrev : tarjetaSync;
+        // Pago tarjeta es solo manual: el sync no lo manda ni lo toca.
         const patch = {
           venta: d.estado.venta,
-          tarjeta,
           venta_pos_por_corte: d.estado.venta_pos_por_corte,
         };
         ventaVivoPatchRef.current = patch;
         const mismaVenta = Math.abs((Number(prev.venta) || 0) - (Number(patch.venta) || 0)) < 0.009;
-        const mismaTarjeta = Math.abs(tarjetaPrev - (Number(patch.tarjeta) || 0)) < 0.009;
         const mapaPrev = JSON.stringify(prev.venta_pos_por_corte || {});
         const mapaNext = JSON.stringify(patch.venta_pos_por_corte || {});
-        if (mismaVenta && mismaTarjeta && mapaPrev === mapaNext) {
+        if (mismaVenta && mapaPrev === mapaNext) {
           return prev;
         }
         return { ...prev, ...patch };
@@ -613,18 +604,14 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
           permitirTurnoEnCurso: false,
         });
         if (vivo?.ok && vivo.estado) {
-          const tarjetaPrev = Number(estado.tarjeta) || 0;
-          const tarjetaSync = Number(vivo.estado.tarjeta) || 0;
           const patch = {
             venta: vivo.estado.venta,
-            tarjeta: tarjetaPrev > 0.009 ? tarjetaPrev : tarjetaSync,
             venta_pos_por_corte: vivo.estado.venta_pos_por_corte,
             turno_sesion: vivo.estado.turno_sesion || estado.turno_sesion,
             _abarrotes_vivo_en_curso: false,
           };
           ventaVivoPatchRef.current = {
             venta: patch.venta,
-            tarjeta: patch.tarjeta,
             venta_pos_por_corte: patch.venta_pos_por_corte,
           };
           estadoParaCierre = { ...estado, ...patch };
@@ -726,12 +713,10 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
         });
         if (vivo?.ok && vivo.estado) {
           nuevoEstado.venta = vivo.estado.venta;
-          nuevoEstado.tarjeta = vivo.estado.tarjeta;
           nuevoEstado.venta_pos_por_corte = vivo.estado.venta_pos_por_corte;
           nuevoEstado._abarrotes_vivo_en_curso = true;
           ventaVivoPatchRef.current = {
             venta: nuevoEstado.venta,
-            tarjeta: nuevoEstado.tarjeta,
             venta_pos_por_corte: nuevoEstado.venta_pos_por_corte,
           };
         }

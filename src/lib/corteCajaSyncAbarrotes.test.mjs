@@ -377,7 +377,8 @@ test('3B2: el nocturno corregido se ve en el corte abierto si el cierre solo tom
   );
   assert.equal(cambio, true);
   assert.equal(estado.venta, 1890);
-  assert.equal(estado.tarjeta, 231);
+  // Pago tarjeta es manual: el electrónico de caja no se escribe.
+  assert.equal(estado.tarjeta, 0);
   assert.equal(estado.caja_anterior, -5873);
   assert.equal(estado.venta_pos_por_corte['2026-12-06|nocturno'], 1890);
 });
@@ -391,7 +392,7 @@ test('una venta capturada a mano no se pisa con el corte de caja', () => {
   assert.equal(estado.venta, 500);
 });
 
-test('en vivo: primera venta del turno llena Venta total y tarjeta', () => {
+test('en vivo: primera venta del turno llena Venta total (no tarjeta)', () => {
   const { estado, cambio } = aplicarVentaPosEnVivoEnEstado(
     { venta: 0, tarjeta: 0, venta_pos_por_corte: {} },
     {
@@ -404,7 +405,7 @@ test('en vivo: primera venta del turno llena Venta total y tarjeta', () => {
   );
   assert.equal(cambio, true);
   assert.equal(estado.venta, 350);
-  assert.equal(estado.tarjeta, 50);
+  assert.equal(estado.tarjeta, 0);
   assert.equal(estado.venta_pos_por_corte['2026-12-15|diurno'], 350);
 });
 
@@ -419,19 +420,18 @@ test('en vivo: nuevas ventas del mismo turno reemplazan, no duplican', () => {
   );
   assert.equal(cambio, true);
   assert.equal(estado.venta, 455);
-  // Tarjeta ya sembrada (20): no se pisa con el nuevo electrónico.
-  assert.equal(estado.tarjeta, 20);
+  assert.equal(estado.tarjeta, 0);
   assert.equal(Object.keys(estado.venta_pos_por_corte).length, 1);
 });
 
-test('en vivo: no borra pago tarjeta capturado a mano', () => {
+test('en vivo: no borra ni escribe pago tarjeta (manual)', () => {
   const { estado, cambio } = aplicarVentaPosEnVivoEnEstado(
     { venta: 350, tarjeta: 275, venta_pos_por_corte: { '2026-12-15|diurno': 350 } },
     {
       fecha: '2026-12-15',
       turnoId: 'diurno',
       totalVentas: 400,
-      electronico: 0,
+      electronico: 99,
     },
   );
   assert.equal(cambio, true);
@@ -467,7 +467,7 @@ test('en vivo: el turno que sigue abierto se completa y el turno en curso se sum
   assert.equal(next.venta_pos_por_corte['2026-12-15|nocturno'], 1235);
   assert.equal(next.venta_pos_por_corte['2026-12-16|diurno'], 25);
   assert.equal(next.venta, 1260);
-  assert.equal(next.tarjeta, 39);
+  assert.equal(next.tarjeta, 0);
 });
 
 test('en vivo: turno ya cerrado en Abarrotes no regresa al abierto', () => {
@@ -508,7 +508,7 @@ test('en vivo: una recolección no deja Venta total en 0', () => {
   );
   assert.equal(cambio, true);
   assert.equal(estado.venta, 1000);
-  assert.equal(estado.tarjeta, 100);
+  assert.equal(estado.tarjeta, 0);
 });
 
 test('en vivo: cierre nocturno a las 07:xx no se traga el diurno recién arrancado', () => {
@@ -590,7 +590,7 @@ test('turno a entregar: la venta del saliente llena Venta total (no el diurno en
   );
   assert.equal(cambio, true);
   assert.equal(estado.venta, 2450);
-  assert.equal(estado.tarjeta, 120);
+  assert.equal(estado.tarjeta, 0);
   assert.equal(estado.venta_pos_por_corte['2026-12-16|nocturno'], 2450);
 });
 
