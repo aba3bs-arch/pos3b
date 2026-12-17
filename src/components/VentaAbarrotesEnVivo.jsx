@@ -6,8 +6,9 @@ import {
 } from '../lib/corteCajaSyncAbarrotes.js';
 
 /**
- * Mantiene la venta del corte de abarrotes igual al POS de la sucursal
- * mientras haya una sesión abierta, sin importar la pantalla.
+ * Vigila la venta del corte de abarrotes abierto.
+ * Solo actualiza el turno de la sesión; el turno en curso del reloj
+ * entra en vivo después de cerrar Abarrotes (nueva sesión).
  */
 export default function VentaAbarrotesEnVivo({ supabase, sucursal }) {
   useEffect(() => {
