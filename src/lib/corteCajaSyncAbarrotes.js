@@ -844,6 +844,29 @@ export function aplicarAportesVentaPosEnVivo(estado = {}, aportes = [], cierres 
   return { estado: actual, cambio, motivo: cambio ? null : 'sin_cambio' };
 }
 
+/**
+ * Folio en vivo (post-cierre): Venta total = solo el turno del reloj.
+ * Quita cualquier otra clave del mapa para no volver a sumar el turno anterior.
+ */
+export function estadoSoloClaveReloj(estado = {}, claveClock = '') {
+  const map = compactarMapaVentaPos(estado.venta_pos_por_corte);
+  const ck = canonicalizarClaveVentaPos(claveClock) || claveClock;
+  const keys = Object.keys(map);
+  const soloReloj = keys.length === 0 || (keys.length === 1 && keys[0] === ck);
+  if (soloReloj) {
+    return { estado: { ...estado, venta_pos_por_corte: map }, cambio: false };
+  }
+  const v = ck && ck in map ? round2(map[ck]) : 0;
+  return {
+    estado: {
+      ...estado,
+      venta_pos_por_corte: ck && ck in map ? { [ck]: v } : {},
+      venta: v,
+    },
+    cambio: true,
+  };
+}
+
 function turnoDeCatalogo(turnoId, turnos = []) {
   const canon = turnoCanonVentaPos(turnoId, turnoId);
   const found = (turnos || []).find((t) => turnoCanonVentaPos(t.id, t.nombre) === canon);
@@ -1275,26 +1298,14 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
       motivo = desdeCaja ? 'turno_a_entregar_caja' : 'turno_a_entregar';
     }
   } else if (vivoEnCursoPermitido) {
-    // Saliente liquidado: no reinyectar su venta; solo vivo del reloj (+ claves abiertas).
-    if (claveEntrega && claveEntrega !== claveClock) {
-      const sinEnt = estadoSinClaveVentaPos(baseTrabajo, claveEntrega);
-      if (sinEnt.cambio) quitoClock = true;
-      baseTrabajo = sinEnt.estado;
-    }
+    // Vivo = SOLO el turno del reloj (lo mismo que Corte de caja «en curso»).
+    // Cualquier otra clave (turno anterior con otra fecha/alias) se quita; si no,
+    // se volvía a sumar el turno pasado (3B7: 579 nocturno + 52 diurno = 631).
+    const solo = estadoSoloClaveReloj(baseTrabajo, claveClock);
+    if (solo.cambio) quitoClock = true;
+    baseTrabajo = solo.estado;
     const aportes = [];
     if (claveClock && clock?.ok) aportes.push(clock);
-    for (const k of Object.keys(compactarMapaVentaPos(baseTrabajo.venta_pos_por_corte))) {
-      if (k === claveClock) continue;
-      if (claveEntrega && k === claveEntrega) continue;
-      const { fecha, turnoId } = parseClaveVentaPos(k);
-      if (!fecha) continue;
-      const ap = await cargarAporteVentaPosEnVivo(supabase, {
-        sucursal,
-        fecha,
-        turno: turnoDeCatalogo(turnoId, turnos),
-      });
-      if (ap?.ok) aportes.push(ap);
-    }
     const sesionReloj = turnoReloj
       ? {
         id: turnoReloj.id,
@@ -1375,7 +1386,7 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
       const aportesVivo = [];
       if (clock?.ok) aportesVivo.push(clock);
       const aplicadoVivo = aplicarAportesVentaPosEnVivo(
-        { ...base, _abarrotes_vivo_en_curso: true },
+        { ...estadoSoloClaveReloj(base, claveClock).estado, _abarrotes_vivo_en_curso: true },
         aportesVivo,
         cierresFrescos,
       );
