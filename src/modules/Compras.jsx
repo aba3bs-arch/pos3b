@@ -52,6 +52,7 @@ import { filtrarProveedoresPorAmbito, listarProveedoresPorAmbito } from '../lib/
 import {
   armarPayloadTicketRecepcionAsync,
   cargarGastoCompraACorteAbarrotes,
+  esCompraVentaEnRuta,
 } from '../lib/compraGastoCorte.js';
 import { liberarCargosVentaRutaAlRecibir } from '../lib/ventaEnRuta.js';
 import {
@@ -1086,7 +1087,10 @@ export default function Compras({
 
   const abrirHerramientaRecepcion = (compra) => {
     if (!compra) return;
-    setProveedorId(compra.proveedor_id || proveedorId);
+    // Pedidos de venta en ruta vienen sin proveedor_id: no heredar el
+    // proveedor que estuviera seleccionado (p. ej. Smoking), o el gasto
+    // al corte se clasifica mal y puede rechazarse.
+    setProveedorId(compra.proveedor_id || '');
     setCompraActiva(compra);
     setModoRecepcion(true);
     setModoEntregaDirecta(false);
@@ -1358,7 +1362,10 @@ export default function Compras({
       sucursal: compraActiva.sucursal_id || sucursal,
       folioCompra,
       totalTicket,
-      proveedorNombre: compraActiva.proveedores?.nombre || proveedorNombre,
+      // Ruta: no pasar proveedor de la UI (puede ser Smoking de otra recepción).
+      proveedorNombre: esCompraVentaEnRuta(compraActiva)
+        ? ''
+        : (compraActiva.proveedores?.nombre || proveedorNombre),
       usuarioNombre: user?.nombre || null,
       rolActor: user?.rol || null,
     });
@@ -2413,7 +2420,6 @@ export default function Compras({
                               className="btn btn-ghost"
                               style={{ fontSize: '0.8rem' }}
                               onClick={() => {
-                                setProveedorId(c.proveedor_id);
                                 setPestana('herramienta');
                                 abrirHerramientaRecepcion(c);
                               }}

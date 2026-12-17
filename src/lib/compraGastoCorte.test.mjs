@@ -62,14 +62,17 @@ assert.match(ruta.comentario, /COMPRA VENTA EN RUTA/);
 assert.match(ruta.comentario, /CMP-5-ABCD1234/);
 assert.equal(ruta.usuario_nombre, 'Cajero');
 
+// Aunque Compras tenga Smoking seleccionado, el gasto de ruta no puede
+// clasificarse como Smoking (el folio CMP se rechazaría como sustento).
 const conProv = payloadGastoDesdeCompra({
   compra: { notas: 'Venta en ruta VR-1', proveedores: { nombre: 'Smoking Norte' } },
   folioCompra: 'CMP-MAIN-FFFF0000',
   totalTicket: 200,
   proveedorNombre: 'Smoking Norte',
 });
-assert.equal(conProv.subcategoria, 'SMOKING NORTE');
-assert.match(conProv.comentario, /Smoking Norte/i);
+assert.equal(conProv.subcategoria, 'VENTA EN RUTA');
+assert.doesNotMatch(conProv.comentario, /Smoking/i);
+assert.match(conProv.comentario, /COMPRA VENTA EN RUTA/);
 
 const mayorista = payloadGastoDesdeCompra({
   compra: { notas: 'Pedido semanal' },
