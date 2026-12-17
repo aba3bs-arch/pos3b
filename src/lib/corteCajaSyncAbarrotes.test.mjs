@@ -595,3 +595,18 @@ test('3B10 contaminada: quitar diurno $21 y poner venta del saliente', () => {
   assert.equal(next.venta_pos_por_corte['2026-12-16|nocturno'], 1890);
   assert.equal(next.venta, 1890);
 });
+
+test('3B7: venta del saliente se alinea al Total sistema de caja (no un POS mayor)', () => {
+  // Desfase real: Abarrotes tenía 599 y Corte de caja nocturno 435.
+  const abierto = {
+    venta: 599,
+    tarjeta: 0,
+    venta_pos_por_corte: { '2026-12-16|nocturno': 599 },
+  };
+  const next = aplicarVentaPosEnEstadoAbarrotes(abierto, {
+    clave: '2026-12-16|nocturno',
+    totalVentas: 435,
+  });
+  assert.equal(next.venta, 435);
+  assert.equal(next.venta_pos_por_corte['2026-12-16|nocturno'], 435);
+});
