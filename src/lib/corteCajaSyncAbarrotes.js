@@ -972,6 +972,11 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
   let turnos = [];
   let turnoEntrega = null;
   try {
+    // Horarios de ESTA sucursal desde nube (evita desfase 3B7 20–08 vs cache de otra tienda).
+    try {
+      const { sincronizarTurnosDesdeNube } = await import('./turnosSync.js');
+      await sincronizarTurnosDesdeNube(supabase, sucursal);
+    } catch { /* LS / plantilla local */ }
     const { leerTurnos, turnoEnEntrega } = await import('./turnos.js');
     turnos = leerTurnos(sucursal) || [];
     turnoEntrega = turnoEnEntrega(turnos) || null;
@@ -1049,22 +1054,20 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
       };
     }
 
-    const apEnt = await cargarAporteVentaPosEnVivo(supabase, {
-      sucursal,
-      fecha: parseClaveVentaPos(claveEntrega).fecha,
-      turno: {
-        ...tEnt,
-        id: turnoEntrega.id,
-        nombre: turnoEntrega.nombre || tEnt.nombre,
-        hora_inicio: turnoEntrega.hora_inicio || tEnt.hora_inicio,
-        hora_fin: turnoEntrega.hora_fin || tEnt.hora_fin,
-      },
-    });
+    // Horas reales de la tienda (p. ej. 3B7 nocturno 20:00–08:00, no el default 19–07).
+    const turnoEntHoras = {
+      ...tEnt,
+      id: turnoEntrega.id,
+      nombre: turnoEntrega.nombre || tEnt.nombre,
+      hora_inicio: turnoEntrega.hora_inicio || tEnt.hora_inicio,
+      hora_fin: turnoEntrega.hora_fin || tEnt.hora_fin,
+    };
 
-    let totalEntrega = apEnt?.ok ? round2(apEnt.totalVentas) : 0;
-    let elecEntrega = apEnt?.ok ? round2(apEnt.electronico) : 0;
+    let totalEntrega = 0;
+    let elecEntrega = 0;
+    let desdeCaja = false;
 
-    // Si hay corte de caja del saliente, usa el mayor (fijo de caja vs POS).
+    // 1) Corte de caja del saliente = fuente fija (evita desfase POS vs caja, p. ej. 3B7 599 vs 435).
     try {
       const { consultarCortes } = await import('./corteCaja.js');
       const { fecha: fEnt } = parseClaveVentaPos(claveEntrega);
@@ -1072,48 +1075,80 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
         sucursal,
         desde: fEnt,
         hasta: fEnt,
-        limit: 20,
+        limit: 40,
       });
       const canonEnt = turnoCanonVentaPos(turnoEntrega.id, turnoEntrega.nombre);
+      let bestTs = -1;
       for (const c of resC?.data || []) {
         const ck = claveVentaPosCorteCaja({
           fecha: c.fecha,
           turnoId: c.turno_id || c.turnoId,
           turnoNombre: c.turno_nombre || c.turnoNombre,
         });
-        if (ck !== claveEntrega && turnoCanonVentaPos(c.turno_id, c.turno_nombre) !== canonEnt) {
-          continue;
-        }
-        if (ymdClaveVentaPos(c.fecha) !== fEnt) continue;
-        const tv = round2(c.total_ventas ?? c.totalVentas);
-        if (tv > totalEntrega) {
-          totalEntrega = tv;
-          elecEntrega = round2(c.electronico);
+        const mismoTurno = ck === claveEntrega
+          || (
+            ymdClaveVentaPos(c.fecha) === fEnt
+            && turnoCanonVentaPos(c.turno_id || c.turnoId, c.turno_nombre || c.turnoNombre) === canonEnt
+          );
+        if (!mismoTurno) continue;
+        const ts = new Date(c.corregido_at || c.updated_at || c.created_at || c.hora || 0).getTime();
+        const t = Number.isFinite(ts) ? ts : 0;
+        if (t < bestTs) continue;
+        bestTs = t;
+        totalEntrega = round2(c.total_ventas ?? c.totalVentas);
+        elecEntrega = round2(c.electronico);
+        desdeCaja = true;
+      }
+    } catch { /* cae a POS */ }
+
+    // 2) Sin corte de caja aún: Total sistema del POS con el horario de la tienda.
+    if (!desdeCaja) {
+      const apEnt = await cargarAporteVentaPosEnVivo(supabase, {
+        sucursal,
+        fecha: parseClaveVentaPos(claveEntrega).fecha,
+        turno: turnoEntHoras,
+      });
+      if (apEnt?.ok) {
+        totalEntrega = round2(apEnt.totalVentas);
+        elecEntrega = round2(apEnt.electronico);
+      }
+    }
+
+    const yaSaliente = round2(mapAbierto[claveEntrega] || 0);
+    const ventaCampo = round2(baseTrabajo.venta);
+    const sumaMap = sumaMapa(mapAbierto);
+    const capturaManual = ventaCampo > 0.009 && Math.abs(ventaCampo - sumaMap) > 0.009;
+
+    // Captura manual del admin: no la pises con un POS distinto (solo caja fija la actualiza).
+    if (capturaManual && !desdeCaja) {
+      next = {
+        ...baseTrabajo,
+        turno_sesion: baseTrabajo.turno_sesion,
+        _abarrotes_vivo_en_curso: false,
+      };
+      motivo = 'captura_manual_saliente';
+    } else {
+      const montoEscribir = totalEntrega > 0.009
+        ? totalEntrega
+        : (yaSaliente > 0.009 ? yaSaliente : totalEntrega);
+      next = aplicarVentaPosEnEstadoAbarrotes(baseTrabajo, {
+        clave: claveEntrega,
+        fecha: parseClaveVentaPos(claveEntrega).fecha,
+        turnoId: turnoEntrega.id,
+        turnoNombre: turnoEntrega.nombre || tEnt.nombre,
+        totalVentas: montoEscribir,
+      });
+      // Tarjeta: alinear al electrónico del aporte solo si venimos de caja o el mapa queda en un turno.
+      const keysNext = Object.keys(compactarMapaVentaPos(next.venta_pos_por_corte));
+      if (desdeCaja || (keysNext.length === 1 && keysNext[0] === claveEntrega)) {
+        if (totalEntrega > 0.009 || desdeCaja) {
+          next.tarjeta = elecEntrega;
         }
       }
-    } catch { /* POS sigue siendo la fuente */ }
-
-    // No pisar una venta saliente ya buena con 0 (POS vacío / ventana mala).
-    const yaSaliente = round2(mapAbierto[claveEntrega] || 0);
-    const montoEscribir = totalEntrega > 0.009
-      ? totalEntrega
-      : (yaSaliente > 0.009 ? yaSaliente : totalEntrega);
-    const elecEscribir = totalEntrega > 0.009
-      ? elecEntrega
-      : (yaSaliente > 0.009 ? round2(baseTrabajo.tarjeta) : elecEntrega);
-
-    // Escribir directo al campo: no usar «turno_ya_cerrado» (bloqueaba y dejaba 0).
-    next = aplicarVentaPosEnEstadoAbarrotes(baseTrabajo, {
-      clave: claveEntrega,
-      fecha: parseClaveVentaPos(claveEntrega).fecha,
-      turnoId: turnoEntrega.id,
-      turnoNombre: turnoEntrega.nombre || tEnt.nombre,
-      totalVentas: montoEscribir,
-    });
-    next.tarjeta = elecEscribir;
-    next.turno_sesion = baseTrabajo.turno_sesion;
-    next._abarrotes_vivo_en_curso = false;
-    motivo = 'turno_a_entregar';
+      next.turno_sesion = baseTrabajo.turno_sesion;
+      next._abarrotes_vivo_en_curso = false;
+      motivo = desdeCaja ? 'turno_a_entregar_caja' : 'turno_a_entregar';
+    }
   } else if (vivoEnCursoPermitido) {
     const aportes = [];
     if (claveClock && clock?.ok) aportes.push(clock);

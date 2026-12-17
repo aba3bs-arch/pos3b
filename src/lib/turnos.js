@@ -457,7 +457,15 @@ export function aplicarPlantillaHorario(tipo, inicio, sucursal = null) {
 
 export function leerTurnos(sucursal = null) {
   try {
-    const list = leerJsonLs(claveLsTurnos(LS_TURNOS, sucursal), LS_TURNOS);
+    // No usar el LS global como fallback al pedir otra tienda: mezclaba horarios
+    // (p. ej. 3B7 20:00–08:00 con el espejo de otra caja 19:00–07:00) y desfasa
+    // Venta total en Abarrotes vs Corte de caja.
+    const sucPedida = sucursalTurnosActiva(sucursal);
+    const legacy =
+      sucursal == null || sucPedida === sucursalTurnosActiva()
+        ? LS_TURNOS
+        : null;
+    const list = leerJsonLs(claveLsTurnos(LS_TURNOS, sucursal), legacy);
     if (!Array.isArray(list) || !list.length) {
       const cfg = leerConfigHorario(sucursal);
       if (cfg.tipo === '12x12') return plantillaTurnos12x12(normalizarInicioPlantilla12x12(cfg.inicio));
