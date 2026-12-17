@@ -388,7 +388,7 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
             tarjeta: vivo.estado.tarjeta,
             venta_pos_por_corte: vivo.estado.venta_pos_por_corte,
             turno_sesion: vivo.estado.turno_sesion || nextEstado.turno_sesion,
-            _abarrotes_vivo_en_curso: vivo.motivo === 'turno_en_curso_diferido'
+            _abarrotes_vivo_en_curso: vivo.motivo === 'turno_a_entregar' || vivo.motivo === 'turno_en_curso_diferido'
               ? false
               : vivo.estado._abarrotes_vivo_en_curso === true,
           };
