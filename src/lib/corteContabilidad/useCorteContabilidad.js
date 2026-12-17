@@ -330,10 +330,14 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
         await guardarEstadoSeguro(nextEstado);
       }
     }
-    // Abarrotes: trae venta pendiente de cortes de caja ya guardados (por si el vivo aún no corrió).
+    // Abarrotes: hidrata cortes de caja y luego fuerza Total sistema del POS
+    // en el corte ABIERTO (antes del cierre manual), sin esperar al vigilante.
     if (modulo === 'abarrotes') {
       try {
-        const { hidratarVentaAbarrotesDesdeCortesCaja } = await import('../corteCajaSyncAbarrotes.js');
+        const {
+          hidratarVentaAbarrotesDesdeCortesCaja,
+          sincronizarVentaAbiertaDesdePos,
+        } = await import('../corteCajaSyncAbarrotes.js');
         const hid = await hidratarVentaAbarrotesDesdeCortesCaja(
           supabase,
           sucursal,
@@ -344,11 +348,27 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
           nextEstado = hid.estado;
           await guardarEstadoSeguro(nextEstado);
         }
+        const vivo = await sincronizarVentaAbiertaDesdePos(supabase, {
+          sucursal,
+          persistir: true,
+        });
+        if (vivo?.ok && vivo.estado) {
+          nextEstado = {
+            ...nextEstado,
+            venta: vivo.estado.venta,
+            tarjeta: vivo.estado.tarjeta,
+            venta_pos_por_corte: vivo.estado.venta_pos_por_corte,
+          };
+          ventaVivoPatchRef.current = {
+            venta: nextEstado.venta,
+            tarjeta: nextEstado.tarjeta,
+            venta_pos_por_corte: nextEstado.venta_pos_por_corte,
+          };
+        }
       } catch {
         /* el vivo / corte de caja siguen siendo vías principales */
       }
     }
-    setEstado(nextEstado);
     setGastos(nextGastos);
     setHistorial(histRes.data || []);
     setEmpleados(empleadosParaCorte(empRes.data || [], sucursal, modulo, user?.rol, {
@@ -370,10 +390,12 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
       setFolio(f);
       if (modulo === 'abarrotes' && f) {
         nextEstado = { ...nextEstado, folio: f };
-        setEstado(nextEstado);
+        const patch = ventaVivoPatchRef.current;
+        if (patch) nextEstado = { ...nextEstado, ...patch };
         await guardarEstadoSeguro(nextEstado);
       }
     }
+    setEstado(nextEstado);
     setCargando(false);
   }, [supabase, sucursal, modulo, user, perm.editarTodo]);
 
@@ -540,15 +562,35 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
         return { ok: false, error: horario.error };
       }
     }
+    // Abarrotes: última pasada del POS al corte ABIERTO antes de cerrar a mano.
+    let estadoParaCierre = estado;
+    if (String(modulo || '').toLowerCase() === 'abarrotes') {
+      try {
+        const { sincronizarVentaAbiertaDesdePos } = await import('../corteCajaSyncAbarrotes.js');
+        const vivo = await sincronizarVentaAbiertaDesdePos(supabase, { sucursal, persistir: true });
+        if (vivo?.ok && vivo.estado) {
+          const patch = {
+            venta: vivo.estado.venta,
+            tarjeta: vivo.estado.tarjeta,
+            venta_pos_por_corte: vivo.estado.venta_pos_por_corte,
+          };
+          ventaVivoPatchRef.current = patch;
+          estadoParaCierre = { ...estado, ...patch };
+          setEstado(estadoParaCierre);
+        }
+      } catch {
+        /* se cierra con el estado en pantalla */
+      }
+    }
     const turnoTexto = nombreTurnoLegible(turnoCierre);
-    const folioCierre = modulo === 'abarrotes' ? estado.folio || folio : folio;
+    const folioCierre = modulo === 'abarrotes' ? estadoParaCierre.folio || folio : folio;
     // Releer gastos: el candado de recargas MP puede haber agregado un FALTANTE justo antes.
     const gasFresh = await listarGastosTurno(supabase, sucursal, modulo);
     const gastosAhora = Array.isArray(gasFresh.data) ? gasFresh.data : (gastos || []);
     const gastosCierre = [...gastosAhora];
     const gastosIds = gastosCierre.map((g) => g.id).filter(Boolean);
     // Ajustes del candado (venta POS / comentarios) deben entrar al cálculo del cierre.
-    const estadoCierre = { ...estado };
+    const estadoCierre = { ...estadoParaCierre };
     if (detalleExtra.comentarios != null) {
       estadoCierre.comentarios = detalleExtra.comentarios;
     }
@@ -608,8 +650,8 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
     }
     const nuevoEstado = prepararTrasCierre(estadoCierre, calcCierre, detalleExtra);
     // Nueva sesión abierta: turno actual (cuando arranca el siguiente corte).
-    if (modulo === 'virtual') {
-      nuevoEstado.turno_sesion = snapshotTurno() || turnoActual();
+    if (modulo === 'virtual' || modulo === 'abarrotes') {
+      nuevoEstado.turno_sesion = snapshotTurno() || turnoActual(leerTurnos(sucursal));
     }
     const nuevoFolio = await folioTrasCierre(supabase, sucursal, modulo, folioCierre);
     setFolio(nuevoFolio);
@@ -617,6 +659,23 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
     ventaVivoPatchRef.current = null;
     clearTimeout(saveTimer.current);
     await guardarEstadoSeguro(nuevoEstado);
+    // Tras el cierre manual: el NUEVO abierto toma el POS del turno en curso (no el cerrado).
+    if (modulo === 'abarrotes') {
+      try {
+        const { sincronizarVentaAbiertaDesdePos } = await import('../corteCajaSyncAbarrotes.js');
+        const vivo = await sincronizarVentaAbiertaDesdePos(supabase, { sucursal, persistir: true });
+        if (vivo?.ok && vivo.estado) {
+          nuevoEstado.venta = vivo.estado.venta;
+          nuevoEstado.tarjeta = vivo.estado.tarjeta;
+          nuevoEstado.venta_pos_por_corte = vivo.estado.venta_pos_por_corte;
+          ventaVivoPatchRef.current = {
+            venta: nuevoEstado.venta,
+            tarjeta: nuevoEstado.tarjeta,
+            venta_pos_por_corte: nuevoEstado.venta_pos_por_corte,
+          };
+        }
+      } catch { /* el vigilante sigue */ }
+    }
     setEstado(nuevoEstado);
 
     const gas = await listarGastosTurno(supabase, sucursal, modulo);

@@ -704,11 +704,12 @@ export async function cargarAporteVentaPosEnVivo(supabase, { sucursal, fecha, tu
 }
 
 /**
- * Aplica el Total sistema en vivo al estado abierto de Abarrotes.
+ * Aplica el Total sistema en vivo al estado abierto de Abarrotes
+ * (debe verse ANTES del cierre manual).
  * Misma clave fecha|turno que al guardar Corte de caja; no pisa captura manual
- * ni turnos ya cerrados en Abarrotes.
- * Si el mapa abierto queda en un solo turno, alinea tarjeta al electrónico en vivo
- * (subtotal / caja chica). Con varios turnos abiertos solo mueve venta.
+ * ni turnos ya cerrados en Abarrotes. Recolecciones / cierres de otro turno
+ * que aún corre no cuentan como «ya cerrado» (ver montosAplicadosEnCierres).
+ * Si el mapa abierto queda en un solo turno, alinea tarjeta al electrónico.
  */
 export function aplicarVentaPosEnVivoEnEstado(estado = {}, aporte = {}, cierres = []) {
   if (!aporte || aporte.ok === false) {
@@ -749,7 +750,6 @@ export function aplicarVentaPosEnVivoEnEstado(estado = {}, aporte = {}, cierres 
 
   const mapDespues = compactarMapaVentaPos(next.venta_pos_por_corte);
   const keys = Object.keys(mapDespues);
-  // Un solo turno abierto: tarjeta = electrónico del POS (misma lógica que Total sistema).
   if (keys.length === 1 && keys[0] === clave) {
     next.tarjeta = round2(aporte.electronico);
   }
