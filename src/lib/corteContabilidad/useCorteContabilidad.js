@@ -375,10 +375,11 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
           nextEstado = hid.estado;
           await guardarEstadoSeguro(nextEstado);
         }
-        // Quita del abierto el turno del reloj si aún no cerraron (sesión ≠ en curso).
+        // Sin permitirTurnoEnCurso: quita $ del turno del reloj si aún no cerraron.
         const vivo = await sincronizarVentaAbiertaDesdePos(supabase, {
           sucursal,
           persistir: true,
+          permitirTurnoEnCurso: false,
         });
         if (vivo?.ok && vivo.estado) {
           nextEstado = {
@@ -386,7 +387,10 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
             venta: vivo.estado.venta,
             tarjeta: vivo.estado.tarjeta,
             venta_pos_por_corte: vivo.estado.venta_pos_por_corte,
-            turno_sesion: nextEstado.turno_sesion || vivo.estado.turno_sesion,
+            turno_sesion: vivo.estado.turno_sesion || nextEstado.turno_sesion,
+            _abarrotes_vivo_en_curso: vivo.motivo === 'turno_en_curso_diferido'
+              ? false
+              : vivo.estado._abarrotes_vivo_en_curso === true,
           };
           ventaVivoPatchRef.current = {
             venta: nextEstado.venta,
@@ -591,19 +595,29 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
         return { ok: false, error: horario.error };
       }
     }
-    // Abarrotes: última pasada del POS al corte ABIERTO antes de cerrar a mano.
+    // Abarrotes: refresca solo la venta de la sesión (sin meter el turno del reloj).
     let estadoParaCierre = estado;
     if (String(modulo || '').toLowerCase() === 'abarrotes') {
       try {
         const { sincronizarVentaAbiertaDesdePos } = await import('../corteCajaSyncAbarrotes.js');
-        const vivo = await sincronizarVentaAbiertaDesdePos(supabase, { sucursal, persistir: true });
+        const vivo = await sincronizarVentaAbiertaDesdePos(supabase, {
+          sucursal,
+          persistir: true,
+          permitirTurnoEnCurso: false,
+        });
         if (vivo?.ok && vivo.estado) {
           const patch = {
             venta: vivo.estado.venta,
             tarjeta: vivo.estado.tarjeta,
             venta_pos_por_corte: vivo.estado.venta_pos_por_corte,
+            turno_sesion: vivo.estado.turno_sesion || estado.turno_sesion,
+            _abarrotes_vivo_en_curso: false,
           };
-          ventaVivoPatchRef.current = patch;
+          ventaVivoPatchRef.current = {
+            venta: patch.venta,
+            tarjeta: patch.tarjeta,
+            venta_pos_por_corte: patch.venta_pos_por_corte,
+          };
           estadoParaCierre = { ...estado, ...patch };
           setEstado(estadoParaCierre);
         }
@@ -682,21 +696,30 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
     if (modulo === 'virtual' || modulo === 'abarrotes') {
       nuevoEstado.turno_sesion = snapshotTurno() || turnoActual(leerTurnos(sucursal));
     }
+    if (modulo === 'abarrotes') {
+      // Solo tras cerrar: el folio nuevo puede tomar el vivo del turno en curso.
+      nuevoEstado._abarrotes_vivo_en_curso = true;
+    }
     const nuevoFolio = await folioTrasCierre(supabase, sucursal, modulo, folioCierre);
     setFolio(nuevoFolio);
     nuevoEstado.folio = nuevoFolio;
     ventaVivoPatchRef.current = null;
     clearTimeout(saveTimer.current);
     await guardarEstadoSeguro(nuevoEstado);
-    // Tras el cierre manual: el NUEVO abierto toma el POS del turno en curso (no el cerrado).
+    // Tras el cierre manual: vivo del turno en curso en el folio NUEVO.
     if (modulo === 'abarrotes') {
       try {
         const { sincronizarVentaAbiertaDesdePos } = await import('../corteCajaSyncAbarrotes.js');
-        const vivo = await sincronizarVentaAbiertaDesdePos(supabase, { sucursal, persistir: true });
+        const vivo = await sincronizarVentaAbiertaDesdePos(supabase, {
+          sucursal,
+          persistir: true,
+          permitirTurnoEnCurso: true,
+        });
         if (vivo?.ok && vivo.estado) {
           nuevoEstado.venta = vivo.estado.venta;
           nuevoEstado.tarjeta = vivo.estado.tarjeta;
           nuevoEstado.venta_pos_por_corte = vivo.estado.venta_pos_por_corte;
+          nuevoEstado._abarrotes_vivo_en_curso = true;
           ventaVivoPatchRef.current = {
             venta: nuevoEstado.venta,
             tarjeta: nuevoEstado.tarjeta,

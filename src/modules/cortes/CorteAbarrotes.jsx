@@ -52,6 +52,8 @@ export default function CorteAbarrotes({ supabase, sucursal, user }) {
     fondo_fijo: Number(estado.fondo_fijo) || 0,
     subtotal_manual: '',
     caja_actual_manual: '',
+    // Se reactiva en useCorteContabilidad tras el cierre (vivo del turno en curso).
+    _abarrotes_vivo_en_curso: false,
   }), []);
 
   const { estado, patchEstado, gastos, agregarGasto, quitarGasto, editarGasto, calc, folio, turno, perm, aviso, cargando, historial, historialEliminados, empleados, cerrarCorte, registrarRecoleccion, eliminarCierreHistorial, editarCierreHistorial, restaurarCierreHistorial, recargar } =
