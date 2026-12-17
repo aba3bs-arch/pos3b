@@ -7,8 +7,8 @@ import {
 
 /**
  * Vigila la venta del corte de abarrotes abierto.
- * Solo actualiza el turno de la sesión; el turno en curso del reloj
- * entra en vivo después de cerrar Abarrotes (nueva sesión).
+ * Sin cerrar: mantiene Venta total del turno a entregar (saliente).
+ * Tras cerrar Abarrotes: vivo del turno en curso.
  */
 export default function VentaAbarrotesEnVivo({ supabase, sucursal }) {
   useEffect(() => {

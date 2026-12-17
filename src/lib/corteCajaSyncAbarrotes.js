@@ -940,11 +940,10 @@ export function estadoSinClaveVentaPos(estado = {}, clave) {
 }
 
 /**
- * Venta del corte abierto de Abarrotes:
- * - Por defecto el turno en curso del reloj NO entra (ni se queda si ya se coló).
- * - Solo con `permitirTurnoEnCurso: true` o flag `_abarrotes_vivo_en_curso` en el
- *   estado (se encienden al cerrar Abarrotes) corre el vivo del turno actual.
- * - Guardar Corte de caja fija su Total sistema por otra vía.
+ * Mientras Abarrotes no se cierre: Venta total = Total sistema del
+ * **turno a entregar** (saliente). El turno en curso del reloj no entra.
+ * Tras cerrar Abarrotes (flag / permitirTurnoEnCurso): vivo del en curso.
+ * Corte de caja también fija su Total sistema por otra vía.
  */
 export async function sincronizarVentaAbiertaDesdePos(supabase, {
   sucursal,
@@ -971,9 +970,11 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
   }
 
   let turnos = [];
+  let turnoEntrega = null;
   try {
-    const { leerTurnos } = await import('./turnos.js');
+    const { leerTurnos, turnoEnEntrega } = await import('./turnos.js');
     turnos = leerTurnos(sucursal) || [];
+    turnoEntrega = turnoEnEntrega(turnos) || null;
   } catch {
     turnos = [];
   }
@@ -981,72 +982,100 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
   const { fechaCorteSugerida } = await import('./corteCaja.js');
   const clock = await cargarAporteVentaPosEnVivo(supabase, { sucursal });
   const claveClock = clock?.ok ? claveVentaPosCorteCaja(clock) : '';
-  let claveSesion = claveSesionAbarrotes(estadoBase, turnos, fechaCorteSugerida);
+
+  let claveEntrega = '';
+  if (turnoEntrega?.id) {
+    const tEnt = turnoDeCatalogo(turnoEntrega.id, turnos);
+    const fechaEnt = fechaCorteSugerida({
+      ...tEnt,
+      hora_inicio: turnoEntrega.hora_inicio || tEnt.hora_inicio,
+      hora_fin: turnoEntrega.hora_fin || tEnt.hora_fin,
+    });
+    claveEntrega = claveVentaPosCorteCaja({
+      fecha: fechaEnt,
+      turnoId: turnoEntrega.id,
+      turnoNombre: turnoEntrega.nombre || tEnt.nombre,
+    });
+  }
+
+  const cerradas = clavesVentaPosCerradas(cierresBase);
+  const entregaYaCerradaEnAbarrotes = !!(claveEntrega && cerradas.has(claveEntrega));
+
+  let vivoEnCursoPermitido = !!(
+    permitirTurnoEnCurso
+    || estadoBase._abarrotes_vivo_en_curso === true
+    // Ya cerraron el saliente en Abarrotes: el abierto es del turno en curso.
+    || entregaYaCerradaEnAbarrotes
+  );
 
   let baseTrabajo = { ...estadoBase };
-  const keysMap = Object.keys(compactarMapaVentaPos(baseTrabajo.venta_pos_por_corte));
-  const clavesAnteriores = keysMap.filter((k) => k && k !== claveClock);
-  if (clavesAnteriores.length && (!claveSesion || claveSesion === claveClock)) {
-    claveSesion = clavesAnteriores.sort()[0];
-    const { turnoId } = parseClaveVentaPos(claveSesion);
-    const tSes = turnoDeCatalogo(turnoId, turnos);
+  let quitoClock = false;
+  const aportes = [];
+
+  if (!vivoEnCursoPermitido && claveEntrega) {
+    // Mantener Venta total = turno a entregar (POS / lo que ya había).
+    const tEnt = turnoDeCatalogo(turnoEntrega.id, turnos);
     baseTrabajo = {
       ...baseTrabajo,
       turno_sesion: {
-        id: tSes.id,
-        nombre: tSes.nombre,
-        hora_inicio: tSes.hora_inicio,
-        hora_fin: tSes.hora_fin,
+        id: turnoEntrega.id,
+        nombre: turnoEntrega.nombre || tEnt.nombre,
+        hora_inicio: turnoEntrega.hora_inicio || tEnt.hora_inicio,
+        hora_fin: turnoEntrega.hora_fin || tEnt.hora_fin,
       },
-      // Venta anterior aún en el abierto: no es vivo del en curso.
       _abarrotes_vivo_en_curso: false,
     };
-  }
-
-  const vivoEnCursoPermitido = !!(
-    permitirTurnoEnCurso
-    || baseTrabajo._abarrotes_vivo_en_curso === true
-  );
-
-  // Sin permiso: el turno del reloj no debe verse en el abierto.
-  let quitoClock = false;
-  if (claveClock && !vivoEnCursoPermitido) {
-    const sin = estadoSinClaveVentaPos(baseTrabajo, claveClock);
-    if (sin.cambio) quitoClock = true;
-    baseTrabajo = { ...sin.estado, _abarrotes_vivo_en_curso: false };
-    if (claveSesion === claveClock) claveSesion = '';
-  }
-
-  const aportes = [];
-  const clavesObjetivo = new Set();
-  if (claveSesion && claveSesion !== claveClock) {
-    clavesObjetivo.add(claveSesion);
-  }
-  for (const k of Object.keys(compactarMapaVentaPos(baseTrabajo.venta_pos_por_corte))) {
-    if (!vivoEnCursoPermitido && k === claveClock) continue;
-    clavesObjetivo.add(k);
-  }
-  if (vivoEnCursoPermitido && claveClock) {
-    clavesObjetivo.add(claveClock);
-  }
-
-  for (const clave of clavesObjetivo) {
-    const { fecha, turnoId } = parseClaveVentaPos(clave);
-    if (!fecha) continue;
-    if (clave === claveClock && clock?.ok) {
-      aportes.push(clock);
-      continue;
+    if (claveClock && claveClock !== claveEntrega) {
+      const sin = estadoSinClaveVentaPos(baseTrabajo, claveClock);
+      if (sin.cambio) quitoClock = true;
+      baseTrabajo = { ...sin.estado, turno_sesion: baseTrabajo.turno_sesion, _abarrotes_vivo_en_curso: false };
     }
-    const ap = await cargarAporteVentaPosEnVivo(supabase, {
+    const apEnt = await cargarAporteVentaPosEnVivo(supabase, {
       sucursal,
-      fecha,
-      turno: turnoDeCatalogo(turnoId, turnos),
+      fecha: parseClaveVentaPos(claveEntrega).fecha,
+      turno: {
+        ...tEnt,
+        id: turnoEntrega.id,
+        nombre: turnoEntrega.nombre || tEnt.nombre,
+        hora_inicio: turnoEntrega.hora_inicio || tEnt.hora_inicio,
+        hora_fin: turnoEntrega.hora_fin || tEnt.hora_fin,
+      },
     });
-    if (ap?.ok) aportes.push(ap);
+    if (apEnt?.ok) aportes.push(apEnt);
+    // Otras claves del mapa (excepto el reloj) por si hay más de un turno pendiente.
+    for (const k of Object.keys(compactarMapaVentaPos(baseTrabajo.venta_pos_por_corte))) {
+      if (k === claveEntrega || k === claveClock) continue;
+      const { fecha, turnoId } = parseClaveVentaPos(k);
+      if (!fecha) continue;
+      const ap = await cargarAporteVentaPosEnVivo(supabase, {
+        sucursal,
+        fecha,
+        turno: turnoDeCatalogo(turnoId, turnos),
+      });
+      if (ap?.ok) aportes.push(ap);
+    }
+  } else {
+    // Vivo del turno en curso (tras cerrar Abarrotes).
+    vivoEnCursoPermitido = true;
+    if (claveClock && clock?.ok) aportes.push(clock);
+    for (const k of Object.keys(compactarMapaVentaPos(baseTrabajo.venta_pos_por_corte))) {
+      if (k === claveClock) continue;
+      const { fecha, turnoId } = parseClaveVentaPos(k);
+      if (!fecha) continue;
+      const ap = await cargarAporteVentaPosEnVivo(supabase, {
+        sucursal,
+        fecha,
+        turno: turnoDeCatalogo(turnoId, turnos),
+      });
+      if (ap?.ok) aportes.push(ap);
+    }
+    if (permitirTurnoEnCurso || entregaYaCerradaEnAbarrotes) {
+      baseTrabajo = { ...baseTrabajo, _abarrotes_vivo_en_curso: true };
+    }
   }
 
   if (!aportes.length) {
-    if (quitoClock && persistir) {
+    if ((quitoClock || (claveEntrega && !vivoEnCursoPermitido)) && persistir) {
       try {
         const { guardarEstadoCorte } = await import('./corteContabilidad/store.js');
         const guardado = await guardarEstadoCorte(supabase, sucursal, 'abarrotes', baseTrabajo);
@@ -1054,7 +1083,7 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
           return {
             ok: true,
             cambio: true,
-            motivo: 'turno_en_curso_diferido',
+            motivo: vivoEnCursoPermitido ? 'vivo_en_curso' : 'turno_a_entregar',
             estado: baseTrabajo,
             venta: baseTrabajo.venta,
             aporte: clock,
@@ -1065,7 +1094,7 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
     return {
       ok: true,
       cambio: !!quitoClock,
-      motivo: quitoClock ? 'turno_en_curso_diferido' : 'sin_aporte',
+      motivo: vivoEnCursoPermitido ? 'sin_aporte' : 'turno_a_entregar',
       estado: baseTrabajo,
       venta: baseTrabajo?.venta,
       aporte: clock,
@@ -1073,15 +1102,24 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
   }
 
   const aplicado = aplicarAportesVentaPosEnVivo(baseTrabajo, aportes, cierresBase);
-  const cambioExtra = quitoClock
-    && Math.abs(round2(aplicado.estado?.venta) - round2(estadoBase.venta)) > 0.009;
-  if ((!aplicado.cambio && !cambioExtra && !quitoClock) || !persistir) {
+  let next = aplicado.estado;
+  if (!vivoEnCursoPermitido && baseTrabajo.turno_sesion) {
+    next = { ...next, turno_sesion: baseTrabajo.turno_sesion, _abarrotes_vivo_en_curso: false };
+  }
+  if (vivoEnCursoPermitido) {
+    next = { ...next, _abarrotes_vivo_en_curso: true };
+  }
+  const cambioExtra = Math.abs(round2(next?.venta) - round2(estadoBase.venta)) > 0.009
+    || quitoClock
+    || JSON.stringify(next?.venta_pos_por_corte || {}) !== JSON.stringify(estadoBase.venta_pos_por_corte || {});
+
+  if ((!aplicado.cambio && !cambioExtra) || !persistir) {
     return {
       ok: true,
-      cambio: !!(aplicado.cambio || cambioExtra || quitoClock),
-      motivo: aplicado.motivo || (quitoClock ? 'turno_en_curso_diferido' : null),
-      estado: aplicado.estado,
-      venta: aplicado.estado?.venta,
+      cambio: !!(aplicado.cambio || cambioExtra),
+      motivo: vivoEnCursoPermitido ? 'vivo_en_curso' : 'turno_a_entregar',
+      estado: next,
+      venta: next?.venta,
       aporte: clock,
     };
   }
@@ -1090,31 +1128,36 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
     const { cargarEstadoCorte, guardarEstadoCorte } = await import('./corteContabilidad/store.js');
     const fresco = await cargarEstadoCorte(supabase, sucursal, 'abarrotes');
     let base = fresco?.lecturaFallida ? baseTrabajo : (fresco?.estado || baseTrabajo);
-    if (claveClock && !vivoEnCursoPermitido) {
+    if (!vivoEnCursoPermitido && claveClock && claveClock !== claveEntrega) {
       base = estadoSinClaveVentaPos(base, claveClock).estado;
+      if (baseTrabajo.turno_sesion) {
+        base = { ...base, turno_sesion: baseTrabajo.turno_sesion, _abarrotes_vivo_en_curso: false };
+      }
     }
-    if (permitirTurnoEnCurso) {
+    if (vivoEnCursoPermitido) {
       base = { ...base, _abarrotes_vivo_en_curso: true };
     }
     const otra = aplicarAportesVentaPosEnVivo(base, aportes, cierresBase);
-    const nextEstado = permitirTurnoEnCurso
-      ? { ...otra.estado, _abarrotes_vivo_en_curso: true }
-      : otra.estado;
-    if (!otra.cambio && !cambioExtra && !quitoClock) {
-      return {
-        ok: true,
-        cambio: false,
-        motivo: otra.motivo || (quitoClock ? 'turno_en_curso_diferido' : null),
-        estado: nextEstado,
-        aporte: clock,
-      };
-    }
+    const nextEstado = {
+      ...otra.estado,
+      ...(baseTrabajo.turno_sesion && !vivoEnCursoPermitido
+        ? { turno_sesion: baseTrabajo.turno_sesion, _abarrotes_vivo_en_curso: false }
+        : {}),
+      ...(vivoEnCursoPermitido ? { _abarrotes_vivo_en_curso: true } : {}),
+    };
     const guardado = await guardarEstadoCorte(supabase, sucursal, 'abarrotes', nextEstado);
     if (!guardado?.ok) {
-      return { ok: false, error: guardado?.error || 'No se pudo guardar venta en vivo', estado: nextEstado };
+      return { ok: false, error: guardado?.error || 'No se pudo guardar venta', estado: nextEstado };
     }
-    return { ok: true, cambio: true, estado: nextEstado, venta: nextEstado.venta, aporte: clock };
+    return {
+      ok: true,
+      cambio: true,
+      motivo: vivoEnCursoPermitido ? 'vivo_en_curso' : 'turno_a_entregar',
+      estado: nextEstado,
+      venta: nextEstado.venta,
+      aporte: clock,
+    };
   } catch (err) {
-    return { ok: false, error: err?.message || String(err), estado: aplicado.estado };
+    return { ok: false, error: err?.message || String(err), estado: next };
   }
 }
