@@ -974,7 +974,43 @@ export function decidirVivoEnCursoAbarrotes({
   const entregaYaCerrada = round2(aplicados[ck] || 0) > 0.009;
   // 3B10/3B5: flag pegado + diurno colado, pero saliente aún no cerrado → forzar entrega.
   if (!entregaYaCerrada) return false;
-  return flagVivoEnCurso === true;
+  // Saliente ya en un cierre → vivo del reloj.
+  // No exigir el flag: un poll en carrera pudo apagarlo al pisar el folio nuevo
+  // (Fusión AB-287); con el cierre en historial debe autorepararse.
+  return true;
+}
+
+/**
+ * Poll iniciado ANTES del cierre puede calcular saliente con estado viejo y, al
+ * persistir, pisar el folio nuevo (flag true / venta vivo) y apagar el flag.
+ * Si el fresco ya permite vivo, no reinyectar saliente.
+ */
+export function abortarPersistSalientePorFresco({
+  vivoCalculado = false,
+  permitirTurnoEnCurso = false,
+  estadoFresco = {},
+  estadoBase = {},
+  claveEntrega = '',
+  claveClock = '',
+  cierresFrescos = [],
+} = {}) {
+  if (vivoCalculado || permitirTurnoEnCurso) return false;
+  const flagFresco = estadoFresco?._abarrotes_vivo_en_curso === true;
+  const vivoFresco = decidirVivoEnCursoAbarrotes({
+    permitirTurnoEnCurso: false,
+    flagVivoEnCurso: flagFresco,
+    claveEntrega,
+    claveClock,
+    cierres: cierresFrescos,
+  });
+  if (vivoFresco) return true;
+  // Cierre ganó la carrera: folio nuevo + flag, aunque el historial aún no llegue.
+  const folioBase = String(estadoBase?.folio || '').trim();
+  const folioFresco = String(estadoFresco?.folio || '').trim();
+  if (flagFresco && folioFresco && folioBase && folioFresco !== folioBase) {
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -1190,9 +1226,40 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
   }
 
   try {
-    const { cargarEstadoCorte, guardarEstadoCorte } = await import('./corteContabilidad/store.js');
+    const { cargarEstadoCorte, guardarEstadoCorte, listarCierresCorte } = await import('./corteContabilidad/store.js');
     const fresco = await cargarEstadoCorte(supabase, sucursal, 'abarrotes');
     let base = fresco?.lecturaFallida ? estadoBase : (fresco?.estado || estadoBase);
+    // Releer historial: el poll pudo arrancar antes de que el cierre quedara listado.
+    let cierresFrescos = cierresBase;
+    try {
+      const hist = await listarCierresCorte(supabase, sucursal, 'abarrotes', 20);
+      if (Array.isArray(hist?.data)) cierresFrescos = hist.data;
+    } catch {
+      /* keep cierresBase */
+    }
+
+    // Carrera post-cierre: cálculo saliente con estadoBase viejo no debe
+    // pisar folio nuevo ni apagar _abarrotes_vivo_en_curso (si no, el poll
+    // siguiente se queda forviendo el turno cerrado — p.ej. AB-287 $1395).
+    if (abortarPersistSalientePorFresco({
+      vivoCalculado: vivoEnCursoPermitido,
+      permitirTurnoEnCurso,
+      estadoFresco: base,
+      estadoBase,
+      claveEntrega,
+      claveClock,
+      cierresFrescos,
+    })) {
+      return {
+        ok: true,
+        cambio: false,
+        motivo: 'vivo_en_curso',
+        estado: base,
+        venta: base?.venta,
+        aporte: clock,
+      };
+    }
+
     // Reaplicar sobre fresco para no pisar otros campos con carrera.
     // Pago tarjeta: SIEMPRE el del fresco (tras cierre es 0). Nunca el de un
     // estadoBase viejo del poll — si no, el folio nuevo hereda la tarjeta del turno pasado.
