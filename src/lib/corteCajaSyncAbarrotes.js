@@ -414,11 +414,66 @@ export function montosAplicadosDeDetalle(detalle = {}) {
   return { ...map };
 }
 
+/**
+ * Si el cierre no trajo venta_pos_por_corte (cierres viejos / mapa vacío),
+ * sintetiza una clave fecha|turno para que decidirVivoEnCursoAbarrotes
+ * no crea que el saliente «nunca se cerró».
+ */
+function claveSinteticaCierreOperativo(cierre) {
+  const det = cierre?.detalle || {};
+  const map = compactarMapaVentaPos(det.venta_pos_por_corte);
+  if (Object.keys(map).length) return '';
+  const venta = round2(det.venta ?? cierre?.ventas);
+  if (!(venta > 0.009)) return '';
+  const turnoId = det.turno_sesion?.id || det.turno_id || cierre?.turno_id || '';
+  const turnoNombre = det.turno_sesion?.nombre || det.turno_nombre
+    || cierre?.turno || cierre?.turno_nombre || '';
+  const canon = turnoCanonVentaPos(turnoId, turnoNombre);
+  if (!canon || canon === 'sin-turno') return '';
+
+  let fecha = ymdClaveVentaPos(det.fecha || cierre?.fecha || '');
+  if (!fecha && cierre?.created_at) {
+    fecha = ymdClaveVentaPos(cierre.created_at);
+    // Nocturno cerrado en la mañana: fecha de negocio = día en que empezó.
+    if ((canon === 'nocturno' || canon === 'noche') && fecha) {
+      const t = turnoDeCatalogo(canon, det.turno_sesion ? [det.turno_sesion] : []);
+      try {
+        const at = new Date(cierre.created_at);
+        const parts = new Intl.DateTimeFormat('en-US', {
+          timeZone: 'America/Hermosillo',
+          hour: 'numeric',
+          minute: 'numeric',
+          hourCycle: 'h23',
+        }).formatToParts(at);
+        const hour = Number(parts.find((p) => p.type === 'hour')?.value || 0);
+        const minute = Number(parts.find((p) => p.type === 'minute')?.value || 0);
+        const nowMin = hour * 60 + minute;
+        const [hi, mi] = String(t.hora_inicio || '19:00').split(':').map(Number);
+        const iniMin = (hi || 0) * 60 + (mi || 0);
+        if (nowMin < iniMin) {
+          const [y, m, d] = fecha.split('-').map(Number);
+          const prev = new Date(Date.UTC(y, m - 1, d - 1));
+          fecha = prev.toISOString().slice(0, 10);
+        }
+      } catch {
+        /* keep fecha */
+      }
+    }
+  }
+  if (!fecha) return '';
+  return claveVentaPosCorteCaja({ fecha, turnoId: canon, turnoNombre });
+}
+
 /** Lo ya metido en algún cierre operativo. Corte general y recolecciones no cuentan. */
 export function montosAplicadosEnCierres(cierres = []) {
   const aplicados = {};
   for (const c of cierresQueAplicanVenta(cierres)) {
-    const parte = montosAplicadosDeDetalle(c.detalle);
+    let parte = montosAplicadosDeDetalle(c.detalle);
+    if (!Object.keys(parte).length) {
+      const ck = claveSinteticaCierreOperativo(c);
+      const venta = round2(c?.detalle?.venta ?? c?.ventas);
+      if (ck && venta > 0.009) parte = { [ck]: venta };
+    }
     for (const [k, v] of Object.entries(parte)) {
       const cuenta = montoAplicadoDeCierreParaClave(c, k, v);
       if (!(cuenta > 0.009)) continue;
@@ -954,8 +1009,9 @@ export function fusionarVentaPosSobreFresco(base = {}, next = {}, { vivoEnCurso 
 /**
  * ¿El abierto puede mostrar el vivo del turno del reloj?
  * - Tras cerrar Abarrotes (flag o permitirTurnoEnCurso): sí.
- * - Si el saliente aún no está en un cierre: no (forzar turno a entregar).
- * - Si el saliente ya se cerró en Abarrotes: sí cuando hay flag (folio post-cierre).
+ * - Si el saliente aún no está en un cierre ni en corte de caja: no (forzar turno a entregar).
+ * - Si el saliente ya se cerró en Abarrotes **o** ya tiene corte de caja: sí
+ *   (el reloj ya está en el nuevo turno; no pegar «entrega» todo el día).
  */
 export function decidirVivoEnCursoAbarrotes({
   permitirTurnoEnCurso = false,
@@ -963,6 +1019,8 @@ export function decidirVivoEnCursoAbarrotes({
   claveEntrega = '',
   claveClock = '',
   cierres = [],
+  /** Corte de caja del saliente ya guardado (aunque Abarrotes siga abierto). */
+  entregaCerradaEnCaja = false,
 } = {}) {
   if (permitirTurnoEnCurso) return true;
   const haySalienteDistinto = !!(claveEntrega && claveClock && claveEntrega !== claveClock);
@@ -971,10 +1029,11 @@ export function decidirVivoEnCursoAbarrotes({
   }
   const ck = canonicalizarClaveVentaPos(claveEntrega) || claveEntrega;
   const aplicados = montosAplicadosEnCierres(cierres);
-  const entregaYaCerrada = round2(aplicados[ck] || 0) > 0.009;
+  const entregaYaCerrada = round2(aplicados[ck] || 0) > 0.009
+    || entregaCerradaEnCaja === true;
   // 3B10/3B5: flag pegado + diurno colado, pero saliente aún no cerrado → forzar entrega.
   if (!entregaYaCerrada) return false;
-  // Saliente ya en un cierre → vivo del reloj.
+  // Saliente ya liquidado (Abarrotes y/o caja) → vivo del reloj.
   // No exigir el flag: un poll en carrera pudo apagarlo al pisar el folio nuevo
   // (Fusión AB-287); con el cierre en historial debe autorepararse.
   return true;
@@ -1024,6 +1083,11 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
   persistir = true,
   /** Solo true tras cerrar Abarrotes (folio nuevo). */
   permitirTurnoEnCurso = false,
+  /**
+   * Al cerrar el corte abierto: ignora desbloqueo por caja/flag y fija el
+   * saliente (el cierre debe guardar la venta a entregar, no el diurno en vivo).
+   */
+  forzarSaliente = false,
 } = {}) {
   if (!supabase || !sucursal) {
     return { ok: false, skipped: true, error: 'Sin sucursal' };
@@ -1047,6 +1111,11 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
   let turnoEntrega = null;
   let turnoReloj = null;
   try {
+    // Horarios de ESTA sucursal desde nube (evita desfase 3B7 20–08 vs cache de otra tienda).
+    try {
+      const { sincronizarTurnosDesdeNube } = await import('./turnosSync.js');
+      await sincronizarTurnosDesdeNube(supabase, sucursal);
+    } catch { /* LS / plantilla local */ }
     const { leerTurnos, turnoEnEntrega, turnoActual } = await import('./turnos.js');
     turnos = leerTurnos(sucursal) || [];
     turnoEntrega = turnoEnEntrega(turnos) || null;
@@ -1055,14 +1124,15 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
     turnos = [];
   }
 
-  const { fechaCorteTurnoAEntregar } = await import('./corteCaja.js');
+  const { fechaCorteTurnoAEntregar, consultarCortes } = await import('./corteCaja.js');
   const clock = await cargarAporteVentaPosEnVivo(supabase, { sucursal });
   const claveClock = clock?.ok ? claveVentaPosCorteCaja(clock) : '';
 
   let claveEntrega = '';
+  let turnoEntHoras = null;
   if (turnoEntrega?.id) {
     const tEnt = turnoDeCatalogo(turnoEntrega.id, turnos);
-    const entregaFull = {
+    turnoEntHoras = {
       ...tEnt,
       id: turnoEntrega.id,
       nombre: turnoEntrega.nombre || tEnt.nombre,
@@ -1070,7 +1140,7 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
       hora_fin: turnoEntrega.hora_fin || tEnt.hora_fin,
     };
     // Diurno en madrugada del nocturno → fecha de ayer (no hoy tras medianoche).
-    const fechaEnt = fechaCorteTurnoAEntregar(entregaFull, turnoReloj);
+    const fechaEnt = fechaCorteTurnoAEntregar(turnoEntHoras, turnoReloj);
     claveEntrega = claveVentaPosCorteCaja({
       fecha: fechaEnt,
       turnoId: turnoEntrega.id,
@@ -1078,31 +1148,70 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
     });
   }
 
-  // Tras cerrar: flag + saliente ya en historial → vivo del reloj.
-  // Antes de cerrar / 3B10 sticky: saliente distinto aún no cerrado → forzar entrega.
-  const vivoEnCursoPermitido = decidirVivoEnCursoAbarrotes({
-    permitirTurnoEnCurso,
-    flagVivoEnCurso: estadoBase._abarrotes_vivo_en_curso === true,
-    claveEntrega,
-    claveClock,
-    cierres: cierresBase,
-  });
+  // ¿El saliente ya tiene corte de caja? Desbloquea vivo del reloj y fija el monto.
+  let salienteTieneCorteCaja = false;
+  let totalCajaSaliente = 0;
+  if (claveEntrega && turnoEntrega) {
+    try {
+      const { fecha: fEnt } = parseClaveVentaPos(claveEntrega);
+      const resC = await consultarCortes(supabase, {
+        sucursal,
+        desde: fEnt,
+        hasta: fEnt,
+        limit: 40,
+      });
+      const canonEnt = turnoCanonVentaPos(turnoEntrega.id, turnoEntrega.nombre);
+      let bestTs = -1;
+      for (const c of resC?.data || []) {
+        const ck = claveVentaPosCorteCaja({
+          fecha: c.fecha,
+          turnoId: c.turno_id || c.turnoId,
+          turnoNombre: c.turno_nombre || c.turnoNombre,
+        });
+        const mismoTurno = ck === claveEntrega
+          || (
+            ymdClaveVentaPos(c.fecha) === fEnt
+            && turnoCanonVentaPos(c.turno_id || c.turnoId, c.turno_nombre || c.turnoNombre) === canonEnt
+          );
+        if (!mismoTurno) continue;
+        const ts = new Date(c.corregido_at || c.updated_at || c.created_at || c.hora || 0).getTime();
+        const t = Number.isFinite(ts) ? ts : 0;
+        if (t < bestTs) continue;
+        bestTs = t;
+        salienteTieneCorteCaja = true;
+        totalCajaSaliente = round2(c.total_ventas ?? c.totalVentas);
+      }
+    } catch { /* sin caja → POS */ }
+  }
+
+  // Tras cerrar Abarrotes / con corte de caja del saliente → vivo del reloj.
+  // Antes: saliente distinto aún no liquidado → forzar entrega.
+  // forzarSaliente (path de cierre): siempre entrega, aunque caja ya exista.
+  const vivoEnCursoPermitido = forzarSaliente
+    ? false
+    : decidirVivoEnCursoAbarrotes({
+      permitirTurnoEnCurso,
+      flagVivoEnCurso: estadoBase._abarrotes_vivo_en_curso === true,
+      claveEntrega,
+      claveClock,
+      cierres: cierresBase,
+      entregaCerradaEnCaja: salienteTieneCorteCaja,
+    });
 
   let baseTrabajo = { ...estadoBase };
   let quitoClock = false;
   let next = baseTrabajo;
   let motivo = 'sin_cambio';
 
-  if (!vivoEnCursoPermitido && claveEntrega && turnoEntrega) {
-    // Forzar Venta total = Total sistema del turno a entregar (POS + corte de caja).
-    const tEnt = turnoDeCatalogo(turnoEntrega.id, turnos);
+  if (!vivoEnCursoPermitido && claveEntrega && turnoEntrega && turnoEntHoras) {
+    // Forzar Venta total = Total sistema del turno a entregar (caja fija, si no POS).
     baseTrabajo = {
       ...baseTrabajo,
       turno_sesion: {
         id: turnoEntrega.id,
-        nombre: turnoEntrega.nombre || tEnt.nombre,
-        hora_inicio: turnoEntrega.hora_inicio || tEnt.hora_inicio,
-        hora_fin: turnoEntrega.hora_fin || tEnt.hora_fin,
+        nombre: turnoEntrega.nombre || turnoEntHoras.nombre,
+        hora_inicio: turnoEntHoras.hora_inicio,
+        hora_fin: turnoEntHoras.hora_fin,
       },
       _abarrotes_vivo_en_curso: false,
     };
@@ -1116,71 +1225,67 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
       };
     }
 
-    const apEnt = await cargarAporteVentaPosEnVivo(supabase, {
-      sucursal,
-      fecha: parseClaveVentaPos(claveEntrega).fecha,
-      turno: {
-        ...tEnt,
-        id: turnoEntrega.id,
-        nombre: turnoEntrega.nombre || tEnt.nombre,
-        hora_inicio: turnoEntrega.hora_inicio || tEnt.hora_inicio,
-        hora_fin: turnoEntrega.hora_fin || tEnt.hora_fin,
-      },
-    });
-
-    let totalEntrega = apEnt?.ok ? round2(apEnt.totalVentas) : 0;
-
-    // Si hay corte de caja del saliente, usa el mayor (fijo de caja vs POS) solo para Venta total.
-    try {
-      const { consultarCortes } = await import('./corteCaja.js');
-      const { fecha: fEnt } = parseClaveVentaPos(claveEntrega);
-      const resC = await consultarCortes(supabase, {
+    let totalEntrega = 0;
+    let desdeCaja = false;
+    // 1) Corte de caja del saliente = fuente fija (evita desfase POS vs caja, p. ej. 3B7).
+    if (salienteTieneCorteCaja) {
+      totalEntrega = totalCajaSaliente;
+      desdeCaja = true;
+    } else {
+      // 2) Sin corte de caja: Total sistema del POS con el horario de la tienda.
+      const apEnt = await cargarAporteVentaPosEnVivo(supabase, {
         sucursal,
-        desde: fEnt,
-        hasta: fEnt,
-        limit: 20,
+        fecha: parseClaveVentaPos(claveEntrega).fecha,
+        turno: turnoEntHoras,
       });
-      const canonEnt = turnoCanonVentaPos(turnoEntrega.id, turnoEntrega.nombre);
-      for (const c of resC?.data || []) {
-        const ck = claveVentaPosCorteCaja({
-          fecha: c.fecha,
-          turnoId: c.turno_id || c.turnoId,
-          turnoNombre: c.turno_nombre || c.turnoNombre,
-        });
-        if (ck !== claveEntrega && turnoCanonVentaPos(c.turno_id, c.turno_nombre) !== canonEnt) {
-          continue;
-        }
-        if (ymdClaveVentaPos(c.fecha) !== fEnt) continue;
-        const tv = round2(c.total_ventas ?? c.totalVentas);
-        if (tv > totalEntrega) totalEntrega = tv;
-      }
-    } catch { /* POS sigue siendo la fuente */ }
+      if (apEnt?.ok) totalEntrega = round2(apEnt.totalVentas);
+    }
 
-    // No pisar una venta saliente ya buena con 0 (POS vacío / ventana mala).
     const mapAbierto = compactarMapaVentaPos(baseTrabajo.venta_pos_por_corte);
     const yaSaliente = round2(mapAbierto[claveEntrega] || 0);
-    const montoEscribir = totalEntrega > 0.009
-      ? totalEntrega
-      : (yaSaliente > 0.009 ? yaSaliente : totalEntrega);
+    const ventaCampo = round2(baseTrabajo.venta);
+    const sumaMap = sumaMapa(mapAbierto);
+    const capturaManual = ventaCampo > 0.009 && Math.abs(ventaCampo - sumaMap) > 0.009;
 
-    // Escribir Venta total; no tocar «Pago tarjeta» (el cajero lo captura y el sync lo borraba).
-    const tarjetaKeep = round2(baseTrabajo.tarjeta);
-    next = aplicarVentaPosEnEstadoAbarrotes(baseTrabajo, {
-      clave: claveEntrega,
-      fecha: parseClaveVentaPos(claveEntrega).fecha,
-      turnoId: turnoEntrega.id,
-      turnoNombre: turnoEntrega.nombre || tEnt.nombre,
-      totalVentas: montoEscribir,
-    });
-    next.tarjeta = tarjetaKeep;
-    next.turno_sesion = baseTrabajo.turno_sesion;
-    next._abarrotes_vivo_en_curso = false;
-    motivo = 'turno_a_entregar';
+    // Captura manual del admin: no la pises con un POS distinto (caja sí alinea).
+    if (capturaManual && !desdeCaja) {
+      next = {
+        ...baseTrabajo,
+        turno_sesion: baseTrabajo.turno_sesion,
+        _abarrotes_vivo_en_curso: false,
+      };
+      motivo = 'captura_manual_saliente';
+    } else {
+      const montoEscribir = totalEntrega > 0.009
+        ? totalEntrega
+        : (yaSaliente > 0.009 ? yaSaliente : totalEntrega);
+
+      // Escribir Venta total; no tocar «Pago tarjeta» (manual del cajero).
+      const tarjetaKeep = round2(baseTrabajo.tarjeta);
+      next = aplicarVentaPosEnEstadoAbarrotes(baseTrabajo, {
+        clave: claveEntrega,
+        fecha: parseClaveVentaPos(claveEntrega).fecha,
+        turnoId: turnoEntrega.id,
+        turnoNombre: turnoEntrega.nombre || turnoEntHoras.nombre,
+        totalVentas: montoEscribir,
+      });
+      next.tarjeta = tarjetaKeep;
+      next.turno_sesion = baseTrabajo.turno_sesion;
+      next._abarrotes_vivo_en_curso = false;
+      motivo = desdeCaja ? 'turno_a_entregar_caja' : 'turno_a_entregar';
+    }
   } else if (vivoEnCursoPermitido) {
+    // Saliente liquidado: no reinyectar su venta; solo vivo del reloj (+ claves abiertas).
+    if (claveEntrega && claveEntrega !== claveClock) {
+      const sinEnt = estadoSinClaveVentaPos(baseTrabajo, claveEntrega);
+      if (sinEnt.cambio) quitoClock = true;
+      baseTrabajo = sinEnt.estado;
+    }
     const aportes = [];
     if (claveClock && clock?.ok) aportes.push(clock);
     for (const k of Object.keys(compactarMapaVentaPos(baseTrabajo.venta_pos_por_corte))) {
       if (k === claveClock) continue;
+      if (claveEntrega && k === claveEntrega) continue;
       const { fecha, turnoId } = parseClaveVentaPos(k);
       if (!fecha) continue;
       const ap = await cargarAporteVentaPosEnVivo(supabase, {
@@ -1190,9 +1295,25 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
       });
       if (ap?.ok) aportes.push(ap);
     }
-    baseTrabajo = { ...baseTrabajo, _abarrotes_vivo_en_curso: true };
+    const sesionReloj = turnoReloj
+      ? {
+        id: turnoReloj.id,
+        nombre: turnoReloj.nombre,
+        hora_inicio: turnoReloj.hora_inicio,
+        hora_fin: turnoReloj.hora_fin,
+      }
+      : baseTrabajo.turno_sesion;
+    baseTrabajo = {
+      ...baseTrabajo,
+      turno_sesion: sesionReloj,
+      _abarrotes_vivo_en_curso: true,
+    };
     const aplicado = aplicarAportesVentaPosEnVivo(baseTrabajo, aportes, cierresBase);
-    next = { ...aplicado.estado, _abarrotes_vivo_en_curso: true };
+    next = {
+      ...aplicado.estado,
+      turno_sesion: sesionReloj,
+      _abarrotes_vivo_en_curso: true,
+    };
     motivo = 'vivo_en_curso';
   } else {
     // Sin saliente ni flag: no inventar el diurno; conserva estado (tras quitar reloj si aplica).

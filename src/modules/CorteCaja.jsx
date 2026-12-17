@@ -9,6 +9,7 @@ import {
   armarCorroboracion,
   RUBROS_CORROBORACION,
   fechaCorteSugerida,
+  fechaCorteTurnoAEntregar,
 } from '../lib/corteCaja.js';
 import {
   EVENTO_TURNOS,
@@ -16,6 +17,8 @@ import {
   nombreTurnoLegible,
   puedeGuardarCorteTrasFinTurno,
   sugerirTurnoParaCorte,
+  turnoActual,
+  turnoEnEntrega,
   turnosDisponiblesParaCorte,
   usuarioAutorizadoCorte,
 } from '../lib/turnos.js';
@@ -196,25 +199,49 @@ export default function CorteCaja({ supabase, sucursal, user, inventario, invent
   const minsExt = minutosRestantesExtension(user, sucursal);
 
   useEffect(() => {
-    const sync = () => {
+    let cancel = false;
+    const sync = async () => {
       const t = leerTurnos(sucursal);
+      if (cancel) return;
       setTurnos(t);
-      if (!turnoManual) {
-        const sugerido = sugerirTurnoParaCorte(t, new Date(), { user, sucursal }).turno;
-        setTurnoActivo(sugerido);
-        setFecha(fechaCorteSugerida(sugerido));
+      if (turnoManual) return;
+      const now = new Date();
+      const entrega = turnoEnEntrega(t, now, null, { user, sucursal });
+      const reloj = turnoActual(t, now);
+      let entregaYaCortada = false;
+      if (entrega?.id && supabase) {
+        try {
+          const fechaEnt = fechaCorteTurnoAEntregar(entrega, reloj, now);
+          const r = await corteYaRegistrado(supabase, {
+            sucursal,
+            fecha: fechaEnt,
+            turnoId: entrega.id,
+          });
+          entregaYaCortada = !!r?.existe;
+        } catch {
+          entregaYaCortada = false;
+        }
       }
+      if (cancel) return;
+      const sugerido = sugerirTurnoParaCorte(t, now, {
+        user,
+        sucursal,
+        entregaYaCortada,
+      }).turno;
+      setTurnoActivo(sugerido);
+      setFecha(fechaCorteSugerida(sugerido));
     };
-    sync();
+    void sync();
     window.addEventListener(EVENTO_TURNOS, sync);
     window.addEventListener(EVENTO_EXTENSION_SESION, sync);
-    const id = setInterval(sync, 30_000);
+    const id = setInterval(() => { void sync(); }, 30_000);
     return () => {
+      cancel = true;
       window.removeEventListener(EVENTO_TURNOS, sync);
       window.removeEventListener(EVENTO_EXTENSION_SESION, sync);
       clearInterval(id);
     };
-  }, [user, sucursal, turnoManual]);
+  }, [user, sucursal, turnoManual, supabase]);
 
   useEffect(() => {
     if (!turnoActivo) {

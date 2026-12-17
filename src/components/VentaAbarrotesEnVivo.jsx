@@ -7,8 +7,8 @@ import {
 
 /**
  * Vigila la venta del corte de abarrotes abierto.
- * Sin cerrar: mantiene Venta total del turno a entregar (saliente).
- * Tras cerrar Abarrotes: vivo del turno en curso.
+ * Saliente pendiente (sin cierre ni corte de caja): Venta = turno a entregar.
+ * Si el saliente ya tiene cierre de Abarrotes o corte de caja: vivo del reloj.
  */
 export default function VentaAbarrotesEnVivo({ supabase, sucursal }) {
   useEffect(() => {
