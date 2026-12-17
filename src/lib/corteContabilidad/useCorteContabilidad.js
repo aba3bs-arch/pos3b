@@ -388,7 +388,12 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
             venta: vivo.estado.venta,
             venta_pos_por_corte: vivo.estado.venta_pos_por_corte,
             turno_sesion: vivo.estado.turno_sesion || nextEstado.turno_sesion,
-            _abarrotes_vivo_en_curso: vivo.motivo === 'turno_a_entregar' || vivo.motivo === 'turno_en_curso_diferido'
+            _abarrotes_vivo_en_curso: (
+              vivo.motivo === 'turno_a_entregar'
+              || vivo.motivo === 'turno_a_entregar_caja'
+              || vivo.motivo === 'captura_manual_saliente'
+              || vivo.motivo === 'turno_en_curso_diferido'
+            )
               ? false
               : vivo.estado._abarrotes_vivo_en_curso === true,
           };
@@ -592,22 +597,9 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
     // Queda a nombre del turno donde se hicieron los registros (sesión abierta),
     // aunque se cierre ya entrado el siguiente turno.
     const listTurnos = leerTurnos(sucursal);
-    let turnoCierre = estado.turno_sesion || snapshotTurno() || turnoActual(listTurnos);
-    if (turnoCierre?.id && listTurnos.length) {
-      const delCatalogo = listTurnos.find((t) => String(t.id) === String(turnoCierre.id));
-      if (delCatalogo) turnoCierre = { ...turnoCierre, ...delCatalogo };
-    }
-    if (String(modulo || '').toLowerCase() === 'abarrotes' && turnoCierre) {
-      const horario = puedeGuardarCorteTrasFinTurno(user, turnoCierre, new Date(), { sucursal });
-      if (!horario.ok) {
-        accionLock.end();
-        setCargando(false);
-        alert(horario.error);
-        return { ok: false, error: horario.error };
-      }
-    }
-    // Abarrotes: refresca solo la venta de la sesión (sin meter el turno del reloj).
     let estadoParaCierre = estado;
+    // Abarrotes: primero fija saliente (venta + turno_sesion). Si el día ya iba en
+    // vivo por corte de caja, hay que volver al saliente antes de validar horario.
     if (String(modulo || '').toLowerCase() === 'abarrotes') {
       try {
         const { sincronizarVentaAbiertaDesdePos } = await import('../corteCajaSyncAbarrotes.js');
@@ -615,6 +607,8 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
           sucursal,
           persistir: true,
           permitirTurnoEnCurso: false,
+          // Cierre: venta del saliente aunque ya haya corte de caja (no diurno vivo).
+          forzarSaliente: true,
         });
         if (vivo?.ok && vivo.estado) {
           const patch = {
@@ -632,6 +626,20 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
         }
       } catch {
         /* se cierra con el estado en pantalla */
+      }
+    }
+    let turnoCierre = estadoParaCierre.turno_sesion || snapshotTurno() || turnoActual(listTurnos);
+    if (turnoCierre?.id && listTurnos.length) {
+      const delCatalogo = listTurnos.find((t) => String(t.id) === String(turnoCierre.id));
+      if (delCatalogo) turnoCierre = { ...turnoCierre, ...delCatalogo };
+    }
+    if (String(modulo || '').toLowerCase() === 'abarrotes' && turnoCierre) {
+      const horario = puedeGuardarCorteTrasFinTurno(user, turnoCierre, new Date(), { sucursal });
+      if (!horario.ok) {
+        accionLock.end();
+        setCargando(false);
+        alert(horario.error);
+        return { ok: false, error: horario.error };
       }
     }
     const turnoTexto = nombreTurnoLegible(turnoCierre);

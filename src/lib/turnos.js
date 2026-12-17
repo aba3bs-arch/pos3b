@@ -457,7 +457,15 @@ export function aplicarPlantillaHorario(tipo, inicio, sucursal = null) {
 
 export function leerTurnos(sucursal = null) {
   try {
-    const list = leerJsonLs(claveLsTurnos(LS_TURNOS, sucursal), LS_TURNOS);
+    // No usar el LS global como fallback al pedir otra tienda: mezclaba horarios
+    // (p. ej. 3B7 20:00–08:00 con el espejo de otra caja 19:00–07:00) y desfasa
+    // Venta total en Abarrotes vs Corte de caja.
+    const sucPedida = sucursalTurnosActiva(sucursal);
+    const legacy =
+      sucursal == null || sucPedida === sucursalTurnosActiva()
+        ? LS_TURNOS
+        : null;
+    const list = leerJsonLs(claveLsTurnos(LS_TURNOS, sucursal), legacy);
     if (!Array.isArray(list) || !list.length) {
       const cfg = leerConfigHorario(sucursal);
       if (cfg.tipo === '12x12') return plantillaTurnos12x12(normalizarInicioPlantilla12x12(cfg.inicio));
@@ -943,6 +951,8 @@ export function turnosDisponiblesParaCorte(turnos = null, date = new Date(), tol
 /**
  * Turno sugerido al abrir Corte de caja:
  * - Dueño del saliente (o admin) → pendiente de entrega (ya se puede guardar).
+ * - Si el saliente **ya tiene** corte de caja (`opts.entregaYaCortada`): el en curso
+ *   (el saliente sigue en el dropdown como «se entrega» / consulta para corregir).
  * - Si no, el en curso (consulta; el cajero solo guarda cuando ese turno termine).
  */
 export function sugerirTurnoParaCorte(turnos = null, date = new Date(), opts = {}) {
@@ -954,6 +964,11 @@ export function sugerirTurnoParaCorte(turnos = null, date = new Date(), opts = {
   const asignado = user ? turnoIdParaUsuario(user, date) : null;
   const rol = normalizarRol(user?.rol);
   const esSupervisor = ['Administrador', 'Gerente', 'Supervisor'].includes(rol);
+
+  // Saliente ya cortado en caja → no pegar el dropdown en «se entrega» todo el día.
+  if (opts.entregaYaCortada && actual) {
+    return { turno: actual, motivo: 'actual' };
+  }
 
   // Dueño del turno saliente (o ambos) → su corte pendiente de guardar.
   if (

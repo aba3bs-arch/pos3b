@@ -27,6 +27,7 @@ import {
   leerTurnos,
   puedeGuardarCorteTrasFinTurno,
   turnoActual,
+  turnoEnEntrega,
 } from '../../lib/turnos.js';
 
 const COLOR = '#b5a642';
@@ -88,11 +89,14 @@ export default function CorteAbarrotes({ supabase, sucursal, user }) {
 
   useEffect(() => {
     const list = leerTurnos(sucursal);
-    const sesion = estado?.turno_sesion;
-    let turnoRef = sesion || turnoActual(list);
-    if (sesion?.id) {
-      const cat = list.find((t) => String(t.id) === String(sesion.id));
-      if (cat) turnoRef = { ...sesion, ...cat };
+    // Candado de cierre = turno a entregar. Si el banner ya va en vivo (caja/cierre
+    // del saliente listo), turno_sesion es el reloj; no bloquees por el diurno en curso.
+    const entrega = turnoEnEntrega(list);
+    const sesion = estado?._abarrotes_vivo_en_curso ? null : estado?.turno_sesion;
+    let turnoRef = entrega || sesion || turnoActual(list);
+    if (turnoRef?.id) {
+      const cat = list.find((t) => String(t.id) === String(turnoRef.id));
+      if (cat) turnoRef = { ...turnoRef, ...cat };
     }
     const r = puedeGuardarCorteTrasFinTurno(user, turnoRef, new Date(), { sucursal });
     setBloqueoCierre(r.ok ? '' : (r.error || ''));
@@ -101,7 +105,7 @@ export default function CorteAbarrotes({ supabase, sucursal, user }) {
       setBloqueoCierre(rr.ok ? '' : (rr.error || ''));
     }, 30_000);
     return () => clearInterval(id);
-  }, [user, sucursal, estado?.turno_sesion]);
+  }, [user, sucursal, estado?.turno_sesion, estado?._abarrotes_vivo_en_curso]);
 
   const ventaPosAlCierre = async ({ permitirTurnoEnCurso = false } = {}) => {
     try {
@@ -110,6 +114,8 @@ export default function CorteAbarrotes({ supabase, sucursal, user }) {
         sucursal,
         persistir: true,
         permitirTurnoEnCurso,
+        // Antes de cerrar: fijar saliente aunque caja ya desbloquee el vivo del día.
+        forzarSaliente: !permitirTurnoEnCurso,
       });
     } catch (err) {
       console.warn('[abarrotes-venta-vivo]', err);
@@ -360,7 +366,9 @@ export default function CorteAbarrotes({ supabase, sucursal, user }) {
           <div>
             <h3 style={{ margin: 0, color: COLOR }}>Corte Abarrotes</h3>
             <p className="muted" style={{ margin: '0.25rem 0 0', fontSize: '0.85rem' }}>
-              Venta = turno a entregar (Total sistema). El vivo del turno en curso entra al cerrar este corte · {turno}
+              {estado?._abarrotes_vivo_en_curso
+                ? <>Venta = turno en curso (en vivo) · {turno}</>
+                : <>Venta = turno a entregar (Total sistema). El vivo del turno en curso entra al cerrar este corte · {turno}</>}
             </p>
             {bloqueoCierre ? (
               <p role="status" style={{ margin: '0.35rem 0 0', fontSize: '0.85rem', color: '#b45309' }}>

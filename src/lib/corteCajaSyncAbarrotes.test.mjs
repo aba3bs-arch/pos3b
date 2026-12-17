@@ -21,6 +21,7 @@ import {
   decidirVivoEnCursoAbarrotes,
   abortarPersistSalientePorFresco,
   fusionarVentaPosSobreFresco,
+  montosAplicadosEnCierres,
 } from './corteCajaSyncAbarrotes.js';
 
 test('clave estable por fecha y turno', () => {
@@ -837,4 +838,75 @@ test('sin cierre: poll saliente sigue pudiendo persistir (3B10 sticky)', () => {
     }),
     false,
   );
+});
+
+test('3B7: con corte de caja del saliente → vivo del reloj (no pegar entrega)', () => {
+  assert.equal(
+    decidirVivoEnCursoAbarrotes({
+      flagVivoEnCurso: false,
+      claveEntrega: '2026-12-16|nocturno',
+      claveClock: '2026-12-17|diurno',
+      cierres: [],
+      entregaCerradaEnCaja: true,
+    }),
+    true,
+  );
+});
+
+test('cierre sin venta_pos_por_corte: montosAplicados sintetiza clave del saliente', () => {
+  const aplicados = montosAplicadosEnCierres([{
+    folio: 'AB-278',
+    created_at: '2026-12-17T15:30:00Z', // ~08:30 Nogales
+    turno: 'Turno nocturno',
+    detalle: {
+      tipo_cierre: 'cierre_operativo',
+      venta: 435,
+      turno_sesion: {
+        id: 'nocturno',
+        nombre: 'Turno nocturno',
+        hora_inicio: '20:00',
+        hora_fin: '08:00',
+      },
+      venta_pos_por_corte: {},
+    },
+  }]);
+  assert.equal(aplicados['2026-12-16|nocturno'], 435);
+  assert.equal(
+    decidirVivoEnCursoAbarrotes({
+      flagVivoEnCurso: false,
+      claveEntrega: '2026-12-16|nocturno',
+      claveClock: '2026-12-17|diurno',
+      cierres: [{
+        folio: 'AB-278',
+        created_at: '2026-12-17T15:30:00Z',
+        turno: 'Turno nocturno',
+        detalle: {
+          tipo_cierre: 'cierre_operativo',
+          venta: 435,
+          turno_sesion: {
+            id: 'nocturno',
+            nombre: 'Turno nocturno',
+            hora_inicio: '20:00',
+            hora_fin: '08:00',
+          },
+          venta_pos_por_corte: {},
+        },
+      }],
+    }),
+    true,
+  );
+});
+
+test('3B7: venta del saliente se alinea al Total sistema de caja (no un POS mayor)', () => {
+  const abierto = {
+    venta: 617,
+    tarjeta: 0,
+    venta_pos_por_corte: { '2026-12-16|nocturno': 617 },
+  };
+  const next = aplicarVentaPosEnEstadoAbarrotes(abierto, {
+    clave: '2026-12-16|nocturno',
+    totalVentas: 435,
+  });
+  assert.equal(next.venta, 435);
+  assert.equal(next.venta_pos_por_corte['2026-12-16|nocturno'], 435);
 });

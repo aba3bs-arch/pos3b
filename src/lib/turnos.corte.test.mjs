@@ -74,6 +74,24 @@ assert.equal(puedeGuardarCorteTrasFinTurno({ rol: 'Administrador' }, diurno, at(
   assert.equal(s.motivo, 'entrega');
 }
 
+// Saliente ya con corte de caja: supervisor/cajero ven el en curso (no pegar «se entrega»).
+{
+  const s = sugerirTurnoParaCorte(list, at(10), {
+    user: { rol: 'Administrador', turno_id: 'diurno' },
+    entregaYaCortada: true,
+  });
+  assert.equal(s.turno.id, 'diurno');
+  assert.equal(s.motivo, 'actual');
+}
+{
+  const s = sugerirTurnoParaCorte(list, at(10), {
+    user: { rol: 'Cajero', turno_id: 'nocturno' },
+    entregaYaCortada: true,
+  });
+  assert.equal(s.turno.id, 'diurno');
+  assert.equal(s.motivo, 'actual');
+}
+
 const ct = { rol: 'Cajero', esCubreTurno: true, turno_id: 'diurno', nombre: 'Ana Lopez' };
 assert.equal(usuarioAutorizadoCorte(ct, diurno, at(10), { turnos: list }).ok, true);
 assert.equal(
