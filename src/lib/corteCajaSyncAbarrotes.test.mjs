@@ -18,6 +18,7 @@ import {
   ventaPendientePorCorteCaja,
   aplicarPendienteEnEstadoAbierto,
   tarjetaPendientePorCorteCaja,
+  decidirVivoEnCursoAbarrotes,
 } from './corteCajaSyncAbarrotes.js';
 
 test('clave estable por fecha y turno', () => {
@@ -610,4 +611,63 @@ test('3B10 contaminada: quitar diurno $21 y poner venta del saliente', () => {
   assert.equal(next.venta_pos_por_corte['2026-12-17|diurno'], undefined);
   assert.equal(next.venta_pos_por_corte['2026-12-16|nocturno'], 1890);
   assert.equal(next.venta, 1890);
+});
+
+test('tras cerrar: flag + saliente ya cerrado → vivo del turno en curso', () => {
+  const cierres = [{
+    folio: 'AB-287',
+    created_at: '2026-12-17T14:01:00Z',
+    turno: 'Turno nocturno',
+    detalle: {
+      tipo_cierre: 'cierre_operativo',
+      venta: 1395,
+      venta_pos_por_corte: { '2026-12-16|nocturno': 1395 },
+    },
+  }];
+  assert.equal(
+    decidirVivoEnCursoAbarrotes({
+      flagVivoEnCurso: true,
+      claveEntrega: '2026-12-16|nocturno',
+      claveClock: '2026-12-17|diurno',
+      cierres,
+    }),
+    true,
+  );
+});
+
+test('3B10 sticky: flag true pero saliente aún no cerrado → forzar entrega', () => {
+  assert.equal(
+    decidirVivoEnCursoAbarrotes({
+      flagVivoEnCurso: true,
+      claveEntrega: '2026-12-16|nocturno',
+      claveClock: '2026-12-17|diurno',
+      cierres: [],
+    }),
+    false,
+  );
+});
+
+test('antes de cerrar: sin flag → forzar turno a entregar', () => {
+  assert.equal(
+    decidirVivoEnCursoAbarrotes({
+      flagVivoEnCurso: false,
+      claveEntrega: '2026-12-16|nocturno',
+      claveClock: '2026-12-17|diurno',
+      cierres: [],
+    }),
+    false,
+  );
+});
+
+test('permitirTurnoEnCurso (path de cierre) siempre permite vivo', () => {
+  assert.equal(
+    decidirVivoEnCursoAbarrotes({
+      permitirTurnoEnCurso: true,
+      flagVivoEnCurso: false,
+      claveEntrega: '2026-12-16|nocturno',
+      claveClock: '2026-12-17|diurno',
+      cierres: [],
+    }),
+    true,
+  );
 });

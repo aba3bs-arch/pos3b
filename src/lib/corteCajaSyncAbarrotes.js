@@ -938,6 +938,32 @@ export function estadoSinClaveVentaPos(estado = {}, clave) {
 }
 
 /**
+ * ¿El abierto puede mostrar el vivo del turno del reloj?
+ * - Tras cerrar Abarrotes (flag o permitirTurnoEnCurso): sí.
+ * - Si el saliente aún no está en un cierre: no (forzar turno a entregar).
+ * - Si el saliente ya se cerró en Abarrotes: sí cuando hay flag (folio post-cierre).
+ */
+export function decidirVivoEnCursoAbarrotes({
+  permitirTurnoEnCurso = false,
+  flagVivoEnCurso = false,
+  claveEntrega = '',
+  claveClock = '',
+  cierres = [],
+} = {}) {
+  if (permitirTurnoEnCurso) return true;
+  const haySalienteDistinto = !!(claveEntrega && claveClock && claveEntrega !== claveClock);
+  if (!haySalienteDistinto) {
+    return flagVivoEnCurso === true;
+  }
+  const ck = canonicalizarClaveVentaPos(claveEntrega) || claveEntrega;
+  const aplicados = montosAplicadosEnCierres(cierres);
+  const entregaYaCerrada = round2(aplicados[ck] || 0) > 0.009;
+  // 3B10/3B5: flag pegado + diurno colado, pero saliente aún no cerrado → forzar entrega.
+  if (!entregaYaCerrada) return false;
+  return flagVivoEnCurso === true;
+}
+
+/**
  * Mientras Abarrotes no se cierre: Venta total = Total sistema del
  * **turno a entregar** (saliente). El turno en curso del reloj no entra.
  * Tras cerrar Abarrotes (flag / permitirTurnoEnCurso): vivo del en curso.
@@ -996,28 +1022,15 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
     });
   }
 
-  // Solo tras cerrar Abarrotes (permitirTurnoEnCurso en ese path).
-  // Si hay turno a entregar distinto del reloj, SIEMPRE recupera el saliente
-  // (3B10/3B5 quedaban con flag true + diurno $21 y nunca salían).
-  const mapAbierto = compactarMapaVentaPos(estadoBase.venta_pos_por_corte);
-  const soloRelojEnMapa = !!(
-    claveClock
-    && Object.keys(mapAbierto).length > 0
-    && Object.keys(mapAbierto).every((k) => k === claveClock)
-  );
-  // Con saliente distinto del reloj, el abierto muestra el saliente (no el diurno colado).
-  const haySalienteDistinto = !!(claveEntrega && claveClock && claveEntrega !== claveClock);
-  let vivoEnCursoPermitido = !!permitirTurnoEnCurso;
-  if (!permitirTurnoEnCurso && estadoBase._abarrotes_vivo_en_curso === true && !haySalienteDistinto) {
-    vivoEnCursoPermitido = true;
-  }
-  // 3B10/3B5: flag true + solo diurno en mapa → forzar recuperación del saliente.
-  if (!permitirTurnoEnCurso && haySalienteDistinto) {
-    vivoEnCursoPermitido = false;
-  }
-  if (!permitirTurnoEnCurso && soloRelojEnMapa && haySalienteDistinto) {
-    vivoEnCursoPermitido = false;
-  }
+  // Tras cerrar: flag + saliente ya en historial → vivo del reloj.
+  // Antes de cerrar / 3B10 sticky: saliente distinto aún no cerrado → forzar entrega.
+  const vivoEnCursoPermitido = decidirVivoEnCursoAbarrotes({
+    permitirTurnoEnCurso,
+    flagVivoEnCurso: estadoBase._abarrotes_vivo_en_curso === true,
+    claveEntrega,
+    claveClock,
+    cierres: cierresBase,
+  });
 
   let baseTrabajo = { ...estadoBase };
   let quitoClock = false;
