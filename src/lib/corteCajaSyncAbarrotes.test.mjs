@@ -19,6 +19,7 @@ import {
   aplicarPendienteEnEstadoAbierto,
   tarjetaPendientePorCorteCaja,
   decidirVivoEnCursoAbarrotes,
+  abortarPersistSalientePorFresco,
   fusionarVentaPosSobreFresco,
 } from './corteCajaSyncAbarrotes.js';
 
@@ -636,6 +637,28 @@ test('tras cerrar: flag + saliente ya cerrado → vivo del turno en curso', () =
   );
 });
 
+test('tras cerrar: sin flag pero saliente ya en historial → vivo (self-heal tras carrera)', () => {
+  const cierres = [{
+    folio: 'AB-287',
+    created_at: '2026-12-17T14:01:00Z',
+    turno: 'Turno nocturno',
+    detalle: {
+      tipo_cierre: 'cierre_operativo',
+      venta: 1395,
+      venta_pos_por_corte: { '2026-12-16|nocturno': 1395 },
+    },
+  }];
+  assert.equal(
+    decidirVivoEnCursoAbarrotes({
+      flagVivoEnCurso: false,
+      claveEntrega: '2026-12-16|nocturno',
+      claveClock: '2026-12-17|diurno',
+      cierres,
+    }),
+    true,
+  );
+});
+
 test('tras cerrar diurno: flag + diurno cerrado → vivo del nocturno (ambas direcciones)', () => {
   const cierres = [{
     folio: 'AB-288',
@@ -739,4 +762,79 @@ test('abierto sin cerrar: conserva la tarjeta que el cajero ya capturó', () => 
   const merged = fusionarVentaPosSobreFresco(fresco, next, { vivoEnCurso: false });
   assert.equal(merged.tarjeta, 931);
   assert.equal(merged.venta, 1395);
+});
+
+test('carrera post-cierre: poll saliente no pisa folio nuevo con flag+cierre (AB-287)', () => {
+  const cierres = [{
+    folio: 'AB-287',
+    created_at: '2026-12-17T14:01:00Z',
+    turno: 'Turno nocturno',
+    detalle: {
+      tipo_cierre: 'cierre_operativo',
+      venta: 1395,
+      venta_pos_por_corte: { '2026-12-16|nocturno': 1395 },
+    },
+  }];
+  // Poll arrancó con AB-287 abierto (flag false) → calculó saliente.
+  // Al persistir, el fresco ya es AB-288 post-cierre.
+  assert.equal(
+    abortarPersistSalientePorFresco({
+      vivoCalculado: false,
+      estadoBase: {
+        folio: 'AB-287',
+        venta: 1395,
+        _abarrotes_vivo_en_curso: false,
+        venta_pos_por_corte: { '2026-12-16|nocturno': 1395 },
+      },
+      estadoFresco: {
+        folio: 'AB-288',
+        venta: 0,
+        tarjeta: 0,
+        _abarrotes_vivo_en_curso: true,
+        venta_pos_por_corte: {},
+      },
+      claveEntrega: '2026-12-16|nocturno',
+      claveClock: '2026-12-17|diurno',
+      cierresFrescos: cierres,
+    }),
+    true,
+  );
+});
+
+test('carrera post-cierre: folio nuevo + flag aborta aunque historial aún no liste el cierre', () => {
+  assert.equal(
+    abortarPersistSalientePorFresco({
+      vivoCalculado: false,
+      estadoBase: { folio: 'AB-287', _abarrotes_vivo_en_curso: false },
+      estadoFresco: { folio: 'AB-288', venta: 12, _abarrotes_vivo_en_curso: true },
+      claveEntrega: '2026-12-16|nocturno',
+      claveClock: '2026-12-17|diurno',
+      cierresFrescos: [],
+    }),
+    true,
+  );
+});
+
+test('sin cierre: poll saliente sigue pudiendo persistir (3B10 sticky)', () => {
+  assert.equal(
+    abortarPersistSalientePorFresco({
+      vivoCalculado: false,
+      estadoBase: {
+        folio: 'AB-288',
+        venta: 21,
+        _abarrotes_vivo_en_curso: true,
+        venta_pos_por_corte: { '2026-12-17|diurno': 21 },
+      },
+      estadoFresco: {
+        folio: 'AB-288',
+        venta: 21,
+        _abarrotes_vivo_en_curso: true,
+        venta_pos_por_corte: { '2026-12-17|diurno': 21 },
+      },
+      claveEntrega: '2026-12-16|nocturno',
+      claveClock: '2026-12-17|diurno',
+      cierresFrescos: [],
+    }),
+    false,
+  );
 });
