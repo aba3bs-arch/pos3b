@@ -998,20 +998,26 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
     });
   }
 
-  // Solo tras cerrar Abarrotes (flag / permitirTurnoEnCurso).
-  // NO usar «ya cerrado en historial»: eso dejaba Venta total en 0 en el abierto.
-  // Si el flag quedó en true pero Venta está en 0 y hay saliente con venta, recupera el saliente.
-  let vivoEnCursoPermitido = !!(
-    permitirTurnoEnCurso
-    || estadoBase._abarrotes_vivo_en_curso === true
+  // Solo tras cerrar Abarrotes (permitirTurnoEnCurso en ese path).
+  // Si hay turno a entregar distinto del reloj, SIEMPRE recupera el saliente
+  // (3B10/3B5 quedaban con flag true + diurno $21 y nunca salían).
+  const mapAbierto = compactarMapaVentaPos(estadoBase.venta_pos_por_corte);
+  const soloRelojEnMapa = !!(
+    claveClock
+    && Object.keys(mapAbierto).length > 0
+    && Object.keys(mapAbierto).every((k) => k === claveClock)
   );
-  if (
-    vivoEnCursoPermitido
-    && !permitirTurnoEnCurso
-    && claveEntrega
-    && claveEntrega !== claveClock
-    && round2(estadoBase.venta) < 0.01
-  ) {
+  // Con saliente distinto del reloj, el abierto muestra el saliente (no el diurno colado).
+  const haySalienteDistinto = !!(claveEntrega && claveClock && claveEntrega !== claveClock);
+  let vivoEnCursoPermitido = !!permitirTurnoEnCurso;
+  if (!permitirTurnoEnCurso && estadoBase._abarrotes_vivo_en_curso === true && !haySalienteDistinto) {
+    vivoEnCursoPermitido = true;
+  }
+  // 3B10/3B5: flag true + solo diurno en mapa → forzar recuperación del saliente.
+  if (!permitirTurnoEnCurso && haySalienteDistinto) {
+    vivoEnCursoPermitido = false;
+  }
+  if (!permitirTurnoEnCurso && soloRelojEnMapa && haySalienteDistinto) {
     vivoEnCursoPermitido = false;
   }
 
@@ -1087,15 +1093,24 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
       }
     } catch { /* POS sigue siendo la fuente */ }
 
+    // No pisar una venta saliente ya buena con 0 (POS vacío / ventana mala).
+    const yaSaliente = round2(mapAbierto[claveEntrega] || 0);
+    const montoEscribir = totalEntrega > 0.009
+      ? totalEntrega
+      : (yaSaliente > 0.009 ? yaSaliente : totalEntrega);
+    const elecEscribir = totalEntrega > 0.009
+      ? elecEntrega
+      : (yaSaliente > 0.009 ? round2(baseTrabajo.tarjeta) : elecEntrega);
+
     // Escribir directo al campo: no usar «turno_ya_cerrado» (bloqueaba y dejaba 0).
     next = aplicarVentaPosEnEstadoAbarrotes(baseTrabajo, {
       clave: claveEntrega,
       fecha: parseClaveVentaPos(claveEntrega).fecha,
       turnoId: turnoEntrega.id,
       turnoNombre: turnoEntrega.nombre || tEnt.nombre,
-      totalVentas: totalEntrega,
+      totalVentas: montoEscribir,
     });
-    next.tarjeta = elecEntrega;
+    next.tarjeta = elecEscribir;
     next.turno_sesion = baseTrabajo.turno_sesion;
     next._abarrotes_vivo_en_curso = false;
     motivo = 'turno_a_entregar';
@@ -1168,8 +1183,11 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
       base.turno_sesion = next.turno_sesion;
       base._abarrotes_vivo_en_curso = false;
       next = base;
-    } else {
+    } else if (vivoEnCursoPermitido) {
       next = { ...base, ...next, _abarrotes_vivo_en_curso: true };
+    } else {
+      // sin_turno_entrega: no rearmar el flag (3B10/3B5 quedaban trabadas en diurno).
+      next = { ...base, ...next, _abarrotes_vivo_en_curso: false };
     }
     const guardado = await guardarEstadoCorte(supabase, sucursal, 'abarrotes', next);
     if (!guardado?.ok) {
