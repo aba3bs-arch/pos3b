@@ -20,9 +20,11 @@ export default function VentaAbarrotesEnVivo({ supabase, sucursal }) {
     let enVuelo = false;
 
     const avisar = (res) => {
-      if (!res?.ok || !res.cambio || !res.estado) return;
+      // Avisar también sin «cambio»: la pantalla pudo abrir con venta 0 y el
+      // estado ya trae el Total sistema (o tras sync sin diff en nube).
+      if (!res?.ok || !res.estado) return;
       window.dispatchEvent(new CustomEvent(EVENTO_VENTA_ABARROTES_VIVO, {
-        detail: { sucursal, estado: res.estado },
+        detail: { sucursal, estado: res.estado, cambio: !!res.cambio },
       }));
     };
 
