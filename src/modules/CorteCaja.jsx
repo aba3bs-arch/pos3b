@@ -327,11 +327,18 @@ export default function CorteCaja({ supabase, sucursal, user, inventario, invent
         return;
       }
       setHistorial(r.local || leerCortesLocales());
-      setMsg(
-        r.id
+      {
+        const syncOk = r.syncAbarrotes?.ok;
+        const syncVenta = Number(r.syncAbarrotes?.venta);
+        const baseMsg = r.id
           ? 'Corte guardado en la nube y en este equipo.'
-          : (r.aviso || 'Corte guardado solo en este equipo (sin id en la nube).'),
-      );
+          : (r.aviso || 'Corte guardado solo en este equipo (sin id en la nube).');
+        setMsg(
+          syncOk
+            ? `${baseMsg} Venta Abarrotes actualizada: $${(Number.isFinite(syncVenta) ? syncVenta : contado).toFixed(2)}.`
+            : `${baseMsg}${r.syncAbarrotes?.error ? ` (Aviso: no se pudo actualizar venta en Abarrotes: ${r.syncAbarrotes.error})` : ''}`,
+        );
+      }
       setCorteExistente({ existe: true, corte: { ...corte, id: r.id, efectivo_contado: contado }, origen: r.id ? 'nube' : 'local' });
       setNotas('');
       if (leerConfigImpresion().autoCorte) {
@@ -401,7 +408,15 @@ export default function CorteCaja({ supabase, sucursal, user, inventario, invent
         usuario: user?.nombre || corteExistente.corte?.usuario,
       },
     });
-    setMsg('Corte corregido y guardado.');
+    {
+      const syncOk = r.syncAbarrotes?.ok;
+      const syncVenta = Number(r.syncAbarrotes?.venta);
+      setMsg(
+        syncOk
+          ? `Corte corregido y guardado. Venta Abarrotes actualizada: $${(Number.isFinite(syncVenta) ? syncVenta : contado).toFixed(2)}.`
+          : `Corte corregido y guardado.${r.syncAbarrotes?.error ? ` (Aviso: no se pudo actualizar venta en Abarrotes: ${r.syncAbarrotes.error})` : ''}`,
+      );
+    }
     } finally {
       guardarLock.end();
     }

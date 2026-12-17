@@ -547,12 +547,20 @@ export async function sincronizarVentaAbarrotesDesdeCorteCaja(supabase, {
     if (!guardado?.ok) {
       return { ok: false, error: guardado?.error || 'No se pudo guardar venta en abarrotes' };
     }
+    if (typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(new CustomEvent(EVENTO_VENTA_ABARROTES_VIVO, {
+          detail: { sucursal, estado: next, cambio: true, origen: 'corte_caja' },
+        }));
+      } catch { /* ignore */ }
+    }
     return {
       ok: true,
       clave,
       venta: next.venta,
       soloLocal: !!guardado.soloLocal,
       aviso: guardado.aviso,
+      estado: next,
     };
   } catch (err) {
     return { ok: false, error: err?.message || String(err) };
@@ -593,8 +601,9 @@ export async function cargarAporteVentaPosEnVivo(supabase, { sucursal, fecha, tu
   try {
     const { fechaCorteSugerida } = await import('./corteCaja.js');
     const { cargarDiaCaja, resumirMovimientosCaja } = await import('./movimientosCaja.js');
-    const { turnoActual, nombreTurnoLegible } = await import('./turnos.js');
-    const t = turno || turnoActual();
+    const { leerTurnos, turnoActual, nombreTurnoLegible } = await import('./turnos.js');
+    // Turnos de ESTA sucursal (no el cache global / otra tienda de la caja).
+    const t = turno || turnoActual(leerTurnos(sucursal));
     if (!t?.id) {
       return { ok: false, skipped: true, error: 'Sin turno' };
     }

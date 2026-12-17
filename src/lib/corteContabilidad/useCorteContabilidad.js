@@ -330,6 +330,24 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
         await guardarEstadoSeguro(nextEstado);
       }
     }
+    // Abarrotes: trae venta pendiente de cortes de caja ya guardados (por si el vivo aún no corrió).
+    if (modulo === 'abarrotes') {
+      try {
+        const { hidratarVentaAbarrotesDesdeCortesCaja } = await import('../corteCajaSyncAbarrotes.js');
+        const hid = await hidratarVentaAbarrotesDesdeCortesCaja(
+          supabase,
+          sucursal,
+          nextEstado,
+          histRes.data || [],
+        );
+        if (hid?.cambio && hid.estado) {
+          nextEstado = hid.estado;
+          await guardarEstadoSeguro(nextEstado);
+        }
+      } catch {
+        /* el vivo / corte de caja siguen siendo vías principales */
+      }
+    }
     setEstado(nextEstado);
     setGastos(nextGastos);
     setHistorial(histRes.data || []);
@@ -380,7 +398,14 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
         venta_pos_por_corte: d.estado.venta_pos_por_corte,
       };
       ventaVivoPatchRef.current = patch;
-      setEstado((prev) => ({ ...prev, ...patch }));
+      setEstado((prev) => {
+        const mismaVenta = Math.abs((Number(prev.venta) || 0) - (Number(patch.venta) || 0)) < 0.009;
+        const mismaTarjeta = Math.abs((Number(prev.tarjeta) || 0) - (Number(patch.tarjeta) || 0)) < 0.009;
+        if (mismaVenta && mismaTarjeta && prev.venta_pos_por_corte === patch.venta_pos_por_corte) {
+          return prev;
+        }
+        return { ...prev, ...patch };
+      });
     };
     window.addEventListener(EVENTO_VENTA_ABARROTES_VIVO, onVivo);
     return () => window.removeEventListener(EVENTO_VENTA_ABARROTES_VIVO, onVivo);
