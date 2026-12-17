@@ -419,8 +419,24 @@ test('en vivo: nuevas ventas del mismo turno reemplazan, no duplican', () => {
   );
   assert.equal(cambio, true);
   assert.equal(estado.venta, 455);
-  assert.equal(estado.tarjeta, 80);
+  // Tarjeta ya sembrada (20): no se pisa con el nuevo electrónico.
+  assert.equal(estado.tarjeta, 20);
   assert.equal(Object.keys(estado.venta_pos_por_corte).length, 1);
+});
+
+test('en vivo: no borra pago tarjeta capturado a mano', () => {
+  const { estado, cambio } = aplicarVentaPosEnVivoEnEstado(
+    { venta: 350, tarjeta: 275, venta_pos_por_corte: { '2026-12-15|diurno': 350 } },
+    {
+      fecha: '2026-12-15',
+      turnoId: 'diurno',
+      totalVentas: 400,
+      electronico: 0,
+    },
+  );
+  assert.equal(cambio, true);
+  assert.equal(estado.venta, 400);
+  assert.equal(estado.tarjeta, 275);
 });
 
 test('en vivo: no pisa captura manual de venta', () => {

@@ -709,7 +709,7 @@ export async function cargarAporteVentaPosEnVivo(supabase, { sucursal, fecha, tu
  * Misma clave fecha|turno que al guardar Corte de caja; no pisa captura manual
  * ni turnos ya cerrados en Abarrotes. Recolecciones / cierres de otro turno
  * que aún corre no cuentan como «ya cerrado» (ver montosAplicadosEnCierres).
- * Si el mapa abierto queda en un solo turno, alinea tarjeta al electrónico.
+ * Si el mapa abierto queda en un solo turno y tarjeta está vacía, siembra el electrónico.
  */
 export function aplicarVentaPosEnVivoEnEstado(estado = {}, aporte = {}, cierres = []) {
   if (!aporte || aporte.ok === false) {
@@ -750,8 +750,14 @@ export function aplicarVentaPosEnVivoEnEstado(estado = {}, aporte = {}, cierres 
 
   const mapDespues = compactarMapaVentaPos(next.venta_pos_por_corte);
   const keys = Object.keys(mapDespues);
+  // No pisar «Pago tarjeta» capturado a mano. Solo sembrar electrónico si está vacío.
   if (keys.length === 1 && keys[0] === clave) {
-    next.tarjeta = round2(aporte.electronico);
+    const tarjetaActual = round2(base.tarjeta);
+    if (!(tarjetaActual > 0.009)) {
+      next.tarjeta = round2(aporte.electronico);
+    } else {
+      next.tarjeta = tarjetaActual;
+    }
   }
 
   const ventaCambio = Math.abs(round2(next.venta) - round2(base.venta)) > 0.009;
@@ -1098,11 +1104,9 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
     const montoEscribir = totalEntrega > 0.009
       ? totalEntrega
       : (yaSaliente > 0.009 ? yaSaliente : totalEntrega);
-    const elecEscribir = totalEntrega > 0.009
-      ? elecEntrega
-      : (yaSaliente > 0.009 ? round2(baseTrabajo.tarjeta) : elecEntrega);
 
-    // Escribir directo al campo: no usar «turno_ya_cerrado» (bloqueaba y dejaba 0).
+    // Escribir Venta total; no tocar «Pago tarjeta» (el cajero lo captura y el sync lo borraba).
+    const tarjetaKeep = round2(baseTrabajo.tarjeta);
     next = aplicarVentaPosEnEstadoAbarrotes(baseTrabajo, {
       clave: claveEntrega,
       fecha: parseClaveVentaPos(claveEntrega).fecha,
@@ -1110,7 +1114,7 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
       turnoNombre: turnoEntrega.nombre || tEnt.nombre,
       totalVentas: montoEscribir,
     });
-    next.tarjeta = elecEscribir;
+    next.tarjeta = tarjetaKeep;
     next.turno_sesion = baseTrabajo.turno_sesion;
     next._abarrotes_vivo_en_curso = false;
     motivo = 'turno_a_entregar';
@@ -1171,6 +1175,7 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
       if (claveClock && claveClock !== claveEntrega) {
         base = estadoSinClaveVentaPos(base, claveClock).estado;
       }
+      const tarjetaKeep = round2(base.tarjeta);
       const monto = round2(next.venta_pos_por_corte?.[claveEntrega] ?? next.venta);
       base = aplicarVentaPosEnEstadoAbarrotes(base, {
         clave: claveEntrega,
@@ -1179,15 +1184,19 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
         turnoNombre: turnoEntrega.nombre,
         totalVentas: monto,
       });
-      base.tarjeta = round2(next.tarjeta);
+      base.tarjeta = tarjetaKeep;
       base.turno_sesion = next.turno_sesion;
       base._abarrotes_vivo_en_curso = false;
       next = base;
     } else if (vivoEnCursoPermitido) {
+      const tarjetaKeep = round2(base.tarjeta);
       next = { ...base, ...next, _abarrotes_vivo_en_curso: true };
+      // Conservar pago tarjeta del abierto (no el electrónico del aporte).
+      if (tarjetaKeep > 0.009) next.tarjeta = tarjetaKeep;
     } else {
       // sin_turno_entrega: no rearmar el flag (3B10/3B5 quedaban trabadas en diurno).
-      next = { ...base, ...next, _abarrotes_vivo_en_curso: false };
+      const tarjetaKeep = round2(base.tarjeta);
+      next = { ...base, ...next, _abarrotes_vivo_en_curso: false, tarjeta: tarjetaKeep };
     }
     const guardado = await guardarEstadoCorte(supabase, sucursal, 'abarrotes', next);
     if (!guardado?.ok) {
