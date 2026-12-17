@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { turnoActual, nombreTurnoLegible } from '../turnos.js';
+import { turnoActual, nombreTurnoLegible, puedeGuardarCorteTrasFinTurno, leerTurnos } from '../turnos.js';
 import { empleadosParaCorte } from '../empleadosVisibles.js';
 import { createSubmitLock } from '../submitLock.js';
 import { permisosCorteContabilidad, puedeEditarCorteCampo } from './permisos.js';
@@ -16,6 +16,7 @@ import {
 } from './calc.js';
 import {
   AVISO_FALTA_CORTES,
+  EVENTO_GASTO_CORTE_ACTUALIZADO,
   agregarGastoTurno,
   cargarEstadoCorte,
   cerrarGastosHuerfanosTrasCierre,
@@ -41,6 +42,8 @@ import { normalizarRol } from '../roles.js';
 import { normalizarCodigoTienda } from '../../constants/sucursales.js';
 import { EVENTO_VENTA_ABARROTES_VIVO } from '../corteCajaSyncAbarrotes.js';
 import { esUsuarioCubreTurno } from '../cubreTurno.js';
+
+const POLL_GASTOS_MS = 15_000;
 
 async function sellarPrestamosColectados({
   supabase,
@@ -319,7 +322,8 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
     ventaVivoPatchRef.current = null;
     let nextEstado = estRes.estado || {};
     const nextGastos = gasRes.data || [];
-    if (modulo === 'virtual' && !nextEstado.turno_sesion) {
+    // Fija turno_sesion en Virtual y Abarrotes (cierre solo tras fin de ese turno).
+    if ((modulo === 'virtual' || modulo === 'abarrotes') && !nextEstado.turno_sesion) {
       const sesion = resolverTurnoSesion(nextEstado, nextGastos);
       if (sesion) {
         nextEstado = { ...nextEstado, turno_sesion: sesion };
@@ -381,6 +385,41 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
     window.addEventListener(EVENTO_VENTA_ABARROTES_VIVO, onVivo);
     return () => window.removeEventListener(EVENTO_VENTA_ABARROTES_VIVO, onVivo);
   }, [modulo, sucursal]);
+
+  /** Gastos (p. ej. VENTA EN RUTA al recibir): polling + evento local, sin tumbar lecturaOk. */
+  useEffect(() => {
+    if (modulo !== 'abarrotes' || !supabase || !sucursal) return undefined;
+    let vigente = true;
+    const refrescarGastos = async () => {
+      if (!vigente || accionLock.busy() || !lecturaOk.current) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const gas = await listarGastosTurno(supabase, sucursal, modulo);
+      if (!vigente || gas?.error) return;
+      const next = gas.data || [];
+      setGastos((prev) => {
+        const firma = (arr) => (arr || []).map((g) => `${g.id}:${g.monto}:${g.cerrado ? 1 : 0}`).join('|');
+        return firma(prev) === firma(next) ? prev : next;
+      });
+    };
+    const id = setInterval(() => { void refrescarGastos(); }, POLL_GASTOS_MS);
+    const onFocus = () => { void refrescarGastos(); };
+    const onGasto = (ev) => {
+      const d = ev?.detail || {};
+      if (d.sucursal && normalizarCodigoTienda(d.sucursal) !== normalizarCodigoTienda(sucursal)) return;
+      if (d.modulo && String(d.modulo).toLowerCase() !== 'abarrotes') return;
+      void refrescarGastos();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    window.addEventListener(EVENTO_GASTO_CORTE_ACTUALIZADO, onGasto);
+    return () => {
+      vigente = false;
+      clearInterval(id);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+      window.removeEventListener(EVENTO_GASTO_CORTE_ACTUALIZADO, onGasto);
+    };
+  }, [modulo, supabase, sucursal, accionLock]);
 
   const agregarGasto = async (gasto) => {
     if (!puedeEditarCorteCampo(perm, 'gastos')) return;
@@ -451,12 +490,29 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
     setCargando(true);
     try {
     if (!perm.guardar) {
-      return alert('No tiene permiso para cerrar este corte.');
+      accionLock.end();
+      setCargando(false);
+      alert('No tiene permiso para cerrar este corte.');
+      return { ok: false, error: 'Sin permiso.' };
     }
 
     // Queda a nombre del turno donde se hicieron los registros (sesión abierta),
     // aunque se cierre ya entrado el siguiente turno.
-    const turnoCierre = estado.turno_sesion || snapshotTurno() || turnoActual();
+    const listTurnos = leerTurnos(sucursal);
+    let turnoCierre = estado.turno_sesion || snapshotTurno() || turnoActual(listTurnos);
+    if (turnoCierre?.id && listTurnos.length) {
+      const delCatalogo = listTurnos.find((t) => String(t.id) === String(turnoCierre.id));
+      if (delCatalogo) turnoCierre = { ...turnoCierre, ...delCatalogo };
+    }
+    if (String(modulo || '').toLowerCase() === 'abarrotes' && turnoCierre) {
+      const horario = puedeGuardarCorteTrasFinTurno(user, turnoCierre, new Date(), { sucursal });
+      if (!horario.ok) {
+        accionLock.end();
+        setCargando(false);
+        alert(horario.error);
+        return { ok: false, error: horario.error };
+      }
+    }
     const turnoTexto = nombreTurnoLegible(turnoCierre);
     const folioCierre = modulo === 'abarrotes' ? estado.folio || folio : folio;
     // Releer gastos: el candado de recargas MP puede haber agregado un FALTANTE justo antes.

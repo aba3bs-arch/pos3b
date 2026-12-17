@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import {
   horaEnTurno,
+  puedeGuardarCorteTrasFinTurno,
   sugerirTurnoParaCorte,
   turnoActual,
   turnoConTolerancia,
+  turnoYaTermino,
   usuarioAutorizadoCorte,
 } from './turnos.js';
 
@@ -32,7 +34,7 @@ assert.equal(turnoActual(list, at(7)).id, 'diurno');
   assert.equal(horaEnTurno(ventana, at(7, 45)), false);
 }
 
-// Sugerencia: de día → diurno en curso (no el saliente por defecto)
+// Sugerencia: de día sin entrega → diurno en curso (aún no se puede guardar)
 {
   const s = sugerirTurnoParaCorte(list, at(10), {
     user: { rol: 'Cajero', turno_id: 'diurno' },
@@ -40,6 +42,17 @@ assert.equal(turnoActual(list, at(7)).id, 'diurno');
   assert.equal(s.turno.id, 'diurno');
   assert.equal(s.motivo, 'actual');
 }
+
+// Fin de turno: diurno a las 10 aún no termina; a las 20 ya sí
+assert.equal(turnoYaTermino(diurno, at(10)), false);
+assert.equal(turnoYaTermino(diurno, at(20)), true);
+assert.equal(turnoYaTermino(nocturno, at(20)), false);
+assert.equal(turnoYaTermino(nocturno, at(8)), true);
+
+// Cajero no guarda hasta que termine; admin sí
+assert.equal(puedeGuardarCorteTrasFinTurno({ rol: 'Cajero' }, diurno, at(10)).ok, false);
+assert.equal(puedeGuardarCorteTrasFinTurno({ rol: 'Cajero' }, diurno, at(20)).ok, true);
+assert.equal(puedeGuardarCorteTrasFinTurno({ rol: 'Administrador' }, diurno, at(10)).ok, true);
 
 // Cajero nocturno aún en tolerancia post-cierre → sugiere entrega (su turno)
 {
@@ -51,14 +64,14 @@ assert.equal(turnoActual(list, at(7)).id, 'diurno');
   assert.equal(s.motivo, 'entrega');
 }
 
-// Pasada la tolerancia: vuelve al turno en curso (diurno)
+// Pasada la tolerancia: sigue el pendiente de entrega (nocturno) para poder guardar el corte
 {
   const s = sugerirTurnoParaCorte(list, at(8, 0), {
     user: { rol: 'Cajero', turno_id: 'nocturno' },
     tolerancia: { minutos_antes: 30, minutos_despues_fin: 30 },
   });
-  assert.equal(s.turno.id, 'diurno');
-  assert.equal(s.motivo, 'actual');
+  assert.equal(s.turno.id, 'nocturno');
+  assert.equal(s.motivo, 'entrega');
 }
 
 const ct = { rol: 'Cajero', esCubreTurno: true, turno_id: 'diurno', nombre: 'Ana Lopez' };

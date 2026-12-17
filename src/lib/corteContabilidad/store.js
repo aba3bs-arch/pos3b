@@ -37,6 +37,20 @@ import { unificarEstadosAlias } from './unificarEstadoAlias.js';
 
 const MARKER_TRP_INV = 'TRP_INV:';
 
+/** El Corte Abarrotes abierto refresca gastos al recibir compras / venta en ruta. */
+export const EVENTO_GASTO_CORTE_ACTUALIZADO = 'pos3b-gasto-corte-actualizado';
+
+export function emitirGastoCorteActualizado({ sucursal, modulo, gastoId = null } = {}) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.dispatchEvent(new CustomEvent(EVENTO_GASTO_CORTE_ACTUALIZADO, {
+      detail: { sucursal, modulo, gastoId, at: Date.now() },
+    }));
+  } catch {
+    /* ignore */
+  }
+}
+
 function round2(n) {
   return Math.round((Number(n) || 0) * 100) / 100;
 }
@@ -885,6 +899,7 @@ export async function agregarGastoTurno(supabase, sucursal, modulo, gasto, opts 
     const { data: prev } = await listarGastosTurno(null, sidCanon, modulo);
     const next = [...(prev || []), { ...row, id: `local-${Date.now()}`, created_at: new Date().toISOString() }];
     localStorage.setItem(lsKey(sidCanon, modulo, 'gastos'), JSON.stringify(next));
+    emitirGastoCorteActualizado({ sucursal: sidCanon, modulo });
     return { ok: true, data: next };
   }
   const { data, error } = await supabase.from('cortes_contabilidad_gastos').insert([row]).select('*').single();
@@ -906,6 +921,7 @@ export async function agregarGastoTurno(supabase, sucursal, modulo, gasto, opts 
         /* no bloquea el corte */
       }
     }
+    emitirGastoCorteActualizado({ sucursal: sidCanon, modulo, gastoId: retry.data?.id });
     return { ok: true, data: retry.data, omitirIe: Boolean(omitirIe) };
   }
   if (error) return { ok: false, error: error.message };
@@ -926,6 +942,7 @@ export async function agregarGastoTurno(supabase, sucursal, modulo, gasto, opts 
   // Virtual/Garage → IE solo con recolección aprobada (gastos_ids).
   // Abarrotes → IE ABARROTES al cerrar/registrar (no hay recolección en ese módulo).
   // (omitirIe = nunca van a IE: inversión oficina, envío MAIN, etc.).
+  emitirGastoCorteActualizado({ sucursal: sidCanon, modulo, gastoId: data?.id });
   return { ok: true, data, omitirIe: Boolean(omitirIe) };
 }
 
