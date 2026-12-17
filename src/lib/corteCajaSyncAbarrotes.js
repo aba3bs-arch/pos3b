@@ -938,6 +938,20 @@ export function estadoSinClaveVentaPos(estado = {}, clave) {
 }
 
 /**
+ * Al persistir el sync: aplica venta/mapa del cálculo sobre el estado fresco,
+ * pero deja Pago tarjeta del fresco (0 tras cerrar; lo que el cajero escribió si no).
+ * Evita que un poll con estadoBase viejo reinyecte la tarjeta del turno ya cerrado.
+ */
+export function fusionarVentaPosSobreFresco(base = {}, next = {}, { vivoEnCurso = false } = {}) {
+  return {
+    ...base,
+    ...next,
+    _abarrotes_vivo_en_curso: !!vivoEnCurso,
+    tarjeta: round2(base.tarjeta),
+  };
+}
+
+/**
  * ¿El abierto puede mostrar el vivo del turno del reloj?
  * - Tras cerrar Abarrotes (flag o permitirTurnoEnCurso): sí.
  * - Si el saliente aún no está en un cierre: no (forzar turno a entregar).
@@ -1172,11 +1186,13 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
     const fresco = await cargarEstadoCorte(supabase, sucursal, 'abarrotes');
     let base = fresco?.lecturaFallida ? estadoBase : (fresco?.estado || estadoBase);
     // Reaplicar sobre fresco para no pisar otros campos con carrera.
+    // Pago tarjeta: SIEMPRE el del fresco (tras cierre es 0). Nunca el de un
+    // estadoBase viejo del poll — si no, el folio nuevo hereda la tarjeta del turno pasado.
     if (!vivoEnCursoPermitido && claveEntrega && turnoEntrega) {
       if (claveClock && claveClock !== claveEntrega) {
         base = estadoSinClaveVentaPos(base, claveClock).estado;
       }
-      const tarjetaKeep = round2(base.tarjeta);
+      const tarjetaFresco = round2(base.tarjeta);
       const monto = round2(next.venta_pos_por_corte?.[claveEntrega] ?? next.venta);
       base = aplicarVentaPosEnEstadoAbarrotes(base, {
         clave: claveEntrega,
@@ -1185,19 +1201,15 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
         turnoNombre: turnoEntrega.nombre,
         totalVentas: monto,
       });
-      base.tarjeta = tarjetaKeep;
+      base.tarjeta = tarjetaFresco;
       base.turno_sesion = next.turno_sesion;
       base._abarrotes_vivo_en_curso = false;
       next = base;
     } else if (vivoEnCursoPermitido) {
-      const tarjetaKeep = round2(base.tarjeta);
-      next = { ...base, ...next, _abarrotes_vivo_en_curso: true };
-      // Conservar pago tarjeta del abierto (no el electrónico del aporte).
-      if (tarjetaKeep > 0.009) next.tarjeta = tarjetaKeep;
+      next = fusionarVentaPosSobreFresco(base, next, { vivoEnCurso: true });
     } else {
       // sin_turno_entrega: no rearmar el flag (3B10/3B5 quedaban trabadas en diurno).
-      const tarjetaKeep = round2(base.tarjeta);
-      next = { ...base, ...next, _abarrotes_vivo_en_curso: false, tarjeta: tarjetaKeep };
+      next = fusionarVentaPosSobreFresco(base, next, { vivoEnCurso: false });
     }
     const guardado = await guardarEstadoCorte(supabase, sucursal, 'abarrotes', next);
     if (!guardado?.ok) {

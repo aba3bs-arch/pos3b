@@ -723,6 +723,8 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
           nuevoEstado.venta = vivo.estado.venta;
           nuevoEstado.venta_pos_por_corte = vivo.estado.venta_pos_por_corte;
           nuevoEstado._abarrotes_vivo_en_curso = true;
+          // Folio nuevo: Pago tarjeta empieza en 0 (no heredar del turno cerrado).
+          nuevoEstado.tarjeta = 0;
           ventaVivoPatchRef.current = {
             venta: nuevoEstado.venta,
             venta_pos_por_corte: nuevoEstado.venta_pos_por_corte,
