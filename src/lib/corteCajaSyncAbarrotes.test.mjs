@@ -540,3 +540,17 @@ test('sesión nocturna: se quita el diurno del reloj hasta cerrar Abarrotes', ()
   assert.equal(estado.venta_pos_por_corte['2026-12-17|diurno'], undefined);
   assert.equal(estado.venta_pos_por_corte['2026-12-16|nocturno'], 1800);
 });
+
+test('3B10: solo diurno colado se quita y Venta total vuelve a 0 hasta corte de caja / cierre', () => {
+  const abierto = {
+    venta: 21,
+    tarjeta: 0,
+    turno_sesion: { id: 'diurno', nombre: 'Turno diurno' },
+    _abarrotes_vivo_en_curso: true, // contaminado: no cerraron de verdad
+    venta_pos_por_corte: { '2026-12-17|diurno': 21 },
+  };
+  const { estado, cambio } = estadoSinClaveVentaPos(abierto, '2026-12-17|diurno');
+  assert.equal(cambio, true);
+  assert.equal(estado.venta, 0);
+  assert.deepEqual(estado.venta_pos_por_corte, {});
+});
