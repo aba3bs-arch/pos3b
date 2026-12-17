@@ -455,6 +455,9 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
         if (typeof d.estado._abarrotes_vivo_en_curso === 'boolean') {
           patch._abarrotes_vivo_en_curso = d.estado._abarrotes_vivo_en_curso;
         }
+        if (d.estado.turno_sesion) {
+          patch.turno_sesion = d.estado.turno_sesion;
+        }
         ventaVivoPatchRef.current = {
           venta: patch.venta,
           venta_pos_por_corte: patch.venta_pos_por_corte,
@@ -462,9 +465,11 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
         const mismaVenta = Math.abs((Number(prev.venta) || 0) - (Number(patch.venta) || 0)) < 0.009;
         const mismoFlag = patch._abarrotes_vivo_en_curso === undefined
           || patch._abarrotes_vivo_en_curso === prev._abarrotes_vivo_en_curso;
+        const mismaSesion = !patch.turno_sesion
+          || JSON.stringify(patch.turno_sesion) === JSON.stringify(prev.turno_sesion || {});
         const mapaPrev = JSON.stringify(prev.venta_pos_por_corte || {});
         const mapaNext = JSON.stringify(patch.venta_pos_por_corte || {});
-        if (mismaVenta && mismoFlag && mapaPrev === mapaNext) {
+        if (mismaVenta && mismoFlag && mismaSesion && mapaPrev === mapaNext) {
           return prev;
         }
         return { ...prev, ...patch };

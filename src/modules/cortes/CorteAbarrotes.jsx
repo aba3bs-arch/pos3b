@@ -103,10 +103,14 @@ export default function CorteAbarrotes({ supabase, sucursal, user }) {
     return () => clearInterval(id);
   }, [user, sucursal, estado?.turno_sesion]);
 
-  const ventaPosAlCierre = async () => {
+  const ventaPosAlCierre = async ({ permitirTurnoEnCurso = false } = {}) => {
     try {
       const { sincronizarVentaAbiertaDesdePos } = await import('../../lib/corteCajaSyncAbarrotes.js');
-      return await sincronizarVentaAbiertaDesdePos(supabase, { sucursal, persistir: true });
+      return await sincronizarVentaAbiertaDesdePos(supabase, {
+        sucursal,
+        persistir: true,
+        permitirTurnoEnCurso,
+      });
     } catch (err) {
       console.warn('[abarrotes-venta-vivo]', err);
       return null;
@@ -270,7 +274,8 @@ export default function CorteAbarrotes({ supabase, sucursal, user }) {
           : {}),
       });
       if (res?.ok) {
-        await ventaPosAlCierre();
+        // Folio nuevo: vivo del turno en curso (no volver a forzar el saliente).
+        await ventaPosAlCierre({ permitirTurnoEnCurso: true });
         imprimirCorteContabilidad(
           datosImpresionCorteActual({
             modulo: 'abarrotes',

@@ -636,6 +636,38 @@ test('tras cerrar: flag + saliente ya cerrado → vivo del turno en curso', () =
   );
 });
 
+test('tras cerrar diurno: flag + diurno cerrado → vivo del nocturno (ambas direcciones)', () => {
+  const cierres = [{
+    folio: 'AB-288',
+    created_at: '2026-12-18T02:10:00Z',
+    turno: 'Turno diurno',
+    detalle: {
+      tipo_cierre: 'cierre_operativo',
+      venta: 2200,
+      venta_pos_por_corte: { '2026-12-17|diurno': 2200 },
+    },
+  }];
+  // Clave correcta (fecha del diurno = 17). Con fecha mal (18) fallaría.
+  assert.equal(
+    decidirVivoEnCursoAbarrotes({
+      flagVivoEnCurso: true,
+      claveEntrega: '2026-12-17|diurno',
+      claveClock: '2026-12-17|nocturno',
+      cierres,
+    }),
+    true,
+  );
+  assert.equal(
+    decidirVivoEnCursoAbarrotes({
+      flagVivoEnCurso: true,
+      claveEntrega: '2026-12-18|diurno',
+      claveClock: '2026-12-17|nocturno',
+      cierres,
+    }),
+    false,
+  );
+});
+
 test('3B10 sticky: flag true pero saliente aún no cerrado → forzar entrega', () => {
   assert.equal(
     decidirVivoEnCursoAbarrotes({

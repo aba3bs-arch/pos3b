@@ -1009,26 +1009,32 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
 
   let turnos = [];
   let turnoEntrega = null;
+  let turnoReloj = null;
   try {
-    const { leerTurnos, turnoEnEntrega } = await import('./turnos.js');
+    const { leerTurnos, turnoEnEntrega, turnoActual } = await import('./turnos.js');
     turnos = leerTurnos(sucursal) || [];
     turnoEntrega = turnoEnEntrega(turnos) || null;
+    turnoReloj = turnoActual(turnos) || null;
   } catch {
     turnos = [];
   }
 
-  const { fechaCorteSugerida } = await import('./corteCaja.js');
+  const { fechaCorteTurnoAEntregar } = await import('./corteCaja.js');
   const clock = await cargarAporteVentaPosEnVivo(supabase, { sucursal });
   const claveClock = clock?.ok ? claveVentaPosCorteCaja(clock) : '';
 
   let claveEntrega = '';
   if (turnoEntrega?.id) {
     const tEnt = turnoDeCatalogo(turnoEntrega.id, turnos);
-    const fechaEnt = fechaCorteSugerida({
+    const entregaFull = {
       ...tEnt,
+      id: turnoEntrega.id,
+      nombre: turnoEntrega.nombre || tEnt.nombre,
       hora_inicio: turnoEntrega.hora_inicio || tEnt.hora_inicio,
       hora_fin: turnoEntrega.hora_fin || tEnt.hora_fin,
-    });
+    };
+    // Diurno en madrugada del nocturno → fecha de ayer (no hoy tras medianoche).
+    const fechaEnt = fechaCorteTurnoAEntregar(entregaFull, turnoReloj);
     claveEntrega = claveVentaPosCorteCaja({
       fecha: fechaEnt,
       turnoId: turnoEntrega.id,
@@ -1115,6 +1121,7 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
     } catch { /* POS sigue siendo la fuente */ }
 
     // No pisar una venta saliente ya buena con 0 (POS vacío / ventana mala).
+    const mapAbierto = compactarMapaVentaPos(baseTrabajo.venta_pos_por_corte);
     const yaSaliente = round2(mapAbierto[claveEntrega] || 0);
     const montoEscribir = totalEntrega > 0.009
       ? totalEntrega
@@ -1168,7 +1175,8 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
     || quitoClock
     || JSON.stringify(compactarMapaVentaPos(next?.venta_pos_por_corte))
       !== JSON.stringify(compactarMapaVentaPos(estadoBase.venta_pos_por_corte))
-    || JSON.stringify(next?.turno_sesion || {}) !== JSON.stringify(estadoBase.turno_sesion || {});
+    || JSON.stringify(next?.turno_sesion || {}) !== JSON.stringify(estadoBase.turno_sesion || {})
+    || !!next?._abarrotes_vivo_en_curso !== !!estadoBase?._abarrotes_vivo_en_curso;
 
   if (!cambio || !persistir) {
     return {
