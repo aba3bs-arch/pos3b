@@ -485,12 +485,14 @@ export function aplicarPendienteEnEstadoAbierto(estado = {}, pendiente = {}, tar
     cambio = true;
   }
   if (!cambio) return { estado: { ...estado, venta_pos_por_corte: map }, cambio: false };
+  // Pago tarjeta es captura manual del cajero: no sumar electrónico de caja.
+  void tarjetaExtra;
   return {
     estado: {
       ...estado,
       venta_pos_por_corte: map,
       venta: sumaMapa(map),
-      tarjeta: round2((Number(estado.tarjeta) || 0) + (Number(tarjetaExtra) || 0)),
+      tarjeta: round2(estado.tarjeta),
     },
     cambio: true,
   };
@@ -615,10 +617,10 @@ export async function sincronizarVentaAbarrotesDesdeCorteCaja(supabase, {
         clavesReemplazar,
       },
     );
-    // La tarjeta entra una sola vez, junto con la venta que el cierre no tomó.
-    if (!(ya > 0.009) && yaEnAbierto < nuevo - 0.009 && round2(electronico) > 0.009) {
-      next.tarjeta = round2((Number(next.tarjeta) || 0) + round2(electronico));
-    }
+    // Pago tarjeta es solo manual: no mandar electrónico del corte de caja.
+    void electronico;
+    void yaEnAbierto;
+    next.tarjeta = round2(base.tarjeta);
     const guardado = await guardarEstadoCorte(supabase, sucursal, 'abarrotes', next);
     if (!guardado?.ok) {
       return { ok: false, error: guardado?.error || 'No se pudo guardar venta en abarrotes' };
@@ -659,8 +661,8 @@ export async function hidratarVentaAbarrotesDesdeCortesCaja(supabase, sucursal, 
       return f && f >= desde;
     });
     const pendiente = ventaPendientePorCorteCaja(cortes, cierres);
-    const tarjeta = tarjetaPendientePorCorteCaja(cortes, pendiente, cierres);
-    return aplicarPendienteEnEstadoAbierto(estado, pendiente, tarjeta);
+    // Solo hidrata Venta total; Pago tarjeta lo escribe el cajero a mano.
+    return aplicarPendienteEnEstadoAbierto(estado, pendiente, 0);
   } catch (err) {
     return { estado, cambio: false, error: err?.message || String(err) };
   }
@@ -709,7 +711,7 @@ export async function cargarAporteVentaPosEnVivo(supabase, { sucursal, fecha, tu
  * Misma clave fecha|turno que al guardar Corte de caja; no pisa captura manual
  * ni turnos ya cerrados en Abarrotes. Recolecciones / cierres de otro turno
  * que aún corre no cuentan como «ya cerrado» (ver montosAplicadosEnCierres).
- * Si el mapa abierto queda en un solo turno, alinea tarjeta al electrónico.
+ * No escribe Pago tarjeta: ese campo es solo captura manual del cajero.
  */
 export function aplicarVentaPosEnVivoEnEstado(estado = {}, aporte = {}, cierres = []) {
   if (!aporte || aporte.ok === false) {
@@ -748,16 +750,12 @@ export function aplicarVentaPosEnVivoEnEstado(estado = {}, aporte = {}, cierres 
     totalVentas: montoAplicar,
   });
 
-  const mapDespues = compactarMapaVentaPos(next.venta_pos_por_corte);
-  const keys = Object.keys(mapDespues);
-  if (keys.length === 1 && keys[0] === clave) {
-    next.tarjeta = round2(aporte.electronico);
-  }
+  // Pago tarjeta es captura manual: nunca escribir electrónico del POS.
+  next.tarjeta = round2(base.tarjeta);
 
   const ventaCambio = Math.abs(round2(next.venta) - round2(base.venta)) > 0.009;
-  const tarjetaCambio = Math.abs(round2(next.tarjeta) - round2(base.tarjeta)) > 0.009;
-  const mapaCambio = !mapasVentaPosIguales(mapAntes, mapDespues);
-  if (!ventaCambio && !tarjetaCambio && !mapaCambio) {
+  const mapaCambio = !mapasVentaPosIguales(mapAntes, compactarMapaVentaPos(next.venta_pos_por_corte));
+  if (!ventaCambio && !mapaCambio) {
     return { estado: base, cambio: false };
   }
   return { estado: next, cambio: true, clave, venta: next.venta };
@@ -774,7 +772,7 @@ export function clavesDeVentaAbierta(estado = {}, claveActual = '') {
 
 /**
  * Aplica varios totales del POS (un turno cada uno).
- * El turno en curso debe ir al final para que la tarjeta de un solo turno quede en ese electrónico.
+ * El turno en curso debe ir al final (orden estable al aplicar aportes).
  */
 export function aplicarAportesVentaPosEnVivo(estado = {}, aportes = [], cierres = []) {
   let actual = estado;
@@ -810,7 +808,7 @@ function turnoDeCatalogo(turnoId, turnos = []) {
 export const EVENTO_VENTA_ABARROTES_VIVO = 'pos3b-abarrotes-venta-vivo';
 
 /**
- * Lee ventas del turno en curso y actualiza venta (+ tarjeta si aplica) del corte
+ * Lee ventas del turno en curso y actualiza Venta total del corte
  * Abarrotes abierto. Pensado para realtime/polling mientras la vista está abierta.
  */
 export async function sincronizarVentaAbarrotesDesdePosEnVivo(supabase, {
@@ -1062,9 +1060,8 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
     });
 
     let totalEntrega = apEnt?.ok ? round2(apEnt.totalVentas) : 0;
-    let elecEntrega = apEnt?.ok ? round2(apEnt.electronico) : 0;
 
-    // Si hay corte de caja del saliente, usa el mayor (fijo de caja vs POS).
+    // Si hay corte de caja del saliente, usa el mayor (fijo de caja vs POS) solo para Venta total.
     try {
       const { consultarCortes } = await import('./corteCaja.js');
       const { fecha: fEnt } = parseClaveVentaPos(claveEntrega);
@@ -1086,10 +1083,7 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
         }
         if (ymdClaveVentaPos(c.fecha) !== fEnt) continue;
         const tv = round2(c.total_ventas ?? c.totalVentas);
-        if (tv > totalEntrega) {
-          totalEntrega = tv;
-          elecEntrega = round2(c.electronico);
-        }
+        if (tv > totalEntrega) totalEntrega = tv;
       }
     } catch { /* POS sigue siendo la fuente */ }
 
@@ -1098,11 +1092,9 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
     const montoEscribir = totalEntrega > 0.009
       ? totalEntrega
       : (yaSaliente > 0.009 ? yaSaliente : totalEntrega);
-    const elecEscribir = totalEntrega > 0.009
-      ? elecEntrega
-      : (yaSaliente > 0.009 ? round2(baseTrabajo.tarjeta) : elecEntrega);
 
-    // Escribir directo al campo: no usar «turno_ya_cerrado» (bloqueaba y dejaba 0).
+    // Escribir Venta total; no tocar «Pago tarjeta» (el cajero lo captura y el sync lo borraba).
+    const tarjetaKeep = round2(baseTrabajo.tarjeta);
     next = aplicarVentaPosEnEstadoAbarrotes(baseTrabajo, {
       clave: claveEntrega,
       fecha: parseClaveVentaPos(claveEntrega).fecha,
@@ -1110,7 +1102,7 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
       turnoNombre: turnoEntrega.nombre || tEnt.nombre,
       totalVentas: montoEscribir,
     });
-    next.tarjeta = elecEscribir;
+    next.tarjeta = tarjetaKeep;
     next.turno_sesion = baseTrabajo.turno_sesion;
     next._abarrotes_vivo_en_curso = false;
     motivo = 'turno_a_entregar';
@@ -1171,6 +1163,7 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
       if (claveClock && claveClock !== claveEntrega) {
         base = estadoSinClaveVentaPos(base, claveClock).estado;
       }
+      const tarjetaKeep = round2(base.tarjeta);
       const monto = round2(next.venta_pos_por_corte?.[claveEntrega] ?? next.venta);
       base = aplicarVentaPosEnEstadoAbarrotes(base, {
         clave: claveEntrega,
@@ -1179,15 +1172,19 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
         turnoNombre: turnoEntrega.nombre,
         totalVentas: monto,
       });
-      base.tarjeta = round2(next.tarjeta);
+      base.tarjeta = tarjetaKeep;
       base.turno_sesion = next.turno_sesion;
       base._abarrotes_vivo_en_curso = false;
       next = base;
     } else if (vivoEnCursoPermitido) {
+      const tarjetaKeep = round2(base.tarjeta);
       next = { ...base, ...next, _abarrotes_vivo_en_curso: true };
+      // Conservar pago tarjeta del abierto (no el electrónico del aporte).
+      if (tarjetaKeep > 0.009) next.tarjeta = tarjetaKeep;
     } else {
       // sin_turno_entrega: no rearmar el flag (3B10/3B5 quedaban trabadas en diurno).
-      next = { ...base, ...next, _abarrotes_vivo_en_curso: false };
+      const tarjetaKeep = round2(base.tarjeta);
+      next = { ...base, ...next, _abarrotes_vivo_en_curso: false, tarjeta: tarjetaKeep };
     }
     const guardado = await guardarEstadoCorte(supabase, sucursal, 'abarrotes', next);
     if (!guardado?.ok) {
