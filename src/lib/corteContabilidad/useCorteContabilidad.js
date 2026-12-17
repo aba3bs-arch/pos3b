@@ -401,7 +401,9 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
       setEstado((prev) => {
         const mismaVenta = Math.abs((Number(prev.venta) || 0) - (Number(patch.venta) || 0)) < 0.009;
         const mismaTarjeta = Math.abs((Number(prev.tarjeta) || 0) - (Number(patch.tarjeta) || 0)) < 0.009;
-        if (mismaVenta && mismaTarjeta && prev.venta_pos_por_corte === patch.venta_pos_por_corte) {
+        const mapaPrev = JSON.stringify(prev.venta_pos_por_corte || {});
+        const mapaNext = JSON.stringify(patch.venta_pos_por_corte || {});
+        if (mismaVenta && mismaTarjeta && mapaPrev === mapaNext) {
           return prev;
         }
         return { ...prev, ...patch };
