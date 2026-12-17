@@ -22,7 +22,38 @@ import {
   abortarPersistSalientePorFresco,
   fusionarVentaPosSobreFresco,
   montosAplicadosEnCierres,
+  estadoSoloClaveReloj,
 } from './corteCajaSyncAbarrotes.js';
+
+test('3B7 vivo: solo el turno del reloj, sin sumar el nocturno anterior (631 → 52)', () => {
+  const contaminado = {
+    venta: 631,
+    tarjeta: 0,
+    _abarrotes_vivo_en_curso: true,
+    venta_pos_por_corte: {
+      '2026-12-16|nocturno': 579,
+      '2026-12-17|diurno': 52,
+    },
+  };
+  const { estado, cambio } = estadoSoloClaveReloj(contaminado, '2026-12-17|diurno');
+  assert.equal(cambio, true);
+  assert.equal(estado.venta, 52);
+  assert.deepEqual(estado.venta_pos_por_corte, { '2026-12-17|diurno': 52 });
+  const vivo = aplicarAportesVentaPosEnVivo(estado, [
+    { fecha: '2026-12-17', turnoId: 'diurno', totalVentas: 60, electronico: 0 },
+  ]);
+  assert.equal(vivo.estado.venta, 60);
+  assert.equal(vivo.estado.venta_pos_por_corte['2026-12-16|nocturno'], undefined);
+});
+
+test('vivo: folio limpio tras cierre no cambia', () => {
+  const { estado, cambio } = estadoSoloClaveReloj(
+    { venta: 0, venta_pos_por_corte: {} },
+    '2026-12-17|diurno',
+  );
+  assert.equal(cambio, false);
+  assert.equal(estado.venta, 0);
+});
 
 test('clave estable por fecha y turno', () => {
   assert.equal(claveVentaPosCorteCaja({ fecha: '2026-11-11', turnoId: 'matutino' }), '2026-11-11|matutino');
