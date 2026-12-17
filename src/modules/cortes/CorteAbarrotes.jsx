@@ -353,7 +353,7 @@ export default function CorteAbarrotes({ supabase, sucursal, user }) {
           <div>
             <h3 style={{ margin: 0, color: COLOR }}>Corte Abarrotes</h3>
             <p className="muted" style={{ margin: '0.25rem 0 0', fontSize: '0.85rem' }}>
-              Venta = Total sistema del POS, en vivo (+ ajuste candado MP al cerrar) · {turno}
+              Venta = Total sistema del corte de caja (fijo). El vivo del turno en curso entra al cerrar este corte · {turno}
             </p>
             {bloqueoCierre ? (
               <p role="status" style={{ margin: '0.35rem 0 0', fontSize: '0.85rem', color: '#b45309' }}>

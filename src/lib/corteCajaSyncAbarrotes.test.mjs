@@ -12,6 +12,8 @@ import {
   mapaVentaPosDesdeCortes,
   turnoCanonVentaPos,
   estadoSinVentasYaCerradas,
+  estadoSinClaveVentaPos,
+  claveSesionAbarrotes,
   turnoVentaYaCerrado,
   ventaPendientePorCorteCaja,
   aplicarPendienteEnEstadoAbierto,
@@ -516,4 +518,25 @@ test('en vivo: cierre nocturno a las 07:xx no se traga el diurno recién arranca
   assert.equal(cambio, true);
   assert.equal(estado.venta, 50);
   assert.equal(estado.venta_pos_por_corte['2026-12-17|diurno'], 50);
+});
+
+test('sesión nocturna: se quita el diurno del reloj hasta cerrar Abarrotes', () => {
+  const abierto = {
+    venta: 1821,
+    tarjeta: 0,
+    turno_sesion: { id: 'nocturno', nombre: 'Turno nocturno', hora_inicio: '19:00', hora_fin: '07:00' },
+    venta_pos_por_corte: {
+      '2026-12-16|nocturno': 1800,
+      '2026-12-17|diurno': 21,
+    },
+  };
+  assert.equal(
+    claveSesionAbarrotes(abierto, [], () => '2026-12-16'),
+    '2026-12-16|nocturno',
+  );
+  const { estado, cambio } = estadoSinClaveVentaPos(abierto, '2026-12-17|diurno');
+  assert.equal(cambio, true);
+  assert.equal(estado.venta, 1800);
+  assert.equal(estado.venta_pos_por_corte['2026-12-17|diurno'], undefined);
+  assert.equal(estado.venta_pos_por_corte['2026-12-16|nocturno'], 1800);
 });

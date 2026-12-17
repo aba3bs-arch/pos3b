@@ -93,9 +93,36 @@ function snapshotTurno(date = new Date()) {
   };
 }
 
-function resolverTurnoSesion(estado, gastos = []) {
+function resolverTurnoSesion(estado, gastos = [], { sucursal, modulo } = {}) {
   if (estado?.turno_sesion?.id || estado?.turno_sesion?.nombre) {
     return estado.turno_sesion;
+  }
+  // Abarrotes: no saltes al turno del reloj si el abierto aún trae venta de otro turno.
+  if (String(modulo || '').toLowerCase() === 'abarrotes') {
+    try {
+      const map = estado?.venta_pos_por_corte && typeof estado.venta_pos_por_corte === 'object'
+        ? estado.venta_pos_por_corte
+        : {};
+      const keys = Object.keys(map).filter(Boolean).sort();
+      if (keys.length) {
+        const raw = String(keys[0]);
+        const pipe = raw.indexOf('|');
+        const turnoId = pipe >= 0 ? raw.slice(pipe + 1) : raw;
+        const catalogo = (leerTurnos(sucursal) || []).find(
+          (t) => String(t.id).toLowerCase() === String(turnoId).toLowerCase()
+            || String(t.nombre || '').toLowerCase().includes(String(turnoId).toLowerCase()),
+        );
+        if (catalogo) {
+          return {
+            id: catalogo.id,
+            nombre: catalogo.nombre,
+            hora_inicio: catalogo.hora_inicio,
+            hora_fin: catalogo.hora_fin,
+          };
+        }
+        return { id: turnoId, nombre: turnoId };
+      }
+    } catch { /* fall through */ }
   }
   const primerGasto = (gastos || []).find((g) => g?.created_at);
   if (primerGasto?.created_at) {
@@ -324,14 +351,14 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
     const nextGastos = gasRes.data || [];
     // Fija turno_sesion en Virtual y Abarrotes (cierre solo tras fin de ese turno).
     if ((modulo === 'virtual' || modulo === 'abarrotes') && !nextEstado.turno_sesion) {
-      const sesion = resolverTurnoSesion(nextEstado, nextGastos);
+      const sesion = resolverTurnoSesion(nextEstado, nextGastos, { sucursal, modulo });
       if (sesion) {
         nextEstado = { ...nextEstado, turno_sesion: sesion };
         await guardarEstadoSeguro(nextEstado);
       }
     }
-    // Abarrotes: hidrata cortes de caja y luego fuerza Total sistema del POS
-    // en el corte ABIERTO (antes del cierre manual), sin esperar al vigilante.
+    // Abarrotes: hidrata venta fija de cortes de caja; el vivo del turno en curso
+    // solo corre si la sesión abierta es ese turno (tras cerrar Abarrotes).
     if (modulo === 'abarrotes') {
       try {
         const {
@@ -348,6 +375,7 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
           nextEstado = hid.estado;
           await guardarEstadoSeguro(nextEstado);
         }
+        // Quita del abierto el turno del reloj si aún no cerraron (sesión ≠ en curso).
         const vivo = await sincronizarVentaAbiertaDesdePos(supabase, {
           sucursal,
           persistir: true,
@@ -358,6 +386,7 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
             venta: vivo.estado.venta,
             tarjeta: vivo.estado.tarjeta,
             venta_pos_por_corte: vivo.estado.venta_pos_por_corte,
+            turno_sesion: nextEstado.turno_sesion || vivo.estado.turno_sesion,
           };
           ventaVivoPatchRef.current = {
             venta: nextEstado.venta,
@@ -366,7 +395,7 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
           };
         }
       } catch {
-        /* el vivo / corte de caja siguen siendo vías principales */
+        /* corte de caja / cierre manual siguen siendo vías principales */
       }
     }
     setGastos(nextGastos);
