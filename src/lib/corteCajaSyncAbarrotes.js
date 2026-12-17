@@ -1250,12 +1250,32 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
       claveClock,
       cierresFrescos,
     })) {
+      // No reinyectar saliente: aplica YA el vivo del reloj sobre el folio nuevo.
+      const aportesVivo = [];
+      if (clock?.ok) aportesVivo.push(clock);
+      const aplicadoVivo = aplicarAportesVentaPosEnVivo(
+        { ...base, _abarrotes_vivo_en_curso: true },
+        aportesVivo,
+        cierresFrescos,
+      );
+      next = fusionarVentaPosSobreFresco(base, {
+        ...aplicadoVivo.estado,
+        _abarrotes_vivo_en_curso: true,
+      }, { vivoEnCurso: true });
+      const guardadoVivo = await guardarEstadoCorte(supabase, sucursal, 'abarrotes', next);
+      if (!guardadoVivo?.ok) {
+        return {
+          ok: false,
+          error: guardadoVivo?.error || 'No se pudo guardar venta',
+          estado: next,
+        };
+      }
       return {
         ok: true,
-        cambio: false,
+        cambio: true,
         motivo: 'vivo_en_curso',
-        estado: base,
-        venta: base?.venta,
+        estado: next,
+        venta: next.venta,
         aporte: clock,
       };
     }
