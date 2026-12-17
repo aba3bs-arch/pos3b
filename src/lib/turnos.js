@@ -706,6 +706,50 @@ export function turnoActual(turnos = null, date = new Date()) {
 }
 
 /**
+ * ¿El turno ya terminó según el horario de la tienda (reloj Nogales)?
+ * Turnos 24 h (inicio === fin) no “terminan” a media jornada: no bloquean por hora.
+ */
+export function turnoYaTermino(turno, date = new Date()) {
+  if (!turno?.hora_inicio || !turno?.hora_fin) return false;
+  const ini = minutosDesdeMedianoche(turno.hora_inicio);
+  const fin = minutosDesdeMedianoche(turno.hora_fin);
+  if (ini === fin) return false;
+  return !horaEnTurno(turno, date);
+}
+
+/**
+ * Corte de caja / cierre Abarrotes: solo tras fin de turno (horario de tienda).
+ * Admin, Gerente, Supervisor y autorización fuera de horario pueden adelantar.
+ */
+export function puedeGuardarCorteTrasFinTurno(user, turno, date = new Date(), opts = {}) {
+  if (!turno) return { ok: false, error: 'No hay turno configurado.' };
+  const rol = normalizarRol(user?.rol);
+  if (['Administrador', 'Gerente', 'Supervisor'].includes(rol)) {
+    return { ok: true, bypass: true };
+  }
+  const sucursal = opts.sucursal;
+  if (sucursal && tieneAutorizacionFueraHorario(user, sucursal, date)) {
+    return { ok: true, autorizacionAdmin: true };
+  }
+  if (sucursal && tieneExtensionSesionTurno(user, sucursal, date)) {
+    const ext = extensionSesionActiva(user, sucursal, date);
+    const asignadoExt = ext?.turnoId || turnoIdParaUsuario(user, date);
+    if (asignadoExt && String(asignadoExt) === String(turno.id) && turnoYaTermino(turno, date)) {
+      return { ok: true, extensionSesion: true };
+    }
+  }
+  if (!turnoYaTermino(turno, date)) {
+    return {
+      ok: false,
+      error:
+        `El turno ${nombreTurnoLegible(turno)} termina a las ${turno.hora_fin}. `
+        + 'El corte solo se puede guardar cuando finalice el turno (horario de la tienda).',
+    };
+  }
+  return { ok: true };
+}
+
+/**
  * Paleta visual para historial de marcajes (entrada/salida) por turno.
  * Facilita distinguir diurno / tarde / nocturno de un vistazo.
  */
@@ -898,9 +942,8 @@ export function turnosDisponiblesParaCorte(turnos = null, date = new Date(), tol
 
 /**
  * Turno sugerido al abrir Corte de caja:
- * - Por defecto el turno en curso según el horario actual (reloj Nogales).
- * - Si el cajero es del turno saliente y aún está en ventana de login (tolerancia
- *   de Configuración), se sugiere su turno pendiente de entrega.
+ * - Dueño del saliente (o admin) → pendiente de entrega (ya se puede guardar).
+ * - Si no, el en curso (consulta; el cajero solo guarda cuando ese turno termine).
  */
 export function sugerirTurnoParaCorte(turnos = null, date = new Date(), opts = {}) {
   const list = turnos || leerTurnos();
@@ -912,26 +955,23 @@ export function sugerirTurnoParaCorte(turnos = null, date = new Date(), opts = {
   const rol = normalizarRol(user?.rol);
   const esSupervisor = ['Administrador', 'Gerente', 'Supervisor'].includes(rol);
 
-  // Saliente aún dentro de la tolerancia de login → su corte pendiente.
+  // Dueño del turno saliente (o ambos) → su corte pendiente de guardar.
   if (
-    entrega &&
-    asignado &&
-    !esTurnoAmbos(asignado) &&
-    String(asignado) === String(entrega.id) &&
-    horaEnVentanaLogin(entrega, date, opts.tolerancia ?? null)
+    entrega
+    && asignado
+    && (esTurnoAmbos(asignado) || String(asignado) === String(entrega.id))
   ) {
     return { turno: entrega, motivo: 'entrega' };
   }
 
-  // Turno en curso = el que corresponde al horario actual.
+  if (entrega && esSupervisor) {
+    return { turno: entrega, motivo: 'entrega' };
+  }
+
+  // Turno en curso = consulta; guardar solo al finalizar (puedeGuardarCorteTrasFinTurno).
   if (actual) return { turno: actual, motivo: 'actual' };
 
-  if (
-    entrega &&
-    (esSupervisor || (asignado && String(asignado) === String(entrega.id)))
-  ) {
-    return { turno: entrega, motivo: 'entrega' };
-  }
+  if (entrega) return { turno: entrega, motivo: 'entrega' };
 
   return { turno: list[0] || null, motivo: 'consulta' };
 }

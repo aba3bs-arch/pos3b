@@ -388,28 +388,46 @@ export async function guardarCorte(supabase, corte, usuarioId = null) {
 
   const row = rowCorteDesdePayload(corte, usuarioId);
   let cloudId = null;
+  let avisoNube = null;
   if (supabase) {
     const { data, error } = await supabase.from('cortes_caja').insert([row]).select('id').single();
     if (error) {
       if (error.code === '23505') {
         return { ok: false, error: 'Ya se registró un corte para este turno en la nube.' };
       }
-      if (!String(error.message).includes('turno_id')) {
-        return { ok: false, error: error.message };
+      // Sin columna turno_id: se guarda en local y se avisa (antes devolvía ok sin id).
+      if (/turno_id|schema cache|column/i.test(String(error.message || ''))) {
+        avisoNube =
+          'El corte quedó solo en este equipo. Ejecuta supabase/fix_turnos.sql en Supabase para guardar en la nube.';
+      } else {
+        return { ok: false, error: error.message || 'No se pudo guardar el corte en la nube.' };
       }
     } else if (data?.id) {
       cloudId = data.id;
     }
   }
-  const sidLocal = normalizarCodigoTienda(corte.sucursal || corte.sucursal_id) || corte.sucursal;
-  const local = guardarCorteLocal({
-    ...corte,
-    sucursal: sidLocal,
-    id: cloudId || corte.id || `corte_${Date.now()}`,
-    cloudId,
-  });
+  let local;
+  try {
+    const sidLocal = normalizarCodigoTienda(corte.sucursal || corte.sucursal_id) || corte.sucursal;
+    local = guardarCorteLocal({
+      ...corte,
+      sucursal: sidLocal,
+      id: cloudId || corte.id || `corte_${Date.now()}`,
+      cloudId,
+    });
+  } catch (e) {
+    if (cloudId) {
+      return {
+        ok: true,
+        id: cloudId,
+        local: leerCortesLocales(),
+        aviso: `Corte en la nube OK, pero no se pudo guardar copia local (${e?.message || e}).`,
+      };
+    }
+    return { ok: false, error: `No se pudo guardar el corte: ${e?.message || e}` };
+  }
   // El corte de caja solo se guarda. La venta de Abarrotes sale del POS, en vivo.
-  return { ok: true, id: cloudId, local };
+  return { ok: true, id: cloudId, local, aviso: avisoNube || undefined };
 }
 
 /**

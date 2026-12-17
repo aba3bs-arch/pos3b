@@ -14,6 +14,7 @@ import {
   EVENTO_TURNOS,
   leerTurnos,
   nombreTurnoLegible,
+  puedeGuardarCorteTrasFinTurno,
   sugerirTurnoParaCorte,
   turnosDisponiblesParaCorte,
   usuarioAutorizadoCorte,
@@ -74,9 +75,9 @@ function datosImpresionCorteGuardado(c) {
 }
 
 export default function CorteCaja({ supabase, sucursal, user, inventario, inventarioCompleto, cargarDatos }) {
-  const [turnos, setTurnos] = useState(() => leerTurnos());
+  const [turnos, setTurnos] = useState(() => leerTurnos(sucursal));
   const [turnoActivo, setTurnoActivo] = useState(() => {
-    const list = leerTurnos();
+    const list = leerTurnos(sucursal);
     return sugerirTurnoParaCorte(list, new Date(), { user, sucursal }).turno;
   });
   const [fecha, setFecha] = useState(() => fechaCorteSugerida(turnoActivo));
@@ -196,7 +197,7 @@ export default function CorteCaja({ supabase, sucursal, user, inventario, invent
 
   useEffect(() => {
     const sync = () => {
-      const t = leerTurnos();
+      const t = leerTurnos(sucursal);
       setTurnos(t);
       if (!turnoManual) {
         const sugerido = sugerirTurnoParaCorte(t, new Date(), { user, sucursal }).turno;
@@ -221,7 +222,12 @@ export default function CorteCaja({ supabase, sucursal, user, inventario, invent
       return;
     }
     const auth = usuarioAutorizadoCorte(user, turnoActivo, new Date(), { turnos, sucursal });
-    setBloqueoCorte(auth.ok ? '' : auth.error);
+    if (!auth.ok) {
+      setBloqueoCorte(auth.error);
+      return;
+    }
+    const horario = puedeGuardarCorteTrasFinTurno(user, turnoActivo, new Date(), { sucursal });
+    setBloqueoCorte(horario.ok ? '' : horario.error);
   }, [turnos, user, turnoActivo, sucursal]);
 
   useEffect(() => {
@@ -309,19 +315,30 @@ export default function CorteCaja({ supabase, sucursal, user, inventario, invent
     }
     if (!guardarLock.tryBegin()) return;
     try {
+      const horario = puedeGuardarCorteTrasFinTurno(user, turnoActivo, new Date(), { sucursal });
+      if (!horario.ok) {
+        alert(horario.error);
+        return;
+      }
       const corte = armarPayloadCorte(contado);
       const r = await guardarCorte(supabase, corte, user?.id);
       if (!r.ok) {
-        alert(r.error);
+        alert(r.error || 'No se pudo guardar el corte.');
         return;
       }
-      setHistorial(r.local);
-      setMsg(r.id ? 'Corte guardado en la nube y en este equipo.' : 'Corte guardado en este equipo.');
+      setHistorial(r.local || leerCortesLocales());
+      setMsg(
+        r.id
+          ? 'Corte guardado en la nube y en este equipo.'
+          : (r.aviso || 'Corte guardado solo en este equipo (sin id en la nube).'),
+      );
       setCorteExistente({ existe: true, corte: { ...corte, id: r.id, efectivo_contado: contado }, origen: r.id ? 'nube' : 'local' });
       setNotas('');
       if (leerConfigImpresion().autoCorte) {
         await imprimirCorteDesdeResumen(contado);
       }
+    } catch (e) {
+      alert(`No se pudo guardar el corte: ${e?.message || e}`);
     } finally {
       guardarLock.end();
     }

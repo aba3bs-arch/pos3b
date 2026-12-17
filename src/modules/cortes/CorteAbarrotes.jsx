@@ -23,7 +23,11 @@ import {
   cargarTotalRecargasPosCandado,
   resolverContextosCandadoRecargasMp,
 } from '../../lib/candadoRecargasMpTurno.js';
-import { turnoActual } from '../../lib/turnos.js';
+import {
+  leerTurnos,
+  puedeGuardarCorteTrasFinTurno,
+  turnoActual,
+} from '../../lib/turnos.js';
 
 const COLOR = '#b5a642';
 
@@ -78,6 +82,24 @@ export default function CorteAbarrotes({ supabase, sucursal, user }) {
   const [recargasPosRango, setRecargasPosRango] = useState('');
   const [recargasPosDetalle, setRecargasPosDetalle] = useState([]);
   const [cargandoCandado, setCargandoCandado] = useState(false);
+  const [bloqueoCierre, setBloqueoCierre] = useState('');
+
+  useEffect(() => {
+    const list = leerTurnos(sucursal);
+    const sesion = estado?.turno_sesion;
+    let turnoRef = sesion || turnoActual(list);
+    if (sesion?.id) {
+      const cat = list.find((t) => String(t.id) === String(sesion.id));
+      if (cat) turnoRef = { ...sesion, ...cat };
+    }
+    const r = puedeGuardarCorteTrasFinTurno(user, turnoRef, new Date(), { sucursal });
+    setBloqueoCierre(r.ok ? '' : (r.error || ''));
+    const id = setInterval(() => {
+      const rr = puedeGuardarCorteTrasFinTurno(user, turnoRef, new Date(), { sucursal });
+      setBloqueoCierre(rr.ok ? '' : (rr.error || ''));
+    }, 30_000);
+    return () => clearInterval(id);
+  }, [user, sucursal, estado?.turno_sesion]);
 
   const ventaPosAlCierre = async () => {
     try {
@@ -90,6 +112,7 @@ export default function CorteAbarrotes({ supabase, sucursal, user }) {
   };
 
   const abrirCandadoCierre = async () => {
+    if (bloqueoCierre) return alert(bloqueoCierre);
     const f = estado.folio || folio;
     if (!f?.trim()) return alert('Capture el folio de abarrotes.');
     await ventaPosAlCierre();
@@ -332,6 +355,11 @@ export default function CorteAbarrotes({ supabase, sucursal, user }) {
             <p className="muted" style={{ margin: '0.25rem 0 0', fontSize: '0.85rem' }}>
               Venta = Total sistema del POS, en vivo (+ ajuste candado MP al cerrar) · {turno}
             </p>
+            {bloqueoCierre ? (
+              <p role="status" style={{ margin: '0.35rem 0 0', fontSize: '0.85rem', color: '#b45309' }}>
+                {bloqueoCierre}
+              </p>
+            ) : null}
           </div>
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
             <input
@@ -348,8 +376,11 @@ export default function CorteAbarrotes({ supabase, sucursal, user }) {
                 type="button"
                 className="btn btn-primary"
                 onClick={abrirCandadoCierre}
-                disabled={cargando || cargandoCandado}
-                title="Cierre operativo del turno (candado MP). La contabilidad usa el corte diario a medianoche."
+                disabled={cargando || cargandoCandado || Boolean(bloqueoCierre)}
+                title={
+                  bloqueoCierre
+                    || 'Cierre operativo del turno (candado MP). Solo tras fin de turno. La contabilidad usa el corte diario a medianoche.'
+                }
               >
                 {cargandoCandado ? 'Preparando…' : 'Cerrar corte'}
               </button>
