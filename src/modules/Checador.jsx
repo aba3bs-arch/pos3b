@@ -2,6 +2,7 @@ import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react'
 import { esCentralAdmin, etiquetaTienda, listarSucursalesParaUI, normalizarCodigoTienda } from '../constants/sucursales.js';
 import { buscarUsuarioPorPinYSucursal, esPersonalCentralAdmin, mensajePinSucursalIncorrecta } from '../lib/usuariosAuth.js';
 import { evaluarVinculoDispositivo } from '../lib/dispositivoUsuario.js';
+import { detectarMobile } from '../lib/notificacionesDispositivo.js';
 import { usuarioAutorizadoChecador, estiloTurnoMarcaje, estiloTipoMarcaje, estiloPorTurno, leerTurnos } from '../lib/turnos.js';
 import {
   actualizarMarcajeAsistencia,
@@ -583,7 +584,7 @@ export default function Checador({ inventario, supabase, sucursal, user, sucursa
       );
       // Personal de MAIN no se ancla a dispositivo en el reloj.
       if (!esPersonalCentralAdmin(data)) {
-        const vinculo = evaluarVinculoDispositivo(data);
+        const vinculo = evaluarVinculoDispositivo(data, { esMovil: detectarMobile() });
         if (!vinculo.ok) {
           setMsg(vinculo.error);
           setEmpleado(null);
