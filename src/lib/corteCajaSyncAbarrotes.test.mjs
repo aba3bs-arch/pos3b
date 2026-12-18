@@ -871,14 +871,29 @@ test('sin cierre: poll saliente sigue pudiendo persistir (3B10 sticky)', () => {
   );
 });
 
-test('3B7: con corte de caja del saliente → vivo del reloj (no pegar entrega)', () => {
+test('3B10: corte de caja del saliente sin cierre de Abarrotes → sigue turno a entregar', () => {
+  assert.equal(
+    decidirVivoEnCursoAbarrotes({
+      flagVivoEnCurso: true,
+      claveEntrega: '2026-12-17|diurno',
+      claveClock: '2026-12-17|nocturno',
+      cierres: [],
+    }),
+    false,
+  );
+});
+
+test('saliente cerrado en Abarrotes → vivo del reloj', () => {
   assert.equal(
     decidirVivoEnCursoAbarrotes({
       flagVivoEnCurso: false,
-      claveEntrega: '2026-12-16|nocturno',
-      claveClock: '2026-12-17|diurno',
-      cierres: [],
-      entregaCerradaEnCaja: true,
+      claveEntrega: '2026-12-17|diurno',
+      claveClock: '2026-12-17|nocturno',
+      cierres: [{
+        folio: 'AB-290',
+        turno: 'Turno diurno',
+        detalle: { venta: 564, venta_pos_por_corte: { '2026-12-17|diurno': 564 } },
+      }],
     }),
     true,
   );
