@@ -956,3 +956,13 @@ test('3B7: venta del saliente se alinea al Total sistema de caja (no un POS mayo
   assert.equal(next.venta, 435);
   assert.equal(next.venta_pos_por_corte['2026-12-16|nocturno'], 435);
 });
+
+test('3B10 antes de cerrar: solo el turno a entregar, sin nocturno viejo hidratado (1227 → 564)', () => {
+  const { estado, cambio } = estadoSoloClaveReloj({
+    venta: 1227,
+    venta_pos_por_corte: { '2026-12-17|diurno': 564, '2026-12-15|nocturno': 663 },
+  }, '2026-12-17|diurno');
+  assert.equal(cambio, true);
+  assert.equal(estado.venta, 564);
+  assert.deepEqual(estado.venta_pos_por_corte, { '2026-12-17|diurno': 564 });
+});
