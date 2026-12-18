@@ -355,7 +355,18 @@ function listaModulosEfectiva(rol, userId = null) {
     for (const m of MODULOS_BLOQUEADOS_REPARTIDOR) set.delete(m);
     permitidos = [...set];
   }
+  // CT con PIN temporal no tiene usuario (id null): sin lista propia cae al rol
+  // Cajero, que en Privilegios no trae Cobranza (los cajeros la tienen por usuario).
+  if (sesionCubreTurnoSinUsuario(rol, userId) && !permitidos.includes('Cobranza')) {
+    permitidos = [...permitidos, 'Cobranza'];
+  }
   return permitidos;
+}
+
+function sesionCubreTurnoSinUsuario(rol, userId = null) {
+  const u = sesionPrivilegios;
+  if (!u?.esCubreTurno || u.id != null || userId != null) return false;
+  return normalizarRol(rol) === normalizarRol(u.rol);
 }
 
 function normalizarNombrePrivilegio(nombre) {
@@ -391,6 +402,7 @@ export function fijarSesionPrivilegios(user) {
     nombre: user.nombre,
     rol: user.rol,
     es_admin_principal: user.es_admin_principal === true,
+    esCubreTurno: user.esCubreTurno === true,
   };
 }
 
