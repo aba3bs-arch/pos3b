@@ -168,6 +168,7 @@ import { instalarSeleccionCamposCantidad } from './lib/seleccionarCamposCantidad
 import { cargarTodosLosProductos } from './lib/cargarCatalogoProductos.js';
 import { limpiarAnunciosVistos } from './lib/anunciosPos.js';
 import {
+  detectarMobile,
   puedeRecibirNotificacionesDispositivo,
   mostrarNotificacionDispositivo,
   limpiarNotificacionesDispositivoMostradas,
@@ -820,6 +821,7 @@ function App() {
         const vinculo = evaluarVinculoDispositivo(data, {
           terminalFijada,
           autorizacionAdminDispositivo,
+          esMovil: detectarMobile(),
         });
         if (vinculo.requiereAutorizacionAdminDispositivo) {
           // Si venimos de «fuera de horario», quitar ese panel para que se vea
@@ -866,6 +868,16 @@ function App() {
           }
           if (resVinculo.dispositivo_id) data.dispositivo_id = resVinculo.dispositivo_id;
           if (resVinculo.dispositivo_id_2) data.dispositivo_id_2 = resVinculo.dispositivo_id_2;
+        }
+        // El móvil del cajero queda como equipo de esta tienda, para Ticket recepción.
+        if (
+          normalizarRol(data.rol) === 'Cajero'
+          && detectarMobile()
+          && sucursalLogin
+          && !esCentralAdmin(sucursalLogin)
+        ) {
+          bloquearTiendaEnEsteEquipo(sucursalLogin);
+          setTiendaFijadaParaAcceso(true);
         }
       }
 

@@ -94,21 +94,25 @@ export function evaluarVinculoDispositivo(user, opts = {}) {
   const slots = dispositivosVinculadosUsuario(user);
   const autorizacionAdminExtra = Boolean(opts.autorizacionAdminDispositivo);
   const max = maxDispositivosPermitidos(user.rol, { autorizacionAdminExtra });
+  // El móvil de la sucursal cuenta como el 2.º equipo del cajero (foto del ticket),
+  // aunque en ese teléfono todavía no se haya pulsado «Fijar tienda».
+  const movilCajero = normalizarRol(user.rol) === 'Cajero' && Boolean(opts.esMovil);
+  const puedeAnclar = terminalFijada || movilCajero;
 
   if (slots.includes(deviceId)) return { ok: true, deviceId };
 
   if (slots.length === 0) {
-    if (!terminalFijada) return { ok: true, deviceId };
+    if (!puedeAnclar) return { ok: true, deviceId };
     return { ok: true, vincular: true, deviceId };
   }
 
-  if (terminalFijada && slots.length < max) {
+  if (puedeAnclar && slots.length < max) {
     return { ok: true, vincular: true, deviceId };
   }
 
   // Ya tiene 1 equipo y el rol exige admin para el 2.º
   if (
-    terminalFijada &&
+    puedeAnclar &&
     rolRequiereAdminParaDispositivoExtra(user.rol) &&
     slots.length === 1 &&
     !autorizacionAdminExtra
@@ -122,7 +126,7 @@ export function evaluarVinculoDispositivo(user, opts = {}) {
     };
   }
 
-  if (terminalFijada && slots.length >= max) {
+  if (puedeAnclar && slots.length >= max) {
     const esCajero = normalizarRol(user.rol) === 'Cajero';
     return {
       ok: false,

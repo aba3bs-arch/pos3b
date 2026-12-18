@@ -105,7 +105,7 @@ export default function PantallaLogin({
             </button>
             <p className="muted login-hint">
               En la PC de caja, al fijar una <strong>tienda de venta</strong> y entrar con PIN de cajero, repartidor, técnico o auditor, ese PIN
-              quedará ligado a esta computadora. El <strong>cajero</strong> puede anclar hasta 2 equipos; repartidor, técnico y auditor solo 1
+              quedará ligado a esta computadora. El <strong>cajero</strong> puede anclar la caja y el móvil de la tienda (2 equipos), para tomar la foto del ticket de compra. Repartidor, técnico y auditor solo 1
               (o un 2.º con autorización de administrador). <strong>MAIN</strong> (central admin) no se fija.
               <strong> CEDIS</strong> sí se puede fijar (PC de almacén). El administrador no se ancla a dispositivo.
             </p>
