@@ -845,8 +845,8 @@ export function aplicarAportesVentaPosEnVivo(estado = {}, aportes = [], cierres 
 }
 
 /**
- * Folio en vivo (post-cierre): Venta total = solo el turno del reloj.
- * Quita cualquier otra clave del mapa para no volver a sumar el turno anterior.
+ * Deja en el mapa solo la clave indicada (reloj en vivo, o turno a entregar
+ * antes del cierre). Quita cualquier otra para no sumar turnos ajenos.
  */
 export function estadoSoloClaveReloj(estado = {}, claveClock = '') {
   const map = compactarMapaVentaPos(estado.venta_pos_por_corte);
@@ -1234,11 +1234,14 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
       },
       _abarrotes_vivo_en_curso: false,
     };
-    if (claveClock && claveClock !== claveEntrega) {
-      const sin = estadoSinClaveVentaPos(baseTrabajo, claveClock);
-      if (sin.cambio) quitoClock = true;
+    // Venta = SOLO el turno a entregar: fuera el reloj y cualquier turno viejo que
+    // la hidratación de cortes de caja reinyecte (3B10/3B7: nocturno del 15 cuyo
+    // cierre manual no dejó desglose → $663/$599 sumados al diurno).
+    {
+      const solo = estadoSoloClaveReloj(baseTrabajo, claveEntrega);
+      if (solo.cambio) quitoClock = true;
       baseTrabajo = {
-        ...sin.estado,
+        ...solo.estado,
         turno_sesion: baseTrabajo.turno_sesion,
         _abarrotes_vivo_en_curso: false,
       };
@@ -1412,9 +1415,7 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
     // Pago tarjeta: SIEMPRE el del fresco (tras cierre es 0). Nunca el de un
     // estadoBase viejo del poll — si no, el folio nuevo hereda la tarjeta del turno pasado.
     if (!vivoEnCursoPermitido && claveEntrega && turnoEntrega) {
-      if (claveClock && claveClock !== claveEntrega) {
-        base = estadoSinClaveVentaPos(base, claveClock).estado;
-      }
+      base = estadoSoloClaveReloj(base, claveEntrega).estado;
       const tarjetaFresco = round2(base.tarjeta);
       const monto = round2(next.venta_pos_por_corte?.[claveEntrega] ?? next.venta);
       base = aplicarVentaPosEnEstadoAbarrotes(base, {
