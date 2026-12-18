@@ -1031,10 +1031,10 @@ export function fusionarVentaPosSobreFresco(base = {}, next = {}, { vivoEnCurso 
 
 /**
  * ¿El abierto puede mostrar el vivo del turno del reloj?
- * - Tras cerrar Abarrotes (flag o permitirTurnoEnCurso): sí.
- * - Si el saliente aún no está en un cierre ni en corte de caja: no (forzar turno a entregar).
- * - Si el saliente ya se cerró en Abarrotes **o** ya tiene corte de caja: sí
- *   (el reloj ya está en el nuevo turno; no pegar «entrega» todo el día).
+ * Regla: el vivo solo corre DESPUÉS de cerrar el corte de Abarrotes.
+ * - Tras cerrar Abarrotes (permitirTurnoEnCurso o saliente en historial): sí.
+ * - Saliente sin cierre de Abarrotes: no (Venta = turno a entregar), aunque ya
+ *   tenga corte de caja; la caja solo fija el monto del saliente.
  */
 export function decidirVivoEnCursoAbarrotes({
   permitirTurnoEnCurso = false,
@@ -1042,8 +1042,6 @@ export function decidirVivoEnCursoAbarrotes({
   claveEntrega = '',
   claveClock = '',
   cierres = [],
-  /** Corte de caja del saliente ya guardado (aunque Abarrotes siga abierto). */
-  entregaCerradaEnCaja = false,
 } = {}) {
   if (permitirTurnoEnCurso) return true;
   const haySalienteDistinto = !!(claveEntrega && claveClock && claveEntrega !== claveClock);
@@ -1052,11 +1050,10 @@ export function decidirVivoEnCursoAbarrotes({
   }
   const ck = canonicalizarClaveVentaPos(claveEntrega) || claveEntrega;
   const aplicados = montosAplicadosEnCierres(cierres);
-  const entregaYaCerrada = round2(aplicados[ck] || 0) > 0.009
-    || entregaCerradaEnCaja === true;
+  const entregaYaCerrada = round2(aplicados[ck] || 0) > 0.009;
   // 3B10/3B5: flag pegado + diurno colado, pero saliente aún no cerrado → forzar entrega.
   if (!entregaYaCerrada) return false;
-  // Saliente ya liquidado (Abarrotes y/o caja) → vivo del reloj.
+  // Saliente ya cerrado en Abarrotes → vivo del reloj.
   // No exigir el flag: un poll en carrera pudo apagarlo al pisar el folio nuevo
   // (Fusión AB-287); con el cierre en historial debe autorepararse.
   return true;
@@ -1171,7 +1168,7 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
     });
   }
 
-  // ¿El saliente ya tiene corte de caja? Desbloquea vivo del reloj y fija el monto.
+  // ¿El saliente ya tiene corte de caja? Solo fija el monto (el vivo espera al cierre de Abarrotes).
   let salienteTieneCorteCaja = false;
   let totalCajaSaliente = 0;
   if (claveEntrega && turnoEntrega) {
@@ -1207,7 +1204,7 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
     } catch { /* sin caja → POS */ }
   }
 
-  // Tras cerrar Abarrotes / con corte de caja del saliente → vivo del reloj.
+  // Solo tras cerrar Abarrotes → vivo del reloj (el corte de caja no lo arranca).
   // Antes: saliente distinto aún no liquidado → forzar entrega.
   // forzarSaliente (path de cierre): siempre entrega, aunque caja ya exista.
   const vivoEnCursoPermitido = forzarSaliente
@@ -1218,7 +1215,6 @@ export async function sincronizarVentaAbiertaDesdePos(supabase, {
       claveEntrega,
       claveClock,
       cierres: cierresBase,
-      entregaCerradaEnCaja: salienteTieneCorteCaja,
     });
 
   let baseTrabajo = { ...estadoBase };
