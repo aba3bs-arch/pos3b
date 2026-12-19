@@ -24,6 +24,37 @@ export function normalizarNombreResponsable(nombre) {
     .replace(/[\u0300-\u036f]/g, '');
 }
 
+/**
+ * Misma persona con iniciales de acceso o nombre del formulario.
+ * ABB = Antonio, FJBB = Francisco, JLBB = Jose Luis, AMR = Andres.
+ */
+const ALIAS_RESPONSABLE_INCIDENCIA = [
+  ['antonio', 'abb'],
+  ['francisco', 'fjbb', 'fbbb'],
+  ['jose luis', 'jlbb'],
+  ['andres', 'amr', 'marrero'],
+];
+
+function tokensNombreResponsable(nombreNorm) {
+  return String(nombreNorm || '').split(/\s+/).filter(Boolean);
+}
+
+function nombreCoincideAliasResponsable(nombreNorm, alias) {
+  if (!nombreNorm || !alias) return false;
+  if (nombreNorm === alias) return true;
+  const tokens = tokensNombreResponsable(nombreNorm);
+  if (alias.length <= 4) return tokens.includes(alias);
+  if (nombreNorm.includes(alias)) return true;
+  const aliasTokens = tokensNombreResponsable(alias);
+  return aliasTokens.length > 1 && aliasTokens.every((p) => tokens.includes(p));
+}
+
+function grupoAliasResponsable(nombreNorm) {
+  return ALIAS_RESPONSABLE_INCIDENCIA.find((grupo) =>
+    grupo.some((alias) => nombreCoincideAliasResponsable(nombreNorm, alias)),
+  ) || null;
+}
+
 export function esResponsableIncidencia(usuarioNombre, responsableAsignado) {
   const u = normalizarNombreResponsable(usuarioNombre);
   const r = normalizarNombreResponsable(responsableAsignado);
@@ -31,7 +62,10 @@ export function esResponsableIncidencia(usuarioNombre, responsableAsignado) {
   if (u === r) return true;
   const partes = r.split(/\s+/).filter(Boolean);
   if (partes.length && partes.every((p) => u.includes(p))) return true;
-  return u.includes(r) || r.includes(u);
+  if (u.includes(r) || r.includes(u)) return true;
+  const grupoUsuario = grupoAliasResponsable(u);
+  const grupoResponsable = grupoAliasResponsable(r);
+  return Boolean(grupoUsuario && grupoResponsable && grupoUsuario === grupoResponsable);
 }
 
 export function puedeRedirigirIncidencia(usuario, incidencia, { esAdmin = false } = {}) {

@@ -62,7 +62,10 @@ import {
   incidenciaPerteneceABuzon,
   notificacionPerteneceABuzon,
 } from '../lib/buzonAreas.js';
-import { filtrarIncidenciasMiBuzon, filtrarNotificacionesFormularioIncidencia } from '../lib/buzonUsuario.js';
+import {
+  filtrarIncidenciasMiBuzon,
+  filtrarNotificacionesFormularioIncidencia,
+} from '../lib/buzonUsuario.js';
 
 const PRESETS_INCIDENCIAS = [{ id: 'todos', label: 'Todas las fechas' }, ...PRESETS_FECHA_PRODUCTO];
 
@@ -98,8 +101,9 @@ export default function Buzon({
 
   const [pestana, setPestana] = useState(soloIncidencias ? 'incidencias' : pestanaInicial);
   const [buzonArea, setBuzonArea] = useState('todos');
-  /** false = Mi buzón (asignado a mí); true = todo el buzón (solo admin/gerente). */
-  const [verTodoBuzon, setVerTodoBuzon] = useState(() => rol === 'Administrador' || rol === 'Gerente');
+  /** false = Mi buzón (dirigido a mí); true = todo el buzón (solo admin/gerente). */
+  const [verTodoBuzon, setVerTodoBuzon] = useState(false);
+  const verTodoActivo = Boolean(verTodoBuzon && (esAdmin || esGerente));
   const [aviso, setAviso] = useState('');
   const [pendientes, setPendientes] = useState([]);
   const [historial, setHistorial] = useState([]);
@@ -149,16 +153,6 @@ export default function Buzon({
     return cat?.subcategorias || [];
   }, [catalogoInc, formInc.categoria]);
 
-  const filtrarPendientes = useCallback(
-    (lista) => {
-      const soloForm = (lista || []).filter((n) => n.tipo === TIPOS_NOTIF.INCIDENCIA);
-      return filtrarNotificacionesFormularioIncidencia(soloForm, user, {
-        verTodo: Boolean(esAdmin || esGerente),
-      });
-    },
-    [esAdmin, esGerente, user],
-  );
-
   const recargar = useCallback(async () => {
     if (!supabase) return;
     const opts = { todasTiendas: veTodasTiendas, sucursal: veTodasTiendas ? undefined : sucursal };
@@ -176,10 +170,10 @@ export default function Buzon({
     ]);
     const avisos = [pRes.aviso, iRes.aviso, hRes.aviso].filter(Boolean);
     setAviso(avisos[0] || '');
-    setPendientes(filtrarPendientes(pRes.data || []));
-    setHistorial(hRes.data || []);
+    setPendientes((pRes.data || []).filter((n) => n.tipo === TIPOS_NOTIF.INCIDENCIA));
+    setHistorial((hRes.data || []).filter((n) => n.tipo === TIPOS_NOTIF.INCIDENCIA));
     setIncidencias(iRes.data || []);
-  }, [supabase, veTodasTiendas, sucursal, filtrarPendientes, soloIncidencias, puedeHistorial, puedeBandejaPendientes]);
+  }, [supabase, veTodasTiendas, sucursal, soloIncidencias, puedeHistorial, puedeBandejaPendientes]);
 
   useEffect(() => {
     recargar();
@@ -213,9 +207,9 @@ export default function Buzon({
       }
     }
     return filtrarIncidenciasMiBuzon(base, user, {
-      verTodo: Boolean(verTodoBuzon && (esAdmin || esGerente)),
+      verTodo: verTodoActivo,
     });
-  }, [incidencias, modoVista, rol, user, veTodasTiendas, puedeResolver, verTodoBuzon, esAdmin, esGerente]);
+  }, [incidencias, modoVista, rol, user, veTodasTiendas, puedeResolver, verTodoActivo]);
 
   const cambiarPresetFechaInc = (preset) => {
     setPresetFechaInc(preset);
@@ -516,14 +510,14 @@ export default function Buzon({
     }
   };
 
-  const pendientesBuzon = useMemo(
-    () => (pendientes || []).filter((n) => notificacionPerteneceABuzon(n, buzonArea)),
-    [pendientes, buzonArea],
-  );
-  const historialBuzon = useMemo(
-    () => (historial || []).filter((n) => notificacionPerteneceABuzon(n, buzonArea)),
-    [historial, buzonArea],
-  );
+  const pendientesBuzon = useMemo(() => {
+    const propias = filtrarNotificacionesFormularioIncidencia(pendientes, user, { verTodo: verTodoActivo });
+    return propias.filter((n) => notificacionPerteneceABuzon(n, buzonArea));
+  }, [pendientes, user, verTodoActivo, buzonArea]);
+  const historialBuzon = useMemo(() => {
+    const propias = filtrarNotificacionesFormularioIncidencia(historial, user, { verTodo: verTodoActivo });
+    return propias.filter((n) => notificacionPerteneceABuzon(n, buzonArea));
+  }, [historial, user, verTodoActivo, buzonArea]);
   const incidenciasBuzon = useMemo(
     () => (incidenciasFiltradas || []).filter((i) => incidenciaPerteneceABuzon(i, buzonArea)),
     [incidenciasFiltradas, buzonArea],
@@ -551,15 +545,15 @@ export default function Buzon({
       <div>
         <h2 style={{ margin: 0, color: 'var(--brand-blue)' }}>
           Incidencias{buzonArea !== 'todos' ? ` · ${etiquetaBuzon(buzonArea)}` : ''}
-          {!soloIncidencias && !(verTodoBuzon && (esAdmin || esGerente)) ? ' · Mi bandeja' : ''}
+          {!soloIncidencias && !verTodoActivo ? ' · Mi bandeja' : ''}
         </h2>
         <p className="muted" style={{ margin: '0.35rem 0 0' }}>
           {soloIncidencias
             ? `Tienda ${etiquetaTienda(sucursal)} · levanta un reporte; el responsable lo atiende en su buzón`
             : (esAdmin || esGerente)
-              ? (verTodoBuzon
+              ? (verTodoActivo
                 ? `Vista completa · incidencias reportadas desde el formulario${veTodasTiendas ? ' (todas las sucursales)' : ''}`
-                : 'Tu bandeja de reportes del formulario de incidencias. Activa «Ver todo» para ver todas las sucursales.')
+                : 'Tu buzón: solo incidencias dirigidas a ti. Activa «Ver todo el buzón» para ver las de todos los responsables.')
               : 'Abre tu buzón para atender los reportes de incidencias que te asignaron.'}
         </p>
       </div>
@@ -568,14 +562,14 @@ export default function Buzon({
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
           <button
             type="button"
-            className={`btn ${!verTodoBuzon ? 'btn-primary' : 'btn-ghost'}`}
+            className={`btn ${!verTodoActivo ? 'btn-primary' : 'btn-ghost'}`}
             onClick={() => setVerTodoBuzon(false)}
           >
             Mi buzón
           </button>
           <button
             type="button"
-            className={`btn ${verTodoBuzon ? 'btn-primary' : 'btn-ghost'}`}
+            className={`btn ${verTodoActivo ? 'btn-primary' : 'btn-ghost'}`}
             onClick={() => setVerTodoBuzon(true)}
           >
             Ver todo el buzón
