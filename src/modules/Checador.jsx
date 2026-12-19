@@ -37,6 +37,12 @@ import PanelCubreSolicitudes from '../components/PanelCubreSolicitudes.jsx';
 import VisorTutorialModal from '../components/VisorTutorialModal.jsx';
 import { TUTORIAL_RELOJ_EMPLEADO } from '../content/tutorialRelojEmpleado.js';
 import { diaMarcaje, estadoMarcajesDia } from '../lib/marcajesDia.js';
+import {
+  agruparHistorialPorEmpleadoYTurno,
+  duracionBloqueHoras,
+  etiquetaEstadoBloque,
+  HORAS_MARGEN_HISTORIAL,
+} from '../lib/historialChecador.js';
 
 function fmtHoraMarcaje(iso) {
   return iso
@@ -50,7 +56,7 @@ function inicioDiaLocal() {
   return d;
 }
 
-function LeyendaTurnosHistorial({ sucursal }) {
+function LeyendaTurnosHistorial({ sucursal, mostrarEstado = false }) {
   const items = useMemo(() => {
     const turnos = leerTurnos(sucursal);
     const seen = new Set();
@@ -126,6 +132,12 @@ function LeyendaTurnosHistorial({ sucursal }) {
       >
         <span style={{ ...estiloBadgeTipo('ENTRADA'), padding: '0.15rem 0.45rem', borderRadius: 6, fontWeight: 700 }}>Entrada</span>
         <span style={{ ...estiloBadgeTipo('SALIDA'), padding: '0.15rem 0.45rem', borderRadius: 6, fontWeight: 700 }}>Salida</span>
+        {mostrarEstado && (
+          <>
+            <span style={{ ...estiloEstadoBloque('cumplido'), padding: '0.15rem 0.45rem', borderRadius: 6, fontWeight: 700 }}>Cumplido</span>
+            <span style={{ ...estiloEstadoBloque('sin_salida'), padding: '0.15rem 0.45rem', borderRadius: 6, fontWeight: 700 }}>Incompleto</span>
+          </>
+        )}
       </span>
     </div>
   );
@@ -160,6 +172,59 @@ function BadgeTipoMarcaje({ tipo }) {
     >
       {tipoEst.label}
     </span>
+  );
+}
+
+function estiloEstadoBloque(estado) {
+  if (estado === 'cumplido') {
+    return {
+      background: 'color-mix(in srgb, #2e7d32 16%, var(--surface, #fff))',
+      color: '#1b5e20',
+      border: '1px solid #2e7d32',
+    };
+  }
+  return {
+    background: 'color-mix(in srgb, #c62828 14%, var(--surface, #fff))',
+    color: '#b71c1c',
+    border: '1px solid #c62828',
+  };
+}
+
+function fmtFechaHoraHistorial(iso) {
+  if (!iso) return '—';
+  return new Date(iso).toLocaleString('es-MX', {
+    timeZone: 'America/Hermosillo',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function fmtFechaHistorial(iso) {
+  if (!iso) return '—';
+  return new Date(iso).toLocaleDateString('es-MX', {
+    timeZone: 'America/Hermosillo',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+}
+
+function FilaMarcajeBloque({ tipo, marcaje, esAdmin, onAjustar }) {
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', alignItems: 'center' }}>
+      <BadgeTipoMarcaje tipo={tipo} />
+      <span style={{ fontSize: '0.85rem' }}>
+        {marcaje ? fmtFechaHoraHistorial(marcaje.created_at) : 'Sin registro'}
+      </span>
+      {esAdmin && marcaje && (
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => onAjustar(marcaje)}>
+          Ajustar
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -298,6 +363,19 @@ export default function Checador({ inventario, supabase, sucursal, user, sucursa
     return rangoSemana(0);
   }, [presetHist, histDesde, histHasta]);
 
+  const gruposHistorial = useMemo(
+    () => agruparHistorialPorEmpleadoYTurno(historialFull, rangoHistorial),
+    [historialFull, rangoHistorial],
+  );
+  const turnosHistorial = useMemo(
+    () => gruposHistorial.reduce((n, g) => n + g.bloques.length, 0),
+    [gruposHistorial],
+  );
+  const turnosCumplidos = useMemo(
+    () => gruposHistorial.reduce((n, g) => n + g.cumplidos, 0),
+    [gruposHistorial],
+  );
+
   const cargarHistorialHoy = useCallback(async () => {
     if (!supabase || !sucursal) return;
     const ini = inicioDiaLocal().toISOString();
@@ -321,14 +399,15 @@ export default function Checador({ inventario, supabase, sucursal, user, sucursa
       return;
     }
     const { desde, hasta } = rangoHistorial;
+    const margenMs = HORAS_MARGEN_HISTORIAL * 3600 * 1000;
     let q = supabase
       .from('asistencias')
-      .select('id,nombre,tipo,created_at,sucursal_id')
+      .select('id,usuario_id,nombre,tipo,created_at,sucursal_id')
       .eq('sucursal_id', tienda)
-      .gte('created_at', desde.toISOString())
-      .lte('created_at', hasta.toISOString())
+      .gte('created_at', new Date(desde.getTime() - margenMs).toISOString())
+      .lte('created_at', new Date(hasta.getTime() + margenMs).toISOString())
       .order('created_at', { ascending: false })
-      .limit(500);
+      .limit(800);
     const { data, error } = await q;
     setHistorialFull(error ? [] : data || []);
     setCargandoHist(false);
@@ -1295,7 +1374,7 @@ export default function Checador({ inventario, supabase, sucursal, user, sucursa
           <h3 style={{ margin: '0 0 0.5rem', color: 'var(--brand-blue)' }}>Historial de entradas y salidas</h3>
           {esAdmin && (
             <p className="muted" style={{ fontSize: '0.85rem', marginTop: 0 }}>
-              Como administrador puedes corregir hora/tipo de un marcaje o registrar varias entradas y salidas el mismo día. Busca al empleado con su PIN, aunque sea de otra tienda.
+              El historial se agrupa por empleado y turno: entrada y salida quedan en un solo bloque. Como administrador puedes corregir hora/tipo de un marcaje o registrar varias entradas y salidas el mismo día. Busca al empleado con su PIN, aunque sea de otra tienda.
               {veTodasTiendas
                 ? ' En MAIN puedes elegir cualquier tienda.'
                 : ` Solo ves marcajes de ${etiquetaTienda(sucursal)}.`}
@@ -1483,60 +1562,98 @@ export default function Checador({ inventario, supabase, sucursal, user, sucursa
             </div>
           )}
           <p className="muted" style={{ fontSize: '0.8rem', margin: '0 0 0.5rem' }}>
-            {historialFull.length} registro(s) · {etiquetaTienda(tiendaHistorial)}
+            {turnosHistorial} turno(s) · {turnosCumplidos} cumplido(s) · {etiquetaTienda(tiendaHistorial)}
           </p>
-          <LeyendaTurnosHistorial sucursal={tiendaHistorial || sucursal} />
-          <div className="table-wrap">
-            <table className="data">
-              <thead>
-                <tr>
-                  <th>Fecha</th>
-                  <th>Hora</th>
-                  <th>Turno</th>
-                  <th>Empleado</th>
-                  <th>Tipo</th>
-                  {esAdmin && <th>Admin</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {historialFull.length === 0 ? (
-                  <tr>
-                    <td colSpan={esAdmin ? 6 : 5} className="muted">
-                      Sin registros en el periodo.
-                    </td>
-                  </tr>
-                ) : (
-                  historialFull.map((h) => {
-                    const tiendaFila = h.sucursal_id || tiendaHistorial || sucursal;
-                    const est = estiloFilaMarcaje(h, tiendaFila);
-                    return (
-                      <tr
-                        key={h.id}
-                        style={{
-                          background: est.fondo,
-                          boxShadow: `inset 4px 0 0 ${est.borde}`,
-                        }}
-                        title={`Turno: ${est.etiqueta}`}
-                      >
-                        <td style={{ fontSize: '0.85rem' }}>{h.created_at ? new Date(h.created_at).toLocaleDateString('es-MX') : '—'}</td>
-                        <td>{h.created_at ? new Date(h.created_at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' }) : '—'}</td>
-                        <td><BadgeTurnoMarcaje estilo={est} /></td>
-                        <td>{h.nombre}</td>
-                        <td><BadgeTipoMarcaje tipo={h.tipo} /></td>
-                        {esAdmin && (
-                          <td>
-                            <button type="button" className="btn btn-ghost btn-sm" onClick={() => abrirAjuste(h)}>
-                              Ajustar
-                            </button>
-                          </td>
-                        )}
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
+          <LeyendaTurnosHistorial sucursal={tiendaHistorial || sucursal} mostrarEstado />
+          {gruposHistorial.length === 0 ? (
+            <p className="muted">Sin registros en el periodo.</p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              {gruposHistorial.map((grupo) => (
+                <section
+                  key={grupo.key}
+                  style={{
+                    border: '1px solid var(--border)',
+                    borderRadius: 10,
+                    overflow: 'hidden',
+                    background: 'var(--surface, #fff)',
+                  }}
+                >
+                  <header
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      gap: '0.5rem',
+                      flexWrap: 'wrap',
+                      padding: '0.55rem 0.75rem',
+                      background: 'rgba(59,105,181,0.08)',
+                    }}
+                  >
+                    <strong style={{ color: 'var(--brand-blue-dark)' }}>{grupo.nombre}</strong>
+                    <span className="muted" style={{ fontSize: '0.8rem' }}>
+                      {grupo.bloques.length} turno(s) · {grupo.cumplidos} cumplido(s)
+                      {grupo.incompletos ? ` · ${grupo.incompletos} incompleto(s)` : ''}
+                    </span>
+                  </header>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', padding: '0.55rem' }}>
+                    {grupo.bloques.map((bloque) => {
+                      const tiendaFila = bloque.entrada?.sucursal_id || bloque.salida?.sucursal_id || tiendaHistorial || sucursal;
+                      const ancla = bloque.entrada || bloque.salida;
+                      const est = estiloFilaMarcaje(ancla, tiendaFila);
+                      const cumplido = bloque.estado === 'cumplido';
+                      const duracion = duracionBloqueHoras(bloque);
+                      return (
+                        <article
+                          key={bloque.id}
+                          style={{
+                            background: cumplido ? est.fondo : 'color-mix(in srgb, #c62828 10%, var(--surface, #fff))',
+                            boxShadow: `inset 5px 0 0 ${cumplido ? est.borde : '#c62828'}`,
+                            border: `1px solid ${cumplido ? est.borde : '#c62828'}`,
+                            borderRadius: 8,
+                            padding: '0.55rem 0.7rem 0.55rem 0.85rem',
+                          }}
+                          title={`Turno: ${est.etiqueta}`}
+                        >
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', alignItems: 'center', marginBottom: '0.4rem' }}>
+                            <BadgeTurnoMarcaje estilo={est} />
+                            <span style={{ fontSize: '0.82rem', fontWeight: 650 }}>{fmtFechaHistorial(ancla?.created_at)}</span>
+                            <span
+                              style={{
+                                ...estiloEstadoBloque(bloque.estado),
+                                fontSize: '0.72rem',
+                                fontWeight: 700,
+                                padding: '0.12rem 0.45rem',
+                                borderRadius: 999,
+                              }}
+                            >
+                              {etiquetaEstadoBloque(bloque.estado)}
+                            </span>
+                            {duracion && (
+                              <span className="muted" style={{ fontSize: '0.78rem' }}>{duracion}</span>
+                            )}
+                          </div>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+                            <FilaMarcajeBloque
+                              tipo="ENTRADA"
+                              marcaje={bloque.entrada}
+                              esAdmin={esAdmin}
+                              onAjustar={abrirAjuste}
+                            />
+                            <FilaMarcajeBloque
+                              tipo="SALIDA"
+                              marcaje={bloque.salida}
+                              esAdmin={esAdmin}
+                              onAjustar={abrirAjuste}
+                            />
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
