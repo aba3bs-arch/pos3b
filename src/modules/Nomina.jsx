@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AVISO_FALTA_NOMINA,
   cargarDatosNomina,
@@ -25,7 +25,16 @@ import {
 import { imprimirNomina, imprimirReciboNominaIndividual, imprimirTodosRecibosNomina } from '../lib/impresionContabilidad.js';
 import { empleadosParaNominaGlobal } from '../lib/empleadosVisibles.js';
 import { aplicarIncluidosManuales, candidatosAgregarNomina } from '../lib/nominaIncluirManual.js';
-import { leerBorradorNomina, guardarBorradorNomina, limpiarBorradorNomina } from '../lib/nominaBorrador.js';
+import {
+  AVISO_FALTA_BORRADOR_NOMINA,
+  borradorNominaTieneCalculo,
+  elegirBorradorNomina,
+  guardarBorradorNomina,
+  guardarBorradorNominaNube,
+  leerBorradorNomina,
+  leerBorradorNominaNube,
+  limpiarBorradorNominaNube,
+} from '../lib/nominaBorrador.js';
 import { cargarMapaSaldosArrastre } from '../lib/nominaSaldoArrastre.js';
 import { reabrirPeriodoNomina, eliminarPeriodoNomina } from '../lib/nominaReabrir.js';
 import PanelAsistenciaGasolina from '../components/PanelAsistenciaGasolina.jsx';
@@ -158,7 +167,10 @@ export default function Nomina({ supabase, sucursal, user }) {
   const [candidatoElegido, setCandidatoElegido] = useState('');
   const [modoNomina, setModoNomina] = useState(() => (leerBorradorNomina()?.modo === 'manual' ? 'manual' : 'automatico'));
   const [borradorListo, setBorradorListo] = useState(false);
+  const [borradorInfo, setBorradorInfo] = useState(null);
   const [saldosArrastre, setSaldosArrastre] = useState({});
+  const saltarGuardadoBorrador = useRef(false);
+  const subidaBorradorTimer = useRef(null);
 
   const modoManual = modoNomina === 'manual';
   const repartoCuentas = useMemo(
@@ -261,47 +273,67 @@ export default function Nomina({ supabase, sucursal, user }) {
     cargarMapaSaldosArrastre(supabase).then(setSaldosArrastre);
   }, [supabase]);
 
+  const aplicarBorradorEnPantalla = useCallback((b) => {
+    if (!b?.inicio || !b?.fin) return;
+    saltarGuardadoBorrador.current = true;
+    setInicio(b.inicio);
+    setFin(b.fin);
+    if (b.pagadorFiltro != null) setPagadorFiltro(b.pagadorFiltro);
+    if (b.tipoFiltro != null) setTipoFiltro(b.tipoFiltro);
+    if (b.notasPeriodo != null) setNotasPeriodo(b.notasPeriodo);
+    if (Array.isArray(b.excluidos)) setExcluidos(new Set(b.excluidos));
+    if (Array.isArray(b.incluidos)) setIncluidosExtra(new Set(b.incluidos));
+    if (b.modo === 'manual' || b.modo === 'automatico') setModoNomina(b.modo);
+    if (Array.isArray(b.lineas) && b.lineas.length) setLineas(b.lineas);
+    setBorradorInfo(b);
+  }, []);
+
   useEffect(() => {
-    if (borradorListo) return;
-    const actual = periodoSemanaNomina();
-    const b = leerBorradorNomina();
-
-    if (b?.inicio && b?.fin) {
-      const mismoQueCalendario = b.inicio === actual.inicio && b.fin === actual.fin;
-      let usarBorrador = mismoQueCalendario;
-
-      if (!mismoQueCalendario) {
-        // Borrador de otra semana: preguntar; por defecto el calendario manda si cancelan.
-        usarBorrador = window.confirm(
-          `Hay un borrador de nómina del ${b.inicio} al ${b.fin}.\n\n` +
-            `Aceptar = continuar ese borrador\n` +
-            `Cancelar = semana actual del calendario (${actual.inicio} — ${actual.fin})`,
-        );
+    if (borradorListo) return undefined;
+    let cancel = false;
+    (async () => {
+      const actual = periodoSemanaNomina();
+      const local = leerBorradorNomina();
+      let nube = null;
+      if (supabase) {
+        const res = await leerBorradorNominaNube(supabase);
+        if (cancel) return;
+        if (res.aviso) setAviso((prev) => prev || res.aviso);
+        nube = res.draft;
       }
+      const b = elegirBorradorNomina(local, nube);
 
-      if (usarBorrador) {
-        setInicio(b.inicio);
-        setFin(b.fin);
-        if (b.pagadorFiltro != null) setPagadorFiltro(b.pagadorFiltro);
-        if (b.tipoFiltro != null) setTipoFiltro(b.tipoFiltro);
-        if (b.notasPeriodo) setNotasPeriodo(b.notasPeriodo);
-        if (Array.isArray(b.excluidos)) setExcluidos(new Set(b.excluidos));
-        if (Array.isArray(b.incluidos)) setIncluidosExtra(new Set(b.incluidos));
-        if (b.modo === 'manual' || b.modo === 'automatico') setModoNomina(b.modo);
-        // Restaurar líneas de inmediato para que el borrador no se pierda antes de la carga.
-        if (Array.isArray(b.lineas) && b.lineas.length) {
-          setLineas(b.lineas);
+      if (b?.inicio && b?.fin) {
+        const mismoQueCalendario = b.inicio === actual.inicio && b.fin === actual.fin;
+        let usarBorrador = mismoQueCalendario;
+
+        if (!mismoQueCalendario) {
+          usarBorrador = window.confirm(
+            `Hay un borrador de nómina del ${b.inicio} al ${b.fin}` +
+              (b.updatedBy ? ` (última edición: ${b.updatedBy})` : '') +
+              `.\n\n` +
+              `Aceptar = continuar ese borrador\n` +
+              `Cancelar = semana actual del calendario (${actual.inicio} — ${actual.fin})`,
+          );
+        }
+
+        if (usarBorrador) {
+          guardarBorradorNomina(b);
+          aplicarBorradorEnPantalla(b);
+        } else {
+          setInicio(actual.inicio);
+          setFin(actual.fin);
         }
       } else {
         setInicio(actual.inicio);
         setFin(actual.fin);
       }
-    } else {
-      setInicio(actual.inicio);
-      setFin(actual.fin);
-    }
-    setBorradorListo(true);
-  }, [borradorListo]);
+      if (!cancel) setBorradorListo(true);
+    })();
+    return () => {
+      cancel = true;
+    };
+  }, [borradorListo, supabase, aplicarBorradorEnPantalla]);
 
   useEffect(() => {
     if (!supabase || !borradorListo) return;
@@ -329,17 +361,21 @@ export default function Nomina({ supabase, sucursal, user }) {
   }, [supabase, borradorListo, inicio, fin, pagadorFiltro, tipoFiltro, excluidos, cargarEmpleadosYGastos, cargarPeriodos]);
 
   useEffect(() => {
-    if (!borradorListo) return;
+    if (!borradorListo) return undefined;
+    if (saltarGuardadoBorrador.current) {
+      saltarGuardadoBorrador.current = false;
+      return undefined;
+    }
     // Nunca pisar un borrador con líneas usando un arreglo vacío (carrera al montar / al cambiar periodo).
     if (lineas.length === 0) {
       const b = leerBorradorNomina();
       if (b?.lineas?.length) {
-        if (b.inicio === inicio && b.fin === fin) return;
+        if (b.inicio === inicio && b.fin === fin) return undefined;
         // Periodo distinto y aún sin datos: no borrar el borrador anterior hasta tener líneas nuevas.
-        return;
+        return undefined;
       }
     }
-    guardarBorradorNomina({
+    const draft = {
       inicio,
       fin,
       pagadorFiltro,
@@ -349,8 +385,39 @@ export default function Nomina({ supabase, sucursal, user }) {
       excluidos: [...excluidos],
       incluidos: [...incluidosExtra],
       modo: modoNomina,
-    });
-  }, [lineas, inicio, fin, pagadorFiltro, tipoFiltro, notasPeriodo, excluidos, incluidosExtra, modoNomina, borradorListo]);
+      updatedBy: user?.nombre || '',
+    };
+    guardarBorradorNomina(draft);
+    if (borradorNominaTieneCalculo(draft)) setBorradorInfo(leerBorradorNomina());
+    if (!supabase || !borradorNominaTieneCalculo(draft)) return undefined;
+    if (subidaBorradorTimer.current) clearTimeout(subidaBorradorTimer.current);
+    subidaBorradorTimer.current = setTimeout(() => {
+      void guardarBorradorNominaNube(supabase, draft, user?.nombre || '').then((r) => {
+        if (r.aviso) setAviso((prev) => prev || r.aviso || AVISO_FALTA_BORRADOR_NOMINA);
+        if (r.ok && r.savedAt) setBorradorInfo(leerBorradorNomina());
+      });
+    }, 700);
+    return () => {
+      if (subidaBorradorTimer.current) clearTimeout(subidaBorradorTimer.current);
+    };
+  }, [lineas, inicio, fin, pagadorFiltro, tipoFiltro, notasPeriodo, excluidos, incluidosExtra, modoNomina, borradorListo, supabase, user?.nombre]);
+
+  useEffect(() => {
+    if (!supabase || !borradorListo) return undefined;
+    const revisarNube = async () => {
+      const res = await leerBorradorNominaNube(supabase);
+      const remoto = res.draft;
+      if (!borradorNominaTieneCalculo(remoto)) return;
+      const local = leerBorradorNomina();
+      if ((remoto.savedAt || 0) <= (local?.savedAt || 0)) return;
+      guardarBorradorNomina(remoto);
+      aplicarBorradorEnPantalla(remoto);
+    };
+    const id = setInterval(() => {
+      void revisarNube();
+    }, 12000);
+    return () => clearInterval(id);
+  }, [supabase, borradorListo, aplicarBorradorEnPantalla]);
 
   const cambiarModoNomina = (nuevo) => {
     if (nuevo === modoNomina) return;
@@ -466,7 +533,8 @@ export default function Nomina({ supabase, sucursal, user }) {
       : '';
     alert(`Nómina guardada. Total: ${fmt(res.total)}${ieMsg}${res.aviso ? `\n${res.aviso}` : ''}`);
     setNotasPeriodo('');
-    limpiarBorradorNomina();
+    setBorradorInfo(null);
+    await limpiarBorradorNominaNube(supabase);
     cargarMapaSaldosArrastre(supabase).then(setSaldosArrastre);
     cargarPeriodos();
     cargarEmpleadosYGastos({ fusionar: false });
@@ -538,6 +606,8 @@ export default function Nomina({ supabase, sucursal, user }) {
       modo: 'manual',
     };
     guardarBorradorNomina(draft);
+    void guardarBorradorNominaNube(supabase, draft, user?.nombre || '');
+    setBorradorInfo(leerBorradorNomina());
     setModoNomina('manual');
     setPagadorFiltro(draft.pagadorFiltro);
     setTipoFiltro('');
@@ -990,6 +1060,21 @@ export default function Nomina({ supabase, sucursal, user }) {
             {!cobraPrestamosEnNomina && (
               <p className="muted" style={{ margin: '0.4rem 0 0', fontSize: '0.82rem', maxWidth: '52rem' }}>
                 {AVISO_PRESTAMOS_COBRO_JLBB}
+              </p>
+            )}
+            {borradorNominaTieneCalculo({ inicio, fin, lineas }) && (
+              <p
+                style={{
+                  margin: '0.5rem 0 0',
+                  fontSize: '0.82rem',
+                  padding: '0.4rem 0.6rem',
+                  borderRadius: 8,
+                  background: 'rgba(225,153,41,0.12)',
+                  color: 'var(--brand-blue-dark)',
+                }}
+              >
+                Borrador en cálculo del {inicio} al {fin}. Los administradores lo ven mientras no se cierre la nómina
+                {borradorInfo?.updatedBy ? ` · última edición: ${borradorInfo.updatedBy}` : ''}.
               </p>
             )}
           </div>
