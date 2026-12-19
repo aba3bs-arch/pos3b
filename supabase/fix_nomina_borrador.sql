@@ -15,3 +15,5 @@ create policy nomina_borrador_anon_all on public.nomina_borrador
   for all to anon, authenticated
   using (true)
   with check (true);
+
+grant select, insert, update, delete on public.nomina_borrador to anon, authenticated;

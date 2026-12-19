@@ -6,7 +6,13 @@ export const AVISO_FALTA_BORRADOR_NOMINA =
 
 function faltaTablaBorrador(error) {
   const msg = String(error?.message || error || '').toLowerCase();
-  return error?.code === '42P01' || msg.includes('nomina_borrador');
+  const code = String(error?.code || '');
+  return (
+    code === '42P01' ||
+    code === 'PGRST205' ||
+    msg.includes('nomina_borrador') ||
+    (msg.includes('schema cache') && msg.includes('nomina_borrador'))
+  );
 }
 
 export function normalizarBorradorNomina(raw) {
