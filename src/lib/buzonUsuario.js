@@ -1,6 +1,6 @@
 /**
- * Filtro de buzón por usuario: cada responsable ve lo suyo;
- * Admin/Gerente pueden ver todo con el toggle "Ver todo".
+ * Filtro de buzón por usuario: cada responsable ve lo dirigido a él;
+ * Admin/Gerente pueden ver todo con el toggle "Ver todo el buzón".
  */
 import { esAprobadorRecoleccionIe, esSocioAprobadorPrestamo } from './contabilidadConstants.js';
 import { RESPONSABLES_INCIDENCIA, esResponsableIncidencia, normalizarNombreResponsable } from './incidenciasPos.js';
@@ -51,9 +51,6 @@ export function notificacionEsDeMiBuzon(n, user) {
   const tipo = n.tipo;
 
   if (tipo === T.INCIDENCIA) {
-    const r = normalizarRol(user.rol);
-    // Admin / gerente ven el icono y la bandeja de reportes del formulario.
-    if (r === 'Administrador' || r === 'Gerente') return true;
     const resp = responsableDesdeMensajeNotif(n.mensaje);
     if (resp && esResponsableIncidencia(user.nombre, resp)) return true;
     return false;
@@ -121,6 +118,10 @@ export function filtrarNotificacionesFormularioIncidencia(lista, user, opts = {}
 export function incidenciaEsDeMiBuzon(inc, user) {
   if (!inc || !user) return false;
   if (esResponsableIncidencia(user.nombre, inc.responsable)) return true;
+  const rol = normalizarRol(user.rol);
+  // Admin / gerente en «Mi buzón» solo ven lo dirigido a ellos.
+  if (rol === 'Administrador' || rol === 'Gerente') return false;
+  // Quien levantó el reporte lo sigue viendo (tienda / cajero).
   if (
     inc.reportado_por
     && normalizarNombreResponsable(inc.reportado_por) === normalizarNombreResponsable(user.nombre)
