@@ -334,6 +334,7 @@ export async function archivarPendientesOperativos(supabase, { user } = {}) {
         .from('nomina_periodos')
         .update(patch)
         .lt('periodo_fin', umbralYmd)
+        .neq('estado', 'borrador')
         .is('archived_at', null)
         .select('id');
       if (error) throw error;

@@ -1,9 +1,9 @@
 {
-  "title": "Préstamos: asistencia sin checadas califica en contra",
-  "summary": "Si no hay evidencia de asistencia en la ventana, puntualidad y asistencia se califican deficientes. Empleados indirectos tienen faltas y retardos más estrictos.",
+  "title": "Nómina: borrador compartido entre administradores",
+  "summary": "El borrador de nómina se guarda en la nube y aparece en cualquier dispositivo donde entre un administrador. Las checadas del periodo se leen en hora de Sonora.",
   "changes": [
-    "Sin checadas / 0 días trabajados → Deficiente en asistencia y puntualidad",
-    "Indirectos: 1 falta o 2+ retardos ya bajan la calificación",
-    "El resumen del visto bueno muestra el criterio aplicado"
+    "El borrador de nómina ya no se queda solo en el equipo que lo capturó",
+    "Al abrir Nómina se recupera el borrador más reciente de la nube",
+    "Las entradas y salidas del periodo usan la misma ventana horaria que el checador"
   ]
 }

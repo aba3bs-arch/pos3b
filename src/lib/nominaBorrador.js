@@ -1,52 +1,18 @@
 const LS_BORRADOR = 'pos3b_nomina_borrador';
-const ID_NUBE = 'actual';
 
-export const AVISO_FALTA_BORRADOR_NOMINA =
-  'Para que todos los administradores vean el borrador de nómina, ejecuta supabase/fix_nomina_borrador.sql en Supabase.';
+/** Marca en `nomina_periodos.notas` para el borrador compartido (no es una nómina cerrada). */
+export const ESTADO_BORRADOR_NOMINA = 'borrador';
+export const NOTAS_BORRADOR_PREFIJO = 'POS3B_NOMINA_BORRADOR:';
 
-function faltaTablaBorrador(error) {
-  const msg = String(error?.message || error || '').toLowerCase();
-  const code = String(error?.code || '');
-  return (
-    code === '42P01' ||
-    code === 'PGRST205' ||
-    msg.includes('nomina_borrador') ||
-    (msg.includes('schema cache') && msg.includes('nomina_borrador'))
-  );
-}
-
-export function normalizarBorradorNomina(raw) {
-  if (!raw || typeof raw !== 'object') return null;
-  const inicio = raw.inicio || raw.periodo_inicio || '';
-  const fin = raw.fin || raw.periodo_fin || '';
-  if (!inicio || !fin) return null;
+export function normalizarBorradorNomina(o) {
+  if (!o || typeof o !== 'object') return null;
   return {
-    ...raw,
-    inicio,
-    fin,
-    lineas: Array.isArray(raw.lineas) ? raw.lineas : [],
-    excluidos: Array.isArray(raw.excluidos) ? raw.excluidos : [],
-    incluidos: Array.isArray(raw.incluidos) ? raw.incluidos : [],
-    savedAt: Number(raw.savedAt) || 0,
-    updatedBy: raw.updatedBy || raw.updated_by || '',
+    ...o,
+    lineas: Array.isArray(o.lineas) ? o.lineas : [],
+    excluidos: Array.isArray(o.excluidos) ? o.excluidos : [],
+    incluidos: Array.isArray(o.incluidos) ? o.incluidos : [],
+    savedAt: Number(o.savedAt) || 0,
   };
-}
-
-export function borradorNominaTieneCalculo(draft) {
-  const b = normalizarBorradorNomina(draft);
-  return Boolean(b && b.lineas.length > 0);
-}
-
-/** Elige el borrador más reciente que ya tenga cálculo. */
-export function elegirBorradorNomina(local, nube) {
-  const a = normalizarBorradorNomina(local);
-  const b = normalizarBorradorNomina(nube);
-  const aOk = borradorNominaTieneCalculo(a);
-  const bOk = borradorNominaTieneCalculo(b);
-  if (aOk && bOk) return (b.savedAt || 0) >= (a.savedAt || 0) ? b : a;
-  if (bOk) return b;
-  if (aOk) return a;
-  return b || a || null;
 }
 
 export function leerBorradorNomina() {
@@ -71,7 +37,6 @@ export function guardarBorradorNomina(draft) {
     if (mismoPeriodo && nuevasVacias && prev.lineas?.length) {
       return;
     }
-    const savedAt = Number(draft.savedAt) > 0 ? Number(draft.savedAt) : Date.now();
     localStorage.setItem(
       LS_BORRADOR,
       JSON.stringify({
@@ -79,8 +44,7 @@ export function guardarBorradorNomina(draft) {
         lineas: Array.isArray(draft.lineas) ? draft.lineas : [],
         excluidos: Array.isArray(draft.excluidos) ? draft.excluidos : [],
         incluidos: Array.isArray(draft.incluidos) ? draft.incluidos : [],
-        savedAt,
-        updatedBy: draft.updatedBy || prev?.updatedBy || '',
+        savedAt: Number(draft.savedAt) || Date.now(),
       }),
     );
   } catch {
@@ -96,59 +60,132 @@ export function limpiarBorradorNomina() {
   }
 }
 
-export async function leerBorradorNominaNube(supabase) {
-  if (!supabase) return { draft: null, aviso: null };
-  const { data, error } = await supabase
-    .from('nomina_borrador')
-    .select('data, updated_at, updated_by')
-    .eq('id', ID_NUBE)
-    .maybeSingle();
-  if (error) {
-    if (faltaTablaBorrador(error)) return { draft: null, aviso: AVISO_FALTA_BORRADOR_NOMINA, sinTabla: true };
-    return { draft: null, error: error.message };
-  }
-  if (!data?.data) return { draft: null, aviso: null };
-  const savedAt = Date.parse(data.updated_at) || Number(data.data.savedAt) || 0;
+export function serializarBorradorNomina(draft, { savedAt = Date.now(), updatedBy = null } = {}) {
+  const base = normalizarBorradorNomina(draft) || normalizarBorradorNomina({});
   return {
-    draft: normalizarBorradorNomina({
-      ...data.data,
-      savedAt,
-      updatedBy: data.updated_by || data.data.updatedBy || '',
-    }),
-    aviso: null,
+    v: 1,
+    inicio: base.inicio || null,
+    fin: base.fin || null,
+    pagadorFiltro: base.pagadorFiltro ?? '',
+    tipoFiltro: base.tipoFiltro ?? '',
+    notasPeriodo: base.notasPeriodo || '',
+    lineas: base.lineas,
+    excluidos: base.excluidos,
+    incluidos: base.incluidos,
+    modo: base.modo === 'manual' ? 'manual' : 'automatico',
+    savedAt,
+    updatedBy: updatedBy || base.updatedBy || null,
   };
 }
 
-export async function guardarBorradorNominaNube(supabase, draft, updatedBy = '') {
-  if (!supabase || !borradorNominaTieneCalculo(draft)) return { ok: true, omitido: true };
-  const savedAt = Date.now();
-  const payload = {
-    ...normalizarBorradorNomina({ ...draft, savedAt, updatedBy }),
-    savedAt,
-    updatedBy: updatedBy || draft.updatedBy || '',
-  };
-  const updated_at = new Date(savedAt).toISOString();
-  const { error } = await supabase.from('nomina_borrador').upsert({
-    id: ID_NUBE,
-    data: payload,
-    updated_at,
-    updated_by: payload.updatedBy || null,
-  });
-  if (error) {
-    if (faltaTablaBorrador(error)) return { ok: false, aviso: AVISO_FALTA_BORRADOR_NOMINA, sinTabla: true };
-    return { ok: false, error: error.message };
+export function parsearNotasBorradorNomina(notas) {
+  const raw = String(notas || '');
+  if (!raw.startsWith(NOTAS_BORRADOR_PREFIJO)) return null;
+  try {
+    return normalizarBorradorNomina(JSON.parse(raw.slice(NOTAS_BORRADOR_PREFIJO.length)));
+  } catch {
+    return null;
   }
-  guardarBorradorNomina(payload);
-  return { ok: true, savedAt, updated_at };
+}
+
+/** Elige el borrador más reciente entre el de este equipo y el compartido. */
+export function elegirBorradorNomina(local, remoto) {
+  const a = normalizarBorradorNomina(local);
+  const b = normalizarBorradorNomina(remoto);
+  if (a && b) return (Number(b.savedAt) || 0) >= (Number(a.savedAt) || 0) ? b : a;
+  return b || a || null;
+}
+
+function faltaTablaOColumna(error) {
+  const msg = String(error?.message || error || '').toLowerCase();
+  return error?.code === '42P01' || msg.includes('nomina_periodos') || msg.includes('schema cache');
+}
+
+/**
+ * Lee el borrador compartido en `nomina_periodos` (estado borrador).
+ * No crea tablas nuevas: usa la misma tabla de nóminas cerradas.
+ */
+export async function cargarBorradorNominaNube(supabase) {
+  if (!supabase) return { draft: null, id: null, error: null };
+  const { data, error } = await supabase
+    .from('nomina_periodos')
+    .select('id, estado, notas, periodo_inicio, periodo_fin, created_at, created_by')
+    .eq('estado', ESTADO_BORRADOR_NOMINA)
+    .eq('sucursal_id', 'MAIN')
+    .order('created_at', { ascending: false })
+    .limit(5);
+  if (error) {
+    if (faltaTablaOColumna(error)) return { draft: null, id: null, error: null, sinTabla: true };
+    return { draft: null, id: null, error: error.message };
+  }
+  const filas = data || [];
+  for (const row of filas) {
+    const draft = parsearNotasBorradorNomina(row.notas);
+    if (draft?.inicio && draft?.fin) {
+      return { draft: { ...draft, updatedBy: draft.updatedBy || row.created_by || null }, id: row.id, error: null };
+    }
+  }
+  return { draft: null, id: filas[0]?.id || null, error: null };
+}
+
+/**
+ * Publica el borrador para cualquier administrador en otro dispositivo.
+ * Un solo renglón MAIN en estado borrador; el historial de cerradas no lo lista.
+ */
+export async function guardarBorradorNominaNube(supabase, draft, { updatedBy = null } = {}) {
+  if (!supabase || !draft?.inicio || !draft?.fin) return { ok: false, error: 'Sin borrador.' };
+  const prevLocal = leerBorradorNomina();
+  const mismoPeriodo = prevLocal && prevLocal.inicio === draft.inicio && prevLocal.fin === draft.fin;
+  const nuevasVacias = !Array.isArray(draft.lineas) || draft.lineas.length === 0;
+  if (mismoPeriodo && nuevasVacias && prevLocal.lineas?.length) {
+    return { ok: true, omitido: true };
+  }
+
+  const savedAt = Date.now();
+  const payload = serializarBorradorNomina(draft, { savedAt, updatedBy });
+  const row = {
+    sucursal_id: 'MAIN',
+    periodo_inicio: draft.inicio,
+    periodo_fin: draft.fin,
+    estado: ESTADO_BORRADOR_NOMINA,
+    notas: `${NOTAS_BORRADOR_PREFIJO}${JSON.stringify(payload)}`,
+    total: (payload.lineas || []).reduce((s, l) => s + (Number(l?.pago ?? l?.total) || 0), 0),
+    pagador_filtro: draft.pagadorFiltro || null,
+    created_by: updatedBy || null,
+  };
+
+  const actual = await cargarBorradorNominaNube(supabase);
+  if (actual.error) return { ok: false, error: actual.error };
+  if (actual.sinTabla) return { ok: false, error: null, sinTabla: true };
+
+  if (actual.id) {
+    const { error } = await supabase.from('nomina_periodos').update(row).eq('id', actual.id).eq('estado', ESTADO_BORRADOR_NOMINA);
+    if (error) return { ok: false, error: error.message };
+    // Si quedaron borradores duplicados, deja solo el que se acaba de actualizar.
+    const { data: extras } = await supabase
+      .from('nomina_periodos')
+      .select('id')
+      .eq('estado', ESTADO_BORRADOR_NOMINA)
+      .eq('sucursal_id', 'MAIN')
+      .neq('id', actual.id);
+    const ids = (extras || []).map((r) => r.id).filter(Boolean);
+    if (ids.length) await supabase.from('nomina_periodos').delete().in('id', ids);
+    return { ok: true, id: actual.id, savedAt };
+  }
+
+  const { data, error } = await supabase.from('nomina_periodos').insert([row]).select('id').single();
+  if (error) return { ok: false, error: error.message };
+  return { ok: true, id: data?.id || null, savedAt };
 }
 
 export async function limpiarBorradorNominaNube(supabase) {
   limpiarBorradorNomina();
   if (!supabase) return { ok: true };
-  const { error } = await supabase.from('nomina_borrador').delete().eq('id', ID_NUBE);
-  if (error) {
-    if (faltaTablaBorrador(error)) return { ok: true, aviso: AVISO_FALTA_BORRADOR_NOMINA, sinTabla: true };
-    return { ok: false, error: error.message };
-  }
+  const { error } = await supabase
+    .from('nomina_periodos')
+    .delete()
+    .eq('estado', ESTADO_BORRADOR_NOMINA)
+    .eq('sucursal_id', 'MAIN');
+  if (error && !faltaTablaOColumna(error)) return { ok: false, error: error.message };
   return { ok: true };
 }
