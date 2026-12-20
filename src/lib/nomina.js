@@ -375,12 +375,14 @@ export function esPeriodoNominaMasReciente(periodos, periodoId) {
 export async function listarPeriodosNomina(supabase, opts = {}) {
   if (!supabase) return { data: [], error: null, soloLocal: true };
   const { sucursal, limit = 30, todasSucursales = true, incluirArchivados = false } = opts;
+  // +1: el borrador compartido no debe desplazar una nómina cerrada del historial.
+  const limiteConsulta = Math.max(1, Number(limit) || 30) + 1;
   let q = supabase
     .from('nomina_periodos')
     .select('*')
     .order('periodo_fin', { ascending: false })
     .order('created_at', { ascending: false })
-    .limit(limit);
+    .limit(limiteConsulta);
   if (!todasSucursales && sucursal) q = q.eq('sucursal_id', sucursal);
   if (!incluirArchivados) q = q.is('archived_at', null);
   let { data, error } = await q;
@@ -390,16 +392,16 @@ export async function listarPeriodosNomina(supabase, opts = {}) {
       .select('*')
       .order('periodo_fin', { ascending: false })
       .order('created_at', { ascending: false })
-      .limit(limit);
+      .limit(limiteConsulta);
     if (!todasSucursales && sucursal) q = q.eq('sucursal_id', sucursal);
     ({ data, error } = await q);
   }
   if (error && faltaTablaNomina(error)) {
     return { data: [], error: null, aviso: AVISO_FALTA_NOMINA, soloLocal: true };
   }
-  const lista = data || [];
+  const lista = (data || []).filter((p) => String(p?.estado || 'cerrado') !== 'borrador');
   lista.sort(compararPeriodosNominaReciente);
-  return { data: lista, error: error?.message || null, soloLocal: false };
+  return { data: lista.slice(0, limit), error: error?.message || null, soloLocal: false };
 }
 
 export async function guardarPeriodoNomina(supabase, payload) {

@@ -291,6 +291,7 @@ export async function cargarResumenOperativo(supabase, { desde, hasta, sucursal,
     const { data, error } = await supabase
       .from('nomina_periodos')
       .select('id,total,periodo_inicio,periodo_fin,estado')
+      .neq('estado', 'borrador')
       .lte('periodo_inicio', hasta)
       .gte('periodo_fin', desde)
       .limit(50);

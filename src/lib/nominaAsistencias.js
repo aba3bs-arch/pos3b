@@ -76,31 +76,55 @@ function turnoParaRetardo(empleado, dateEntrada, turnos) {
 }
 
 /**
+ * Ventana del periodo en hora de Sonora (UTC−7), más margen para la salida
+ * del turno nocturno. Sin el offset, PostgREST toma la hora como UTC y se
+ * pierden checadas de la tarde/noche del viernes.
+ */
+export function ventanaAsistenciasNominaIso(desde, hasta, margenHoras = MAX_HORAS_PAR_ENTRADA_SALIDA) {
+  const d0 = String(desde || '').slice(0, 10);
+  const d1 = String(hasta || '').slice(0, 10);
+  const iniTs = `${d0}T00:00:00-07:00`;
+  const finPeriodo = new Date(`${d1}T23:59:59-07:00`);
+  if (Number.isNaN(finPeriodo.getTime())) {
+    return { iniTs, finTs: `${d1}T23:59:59-07:00` };
+  }
+  const fin = new Date(finPeriodo.getTime() + Math.max(0, Number(margenHoras) || 0) * 3600 * 1000);
+  return { iniTs, finTs: fin.toISOString() };
+}
+
+async function leerAsistenciasPeriodo(supabase, { iniTs, finTs, todasSucursales, sucursal }) {
+  const page = 1000;
+  const all = [];
+  let from = 0;
+  for (;;) {
+    let q = supabase
+      .from('asistencias')
+      .select('id, usuario_id, nombre, sucursal_id, tipo, created_at')
+      .gte('created_at', iniTs)
+      .lte('created_at', finTs)
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, from + page - 1);
+    if (!todasSucursales && sucursal) q = q.eq('sucursal_id', sucursal);
+    const { data, error } = await q;
+    if (error) return { data: all, error };
+    const batch = data || [];
+    all.push(...batch);
+    if (batch.length < page) return { data: all, error: null };
+    from += page;
+  }
+}
+
+/**
  * Carga ENTRADA + SALIDA del periodo (con margen para salidas nocturnas)
  * y las agrupa por empleado. Misma base que el resumen del Checador.
  * @returns {{ map: Record<string, Array>, error: string|null }}
  */
 export async function asistenciasPorEmpleado(supabase, { desde, hasta, empleados = [], todasSucursales = true, sucursal }) {
   if (!supabase) return { map: {}, error: null };
-  const iniTs = `${desde}T00:00:00`;
-  // Margen para emparejar salida del turno nocturno después del viernes.
-  const finBase = new Date(`${hasta}T23:59:59`);
-  const finExtend = Number.isNaN(finBase.getTime())
-    ? `${hasta}T23:59:59`
-    : new Date(finBase.getTime() + MAX_HORAS_PAR_ENTRADA_SALIDA * 3600 * 1000);
-  const finTs = finExtend instanceof Date
-    ? `${ymdLocal(finExtend)}T${String(finExtend.getHours()).padStart(2, '0')}:${String(finExtend.getMinutes()).padStart(2, '0')}:${String(finExtend.getSeconds()).padStart(2, '0')}`
-    : finExtend;
+  const { iniTs, finTs } = ventanaAsistenciasNominaIso(desde, hasta);
 
-  let q = supabase
-    .from('asistencias')
-    .select('id, usuario_id, nombre, sucursal_id, tipo, created_at')
-    .gte('created_at', iniTs)
-    .lte('created_at', finTs)
-    .order('created_at', { ascending: true });
-  if (!todasSucursales && sucursal) q = q.eq('sucursal_id', sucursal);
-
-  const { data, error } = await q;
+  const { data, error } = await leerAsistenciasPeriodo(supabase, { iniTs, finTs, todasSucursales, sucursal });
   if (error) {
     if (error.code === '42P01' || String(error.message || '').includes('asistencias')) {
       return { map: {}, error: null, sinTabla: true };
