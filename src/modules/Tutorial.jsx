@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Icon from '../components/Icon.jsx';
 import TutorialQuiz from '../components/TutorialQuiz.jsx';
+import TutorialVideo from '../components/TutorialVideo.jsx';
 import { TUTORIALES } from '../content/tutoriales.js';
 
 function renderTexto(text) {
@@ -374,7 +375,7 @@ export default function Tutorial({ tutorialIdInicial = null, soloIds = null } = 
   const progreso = secciones.length ? Math.round(((pasoActual + 1) / secciones.length) * 100) : 0;
 
   return (
-    <div className={`tut-root${tutorial.pagina ? ' tut-root--pagina' : ''}`}>
+    <div className={`tut-root${tutorial.pagina ? ' tut-root--pagina' : ''}${tutorial.video ? ' tut-root--video' : ''}`}>
       <header>
         <h2 style={{ margin: 0, color: 'var(--brand-blue)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           <Icon name="file" size={22} />
@@ -428,7 +429,31 @@ export default function Tutorial({ tutorialIdInicial = null, soloIds = null } = 
         ) : null}
       </div>
 
-      {tutorial.pagina ? (
+      {tutorial.video ? (
+        <>
+          <TutorialVideo
+            src={tutorial.video}
+            poster={tutorial.poster}
+            captions={tutorial.captions}
+          />
+          {(secciones[0]?.cuerpo || []).length || (secciones[0]?.notas || []).length ? (
+            <article className="card tut-seccion" style={{ borderTop: '3px solid #b5a642' }}>
+              <div className="tut-seccion__cuerpo">
+                {(secciones[0]?.cuerpo || []).map((linea, i) => (
+                  <p key={i}>{renderTexto(linea)}</p>
+                ))}
+              </div>
+              {(secciones[0]?.notas || []).length > 0 ? (
+                <div className="tut-nota">
+                  {(secciones[0].notas || []).map((n, i) => (
+                    <p key={i}>{renderTexto(n)}</p>
+                  ))}
+                </div>
+              ) : null}
+            </article>
+          ) : null}
+        </>
+      ) : tutorial.pagina ? (
         <iframe
           className="tut-html-frame"
           src={tutorial.pagina}
