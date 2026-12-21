@@ -15,6 +15,7 @@ for (let i = 0; i < LEYENDAS_SOLICITAR_CT.length; i += 1) {
   assert.ok(c.texto && c.hasta > c.desde);
   if (i > 0) assert.ok(c.desde >= LEYENDAS_SOLICITAR_CT[i - 1].hasta - 0.001);
 }
+assert.equal(captionEnTiempo(LEYENDAS_SOLICITAR_CT, 0.5), '2. Toca la pestaña Cubre turnos');
 assert.equal(captionEnTiempo(LEYENDAS_SOLICITAR_CT, 7.9), '4. Toca el 75% de aceptación de ANAHI');
 assert.equal(captionEnTiempo(LEYENDAS_SOLICITAR_CT, 32), '12. Listo: la solicitud queda como Solicitada');
 const viejos = ['01-mapa.svg', '02-checador-cubre.svg', '03-elegir-ct.svg', '04-plan-horario.svg', '05-pin-temporal.svg', '06-evaluar.svg'];

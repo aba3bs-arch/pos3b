@@ -5,8 +5,8 @@ const POSTER = '/tutorial-ct-solicitar/solicitar-ct.jpg';
 
 /** Leyendas sincronizadas con el video (segundos). */
 export const LEYENDAS_SOLICITAR_CT = [
-  { desde: 0.0, hasta: 0.55, texto: '1. Abre el menú y toca Checador' },
-  { desde: 0.55, hasta: 2.9, texto: '2. Toca la pestaña Cubre turnos' },
+  { desde: 0.0, hasta: 0.45, texto: '1. Abre el menú y toca Checador' },
+  { desde: 0.45, hasta: 2.9, texto: '2. Toca la pestaña Cubre turnos' },
   { desde: 2.9, hasta: 5.65, texto: '3. Espera a que cargue el Catálogo CT' },
   { desde: 5.65, hasta: 8.65, texto: '4. Toca el 75% de aceptación de ANAHI' },
   { desde: 8.65, hasta: 10.2, texto: '5. Revisa el detalle y toca Cerrar' },
