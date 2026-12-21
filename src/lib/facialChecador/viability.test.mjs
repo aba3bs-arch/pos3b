@@ -15,7 +15,7 @@ import {
   enviarFaceOkStub,
 } from './remoto.js';
 
-test('producción: flag off → Checador no entra a face', () => {
+test('flag forzado off → Checador no entra a face', () => {
   assert.equal(facialChecadorHabilitado({ forzar: false }), false);
   const gate = puedeIntentarFaceChecador({
     flag: false,
@@ -24,6 +24,15 @@ test('producción: flag off → Checador no entra a face', () => {
   });
   assert.equal(gate.ok, false);
   assert.equal(gate.motivo, 'flag_off');
+});
+
+test('piloto: flag default permite gate con plantilla', () => {
+  const gate = puedeIntentarFaceChecador({
+    flag: true,
+    user: { id: 'u1' },
+    plantilla: { embedding: [1, 0, 0] },
+  });
+  assert.equal(gate.ok, true);
 });
 
 test('path A (celular): gate + selfie profile + match → registrar', () => {

@@ -233,7 +233,7 @@ function App() {
   const [valesNavOpts, setValesNavOpts] = useState(null);
   const [valesRetornoModulo, setValesRetornoModulo] = useState(null);
   const [buzonPestana, setBuzonPestana] = useState('pendientes');
-  const [checadorPestana, setChecadorPestana] = useState('precios');
+  const [checadorPestana, setChecadorPestana] = useState('reloj');
   const [productosVistaInicial, setProductosVistaInicial] = useState(null);
   const [productosDestinoTraspaso, setProductosDestinoTraspaso] = useState(null);
   const [productosLineasTraspaso, setProductosLineasTraspaso] = useState(null);
@@ -768,7 +768,8 @@ function App() {
         setBuzonPestana(opts.pestana || (abrePendientes ? 'pendientes' : 'incidencias'));
       }
       if (m === 'Checador') {
-        setChecadorPestana(opts.pestana || 'precios');
+        const p = opts.pestana || 'reloj';
+        setChecadorPestana(p === 'precios' ? 'reloj' : p);
       }
       if (m === 'Productos') {
         setProductosVistaInicial(opts.vista || null);

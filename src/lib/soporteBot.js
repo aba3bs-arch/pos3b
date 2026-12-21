@@ -81,9 +81,9 @@ const GUIAS = [
     tema: 'checador: marcar entrada y salida',
     claves: [
       ['checador', 4], ['checar', 4], ['checada', 4], ['reloj', 4], ['marcar entrada', 6], ['marcar salida', 6], ['entrada', 3], ['salida', 3],
-      ['asistencia', 4], ['checador de precios', 6], ['marcar', 2],
+      ['asistencia', 4], ['checador', 5], ['marcar', 2], ['rostro', 4], ['selfie', 3],
     ],
-    texto: 'Checador → Reloj empleados → escribe el PIN de esta tienda → Continuar → Entrada o Salida (debe decir «Entrada registrada.» o «Salida registrada.»). Fuera de horario pide el PIN de un administrador o gerente → Autorizar. Si eres cubre turno puedes usar el PIN temporal de tu cobertura (sirve para entrada y salida) o el PIN de cubre de la sucursal (nombre + teléfono). En la misma pantalla están Checador de precios (escanea para ver precio y existencias), Resumen días e Historial entradas/salidas.',
+    texto: 'Checador → Reloj empleados → escribe el PIN de esta tienda → Continuar. En el celular, si ya tienes rostro enrolado, verifica con una selfie y luego Entrada o Salida («Entrada registrada.» / «Salida registrada.»). Fuera de horario pide el PIN de un administrador o gerente → Autorizar. Cubre turno: PIN temporal o PIN de cubre de la sucursal (nombre + teléfono). También están Resumen días e Historial. El enrolamiento facial lo hace un admin en Usuarios → Rostro. Para consultar precios usa Productos.',
   },
   {
     id: 'cubre',

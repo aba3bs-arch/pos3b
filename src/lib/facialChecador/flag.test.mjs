@@ -10,9 +10,9 @@ globalThis.localStorage = {
 
 const { facialChecadorHabilitado, LS_FACIAL_CHECADOR } = await import('./flag.js');
 
-test('flag default OFF (producción PIN-only)', () => {
+test('flag piloto default ON', () => {
   mem.clear();
-  assert.equal(facialChecadorHabilitado(), false);
+  assert.equal(facialChecadorHabilitado(), true);
 });
 
 test('flag forzar true / false', () => {
@@ -21,9 +21,9 @@ test('flag forzar true / false', () => {
   assert.equal(facialChecadorHabilitado({ forzar: false }), false);
 });
 
-test('flag override localStorage', () => {
-  mem.set(LS_FACIAL_CHECADOR, '1');
-  assert.equal(facialChecadorHabilitado(), true);
-  mem.set(LS_FACIAL_CHECADOR, 'false');
+test('flag override localStorage off', () => {
+  mem.set(LS_FACIAL_CHECADOR, '0');
   assert.equal(facialChecadorHabilitado(), false);
+  mem.set(LS_FACIAL_CHECADOR, 'true');
+  assert.equal(facialChecadorHabilitado(), true);
 });

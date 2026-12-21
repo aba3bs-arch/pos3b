@@ -3,6 +3,8 @@ import test from 'node:test';
 import {
   puedeIntentarFaceChecador,
   puedeRegistrarTrasFace,
+  mensajeMotivoFaceGate,
+  debeExigirFaceEnChecador,
 } from './gates.js';
 
 test('flag off → no intenta face', () => {
@@ -83,4 +85,36 @@ test('registrar tras face: fallback admin', () => {
 test('registrar tras face: rechazo', () => {
   const r = puedeRegistrarTrasFace({ matchOk: false });
   assert.equal(r.ok, false);
+});
+
+test('mensaje sin_plantilla es claro', () => {
+  assert.match(mensajeMotivoFaceGate('sin_plantilla'), /Usuarios/i);
+});
+
+test('debeExigirFaceEnChecador solo móvil + usuario fijo', () => {
+  assert.equal(
+    debeExigirFaceEnChecador({
+      esMovil: true,
+      flag: true,
+      user: { id: 'u1' },
+    }),
+    true,
+  );
+  assert.equal(
+    debeExigirFaceEnChecador({
+      esMovil: false,
+      flag: true,
+      user: { id: 'u1' },
+    }),
+    false,
+  );
+  assert.equal(
+    debeExigirFaceEnChecador({
+      esMovil: true,
+      flag: true,
+      user: { id: 'u1' },
+      esAdminOCentral: true,
+    }),
+    false,
+  );
 });

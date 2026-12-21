@@ -19,7 +19,6 @@ import {
 import { esFichaAmrAlias } from '../lib/empleadosVisibles.js';
 import { puedeGestionarUsuarios } from '../lib/roles.js';
 import { rangoDesdePreset } from '../lib/consultasInventario.js';
-import CampoCodigo from '../components/CampoCodigo.jsx';
 import InputPin from '../components/InputPin.jsx';
 import FiltroPeriodo from '../components/FiltroPeriodo.jsx';
 import ResumenDiasAsistencia from '../components/ResumenDiasAsistencia.jsx';
@@ -30,11 +29,11 @@ import {
   esPinCubreTurno,
   validarDatosCubreTurno,
 } from '../lib/cubreTurno.js';
-import { registrarConsultaPrecio } from '../lib/proyeccionFaltante.js';
 import { tieneAccionPlanHorario } from '../lib/planHorarioAcciones.js';
 import PlanHorarioCalendario from '../components/PlanHorarioCalendario.jsx';
 import PanelCubreSolicitudes from '../components/PanelCubreSolicitudes.jsx';
 import VisorTutorialModal from '../components/VisorTutorialModal.jsx';
+import CapturaSelfieFacial from '../components/CapturaSelfieFacial.jsx';
 import { TUTORIAL_RELOJ_EMPLEADO } from '../content/tutorialRelojEmpleado.js';
 import { diaMarcaje, estadoMarcajesDia } from '../lib/marcajesDia.js';
 import {
@@ -43,6 +42,17 @@ import {
   etiquetaEstadoBloque,
   HORAS_MARGEN_HISTORIAL,
 } from '../lib/historialChecador.js';
+import { facialChecadorHabilitado } from '../lib/facialChecador/flag.js';
+import {
+  debeExigirFaceEnChecador,
+  mensajeMotivoFaceGate,
+} from '../lib/facialChecador/gates.js';
+import { obtenerPlantillaFacial } from '../lib/facialChecador/plantillas.js';
+import {
+  UMBRAL_MATCH_GRAY32,
+  mejorScoreContraPlantilla,
+} from '../lib/facialChecador/embedding.js';
+import { similitudCoseno, evaluarMatchFacial } from '../lib/facialChecador/match.js';
 
 function fmtHoraMarcaje(iso) {
   return iso
@@ -269,8 +279,11 @@ const PRESETS_HISTORIAL = [
   { id: 'rango', label: 'Rango personalizado' },
 ];
 
-export default function Checador({ inventario, supabase, sucursal, user, sucursalesLista, pestanaInicial = 'precios' }) {
-  const [pestana, setPestana] = useState(() => pestanaInicial || 'precios');
+export default function Checador({ inventario: _inventario, supabase, sucursal, user, sucursalesLista, pestanaInicial = 'reloj' }) {
+  const [pestana, setPestana] = useState(() => {
+    const p = pestanaInicial || 'reloj';
+    return p === 'precios' ? 'reloj' : p;
+  });
   const [reloj, setReloj] = useState(() => new Date());
   const [pinEmpleado, setPinEmpleado] = useState('');
   const [empleado, setEmpleado] = useState(null);
@@ -309,9 +322,15 @@ export default function Checador({ inventario, supabase, sucursal, user, sucursa
   const [buscandoPinManual, setBuscandoPinManual] = useState(false);
   const [tickMarcajes, setTickMarcajes] = useState(0);
 
-  const [codigo, setCodigo] = useState('');
+  /** idle | loading | need_enroll | need_verify | verified | skip */
+  const [faceEstado, setFaceEstado] = useState('idle');
+  const [facePlantilla, setFacePlantilla] = useState(null);
+  const [faceMsg, setFaceMsg] = useState('');
+  const [faceScore, setFaceScore] = useState(null);
 
   const esAdmin = puedeGestionarUsuarios(user?.rol);
+  const facialOn = facialChecadorHabilitado();
+  const esMovilChecador = detectarMobile();
   /** MAIN (central): ve todas las tiendas. En caja de tienda: solo la sucursal anclada. */
   const veTodasTiendas = esCentralAdmin(sucursal);
   const puedePlanHorario = esAdmin || tieneAccionPlanHorario(user?.rol, user?.id);
@@ -326,8 +345,12 @@ export default function Checador({ inventario, supabase, sucursal, user, sucursa
       setPestana('cubre');
       return;
     }
+    if (pestanaInicial === 'precios') {
+      setPestana('reloj');
+      return;
+    }
     if (pestanaInicial === 'plan' && !(puedeGestionarUsuarios(user?.rol) || tieneAccionPlanHorario(user?.rol, user?.id))) {
-      setPestana('precios');
+      setPestana('reloj');
       return;
     }
     setPestana(pestanaInicial);
@@ -335,7 +358,8 @@ export default function Checador({ inventario, supabase, sucursal, user, sucursa
 
   useEffect(() => {
     if (esCtMovil && pestana !== 'cubre') setPestana('cubre');
-    else if (pestana === 'plan' && !puedePlanHorario) setPestana('precios');
+    else if (pestana === 'precios') setPestana('reloj');
+    else if (pestana === 'plan' && !puedePlanHorario) setPestana('reloj');
   }, [pestana, puedePlanHorario, esCtMovil]);
 
   useEffect(() => {
@@ -470,43 +494,95 @@ export default function Checador({ inventario, supabase, sucursal, user, sucursa
     };
   }, [pestana, supabase, empleadoPorPin, rangoHistorial, tickMarcajes]);
 
-  const producto = useMemo(() => {
-    const t = codigo.trim();
-    if (!t) return null;
-    return inventario.find((p) => String(p.id) === t || String(p.id).toLowerCase() === t.toLowerCase()) || null;
-  }, [codigo, inventario]);
+  const resetFaceGate = useCallback(() => {
+    setFaceEstado('idle');
+    setFacePlantilla(null);
+    setFaceMsg('');
+    setFaceScore(null);
+  }, []);
 
   useEffect(() => {
-    if (pestana !== 'precios' || !producto || !sucursal) return undefined;
-    let cancelado = false;
-    const t = setTimeout(() => {
-      if (cancelado) return;
-      void registrarConsultaPrecio(supabase, {
-        sucursal,
-        user,
-        producto_id: producto.id,
-        nombre: producto.nombre,
-        precio: producto.precio,
-        stock: producto.stock,
-      });
-    }, 400);
+    if (!empleado) {
+      resetFaceGate();
+      return undefined;
+    }
+    const exigir = debeExigirFaceEnChecador({
+      esMovil: esMovilChecador,
+      flag: facialOn,
+      user: empleado,
+      esCubre: Boolean(empleado.esCubreTurno),
+      esAdminOCentral: esAdmin || esPersonalCentralAdmin(empleado),
+    });
+    if (!exigir) {
+      setFaceEstado('skip');
+      setFacePlantilla(null);
+      setFaceMsg('');
+      return undefined;
+    }
+    let vivo = true;
+    setFaceEstado('loading');
+    setFaceMsg('');
+    setFaceScore(null);
+    setFacePlantilla(null);
+    (async () => {
+      const res = await obtenerPlantillaFacial(supabase, empleado.id);
+      if (!vivo) return;
+      if (res.sinTabla) {
+        setFaceEstado('need_enroll');
+        setFaceMsg(res.error || mensajeMotivoFaceGate('sin_plantilla'));
+        return;
+      }
+      if (!res.ok) {
+        setFaceEstado('need_enroll');
+        setFaceMsg(res.error || mensajeMotivoFaceGate('sin_plantilla'));
+        return;
+      }
+      if (!res.plantilla?.embedding?.length) {
+        setFaceEstado('need_enroll');
+        setFaceMsg(mensajeMotivoFaceGate('sin_plantilla'));
+        return;
+      }
+      setFacePlantilla(res.plantilla);
+      setFaceEstado('need_verify');
+    })();
     return () => {
-      cancelado = true;
-      clearTimeout(t);
+      vivo = false;
     };
-  }, [pestana, producto?.id, sucursal, supabase, user]);
+  }, [empleado, esMovilChecador, facialOn, esAdmin, supabase, resetFaceGate]);
 
-  const similares = useMemo(() => {
-    const t = codigo.trim().toLowerCase();
-    if (!t || producto) return [];
-    return inventario
-      .filter((p) =>
-        String(p.nombre || '')
-          .toLowerCase()
-          .includes(t),
-      )
-      .slice(0, 8);
-  }, [codigo, inventario, producto]);
+  const verificarSelfieChecador = async ({ embedding, modelo }) => {
+    setFaceMsg('');
+    if (!facePlantilla?.embedding?.length) {
+      setFaceMsg(mensajeMotivoFaceGate('sin_plantilla'));
+      setFaceEstado('need_enroll');
+      return;
+    }
+    const score = mejorScoreContraPlantilla(embedding, facePlantilla, similitudCoseno);
+    const r = evaluarMatchFacial({
+      probe: embedding,
+      plantilla: facePlantilla.embedding,
+      umbral: UMBRAL_MATCH_GRAY32,
+      modeloProbe: modelo,
+      modeloPlantilla: facePlantilla.modelo,
+    });
+    // Preferir mejor score vs extras si está disponible
+    const ok = Number.isFinite(score)
+      ? score >= UMBRAL_MATCH_GRAY32 && (!modelo || !facePlantilla.modelo || modelo === facePlantilla.modelo)
+      : r.ok;
+    const finalScore = Number.isFinite(score) ? score : r.score;
+    setFaceScore(finalScore);
+    if (!ok) {
+      setFaceMsg(mensajeMotivoFaceGate('face_fallido'));
+      setFaceEstado('need_verify');
+      return;
+    }
+    setFaceEstado('verified');
+    setFaceMsg('Rostro verificado.');
+  };
+
+  const faceBloqueaMarcaje = faceEstado === 'loading'
+    || faceEstado === 'need_enroll'
+    || faceEstado === 'need_verify';
 
   const cancelarCubreChecador = () => {
     setPendienteCubreChecador(false);
@@ -897,18 +973,6 @@ export default function Checador({ inventario, supabase, sucursal, user, sucursa
         {!esCtMovil && (
           <button
             type="button"
-            className={pestana === 'precios' ? 'btn btn-primary' : 'btn btn-ghost'}
-            onClick={() => {
-              setPestana('precios');
-              setMsg('');
-            }}
-          >
-            Checador de precios
-          </button>
-        )}
-        {!esCtMovil && (
-          <button
-            type="button"
             className={pestana === 'reloj' ? 'btn btn-primary' : 'btn btn-ghost'}
             onClick={() => {
               setPestana('reloj');
@@ -967,53 +1031,6 @@ export default function Checador({ inventario, supabase, sucursal, user, sucursa
           </button>
         )}
       </div>
-
-      {pestana === 'precios' && (
-        <div className="card" style={{ borderTop: '4px solid var(--brand-gold)' }}>
-          <h3 style={{ margin: '0 0 0.5rem', color: 'var(--brand-blue)' }}>Checador de precios</h3>
-          <p className="muted" style={{ marginTop: 0 }}>
-            Escanea o escribe el código de barras y confirma precio y existencias frente al cliente.
-          </p>
-          <CampoCodigo
-            value={codigo}
-            onChange={(e) => setCodigo(e.target.value)}
-            placeholder="Código de barras…"
-            tituloCamara="Checador de precios"
-            inputStyle={{ fontSize: '1.25rem', padding: '0.85rem 1rem', letterSpacing: '0.06em' }}
-            autoFocus
-          />
-          {producto && (
-            <div style={{ marginTop: '1.25rem', padding: '1.25rem', borderRadius: '12px', background: 'linear-gradient(135deg, rgba(59,105,181,0.08), rgba(200,180,68,0.12))' }}>
-              <div style={{ fontSize: '1.1rem', fontWeight: 700 }}>{producto.nombre}</div>
-              <div className="muted" style={{ marginTop: '0.25rem' }}>
-                Código: {producto.id} · Categoría: {producto.cat}
-              </div>
-              <div style={{ fontSize: '2.25rem', fontWeight: 800, color: 'var(--brand-red)', marginTop: '0.75rem' }}>${Number(producto.precio).toFixed(2)} MXN</div>
-              <div style={{ marginTop: '0.5rem', fontWeight: 600, color: Number(producto.stock) < 5 ? 'var(--brand-red)' : 'var(--brand-green)' }}>Stock: {producto.stock} uds.</div>
-            </div>
-          )}
-          {!producto && similares.length > 0 && (
-            <div style={{ marginTop: '1rem' }}>
-              <div className="muted" style={{ marginBottom: '0.5rem' }}>
-                Coincidencias por nombre
-              </div>
-              {similares.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setCodigo(String(p.id))}
-                  className="btn btn-ghost"
-                  style={{ width: '100%', justifyContent: 'space-between', marginBottom: '0.35rem' }}
-                >
-                  <span>{p.nombre}</span>
-                  <strong>${Number(p.precio).toFixed(2)}</strong>
-                </button>
-              ))}
-            </div>
-          )}
-          {!producto && codigo.trim() && similares.length === 0 && <p style={{ marginTop: '1rem', color: 'var(--brand-red)' }}>Producto no encontrado.</p>}
-        </div>
-      )}
 
       {pestana === 'reloj' && (
         <div className="card" style={{ borderTop: '4px solid var(--brand-blue)' }}>
@@ -1210,11 +1227,61 @@ export default function Checador({ inventario, supabase, sucursal, user, sucursa
               {avisoCobertura && (
                 <p style={{ margin: '0.5rem 0 0', fontSize: '0.82rem', color: 'var(--brand-gold)' }}>{avisoCobertura}</p>
               )}
+
+              {faceEstado === 'loading' && (
+                <p className="muted" style={{ margin: '0.75rem 0 0', fontSize: '0.88rem' }}>
+                  Verificando plantilla facial…
+                </p>
+              )}
+              {faceEstado === 'need_enroll' && (
+                <div
+                  style={{
+                    marginTop: '0.85rem',
+                    padding: '0.75rem',
+                    borderRadius: 10,
+                    background: 'rgba(198,40,40,0.1)',
+                    border: '1px solid rgba(198,40,40,0.35)',
+                  }}
+                >
+                  <strong style={{ color: 'var(--brand-red)' }}>Falta enrolar el rostro</strong>
+                  <p style={{ margin: '0.35rem 0 0', fontSize: '0.85rem' }}>
+                    {faceMsg || mensajeMotivoFaceGate('sin_plantilla')}
+                  </p>
+                  <p className="muted" style={{ margin: '0.35rem 0 0', fontSize: '0.8rem' }}>
+                    En el celular o PC: menú <strong>Usuarios</strong> → botón <strong>Rostro</strong> del empleado (admin).
+                  </p>
+                </div>
+              )}
+              {faceEstado === 'need_verify' && (
+                <div style={{ marginTop: '0.85rem' }}>
+                  <CapturaSelfieFacial
+                    titulo="Verifica tu rostro"
+                    ayuda="Selfie de frente para desbloquear Entrada / Salida."
+                    botonLabel="Verificar selfie"
+                    onCaptura={verificarSelfieChecador}
+                    onCancelar={() => {
+                      setEmpleado(null);
+                      setAvisoCobertura('');
+                      resetFaceGate();
+                    }}
+                  />
+                  {faceMsg && (
+                    <p style={{ margin: '0.5rem 0 0', fontSize: '0.85rem', color: 'var(--brand-red)' }}>{faceMsg}</p>
+                  )}
+                </div>
+              )}
+              {faceEstado === 'verified' && (
+                <p style={{ margin: '0.65rem 0 0', fontSize: '0.85rem', color: 'var(--brand-green, #15803d)' }}>
+                  Rostro verificado
+                  {Number.isFinite(faceScore) ? ` (${(faceScore * 100).toFixed(0)}%)` : ''}. Ya puedes marcar.
+                </p>
+              )}
+
               <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1rem', flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   className="btn btn-success"
-                  disabled={marcando || (!esAdmin && Boolean(estadoHoyEmpleado?.entrada))}
+                  disabled={marcando || faceBloqueaMarcaje || (!esAdmin && Boolean(estadoHoyEmpleado?.entrada))}
                   onClick={() => registrarMarcaje('ENTRADA')}
                   style={{ flex: '1 1 140px' }}
                 >
@@ -1223,7 +1290,7 @@ export default function Checador({ inventario, supabase, sucursal, user, sucursa
                 <button
                   type="button"
                   className="btn btn-gold"
-                  disabled={marcando || (!esAdmin && Boolean(estadoHoyEmpleado?.salida))}
+                  disabled={marcando || faceBloqueaMarcaje || (!esAdmin && Boolean(estadoHoyEmpleado?.salida))}
                   onClick={() => registrarMarcaje('SALIDA')}
                   style={{ flex: '1 1 140px' }}
                 >
