@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import PortalFlotante from './PortalFlotante.jsx';
 import TutorialQuiz from './TutorialQuiz.jsx';
+import TutorialVideo from './TutorialVideo.jsx';
 
 function renderTexto(text) {
   const parts = String(text).split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g);
@@ -40,6 +41,76 @@ export default function VisorTutorialModal({ tutorial, abierto, onCerrar, titulo
   }, [abierto, onCerrar]);
 
   if (!abierto || !tutorial) return null;
+
+  if (tutorial.video) {
+    const seccion = tutorial.secciones?.[0];
+    return (
+      <PortalFlotante>
+        <div
+          className="anuncio-pos-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="visor-tut-titulo"
+          style={{ zIndex: 13000 }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) onCerrar?.();
+          }}
+        >
+          <div
+            className="card"
+            style={{
+              width: 'min(1040px, 96vw)',
+              maxHeight: '92vh',
+              overflow: 'auto',
+              padding: '0.85rem 0.9rem 1.1rem',
+              boxShadow: '0 16px 48px rgba(0,0,0,0.35)',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.75rem', alignItems: 'flex-start' }}>
+              <div>
+                <p className="muted" style={{ margin: 0, fontSize: '0.75rem', fontWeight: 700, letterSpacing: 0.3 }}>
+                  Tutorial
+                </p>
+                <h2 id="visor-tut-titulo" style={{ margin: '0.2rem 0 0', color: 'var(--brand-blue)', fontSize: '1.2rem' }}>
+                  {tutorial.titulo}
+                </h2>
+                {tutorial.resumen ? (
+                  <p className="muted" style={{ margin: '0.35rem 0 0', fontSize: '0.86rem' }}>
+                    {tutorial.resumen}
+                  </p>
+                ) : null}
+              </div>
+              <button type="button" className="btn btn-ghost" onClick={onCerrar} style={{ flexShrink: 0 }}>
+                {tituloAccion}
+              </button>
+            </div>
+            <div style={{ marginTop: '0.75rem' }}>
+              <TutorialVideo
+                src={tutorial.video}
+                poster={tutorial.poster}
+                captions={tutorial.captions}
+              />
+            </div>
+            {seccion ? (
+              <div className="tut-nota" style={{ marginTop: '0.75rem' }}>
+                {(seccion.cuerpo || []).map((linea, i) => (
+                  <p key={i}>{renderTexto(linea)}</p>
+                ))}
+                {(seccion.notas || []).map((n, i) => (
+                  <p key={`n-${i}`}>{renderTexto(n)}</p>
+                ))}
+              </div>
+            ) : null}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '0.85rem' }}>
+              <button type="button" className="btn btn-primary" onClick={onCerrar}>
+                Listo
+              </button>
+            </div>
+          </div>
+        </div>
+      </PortalFlotante>
+    );
+  }
 
   if (tutorial.pagina) {
     return (

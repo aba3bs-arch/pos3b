@@ -54,16 +54,16 @@ const SECCIONES = [
     body: (
       <>
         <p style={{ margin: '0 0 0.5rem' }}>
-          Hay tutoriales con imágenes en el menú <strong>Tutorial</strong>:
+          Hay tutoriales en el menú <strong>Tutorial</strong>:
           {' '}<em>Portal CT</em> (cubre turnos en el celular),
-          {' '}<em>Cómo solicitar un Cubre turno</em> (cajeros) y
+          {' '}<em>Cómo solicitar un Cubre turno</em> (video con letras grandes, para cajeros) y
           {' '}<em>Admin: alta de CT, PIN móvil y PIN temporal</em>.
           {' '}El CT también puede abrir el suyo con <strong>Ver tutorial del portal</strong> dentro de Checador.
         </p>
         <p style={{ margin: '0 0 0.35rem' }}><strong>Solicitar CT (caja / planta)</strong></p>
         <ol style={{ margin: '0 0 0.65rem', paddingLeft: '1.2rem' }}>
-          <li>Plan horario → día de <strong>descanso</strong> → <strong>Pedir CT</strong>.</li>
-          <li>Elige un CT en <strong>verde</strong> y envía la solicitud.</li>
+          <li><strong>Checador → Cubre turnos → Solicitar CT</strong>. También se puede pedir desde Plan horario, en el día de <strong>descanso</strong>.</li>
+          <li>Elige un CT en <strong>verde</strong> y toca <strong>Solicitar CT</strong>. El video del tutorial muestra cada toque.</li>
           <li>Cuando el CT acepta, se genera un <strong>PIN temporal</strong> (solo esa tienda/día).</li>
           <li>Ese PIN aparece en la app del CT en negrita 15px parpadeante desde que acepta hasta el cierre del turno (+60 min).</li>
         </ol>

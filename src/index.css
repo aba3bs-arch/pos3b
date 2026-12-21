@@ -5589,6 +5589,47 @@ table.data th {
   background: var(--surface);
   box-shadow: var(--shadow);
 }
+.tut-root--video {
+  max-width: 1100px;
+}
+.tut-video {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+.tut-video__stage {
+  background: #0f172a;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+.tut-video video {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #0f172a;
+}
+.tut-video__cc {
+  margin: 0;
+  padding: 0.9rem 1rem;
+  border-radius: 12px;
+  background: #0f172a;
+  color: #fff;
+  font-size: clamp(1.45rem, 5.2vw, 2.15rem);
+  font-weight: 800;
+  line-height: 1.25;
+  text-align: center;
+}
+.tut-video__pasos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.tut-video__pasos .btn {
+  min-width: 2.4rem;
+  font-size: 1rem;
+  font-weight: 800;
+}
 .tut-hero {
   border-left: 4px solid #b5a642;
   background: linear-gradient(135deg, #fff 0%, rgba(181, 166, 66, 0.08) 100%);
