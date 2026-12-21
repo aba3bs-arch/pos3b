@@ -1276,6 +1276,17 @@ export default function Checador({ inventario: _inventario, supabase, sucursal, 
                   {Number.isFinite(faceScore) ? ` (${(faceScore * 100).toFixed(0)}%)` : ''}. Ya puedes marcar.
                 </p>
               )}
+              {faceEstado === 'skip' && facialOn && esMovilChecador && esAdmin && (
+                <p className="muted" style={{ margin: '0.65rem 0 0', fontSize: '0.82rem', color: 'var(--brand-gold)' }}>
+                  Sesión administrador: no se exige selfie en el reloj. Para probar el face, entra con PIN de{' '}
+                  <strong>Cajero</strong> en el celular. El enrolamiento sigue en Usuarios → Rostro.
+                </p>
+              )}
+              {faceEstado === 'skip' && facialOn && !esMovilChecador && !empleado?.esCubreTurno && (
+                <p className="muted" style={{ margin: '0.65rem 0 0', fontSize: '0.82rem' }}>
+                  En PC el reloj sigue solo con PIN. La verificación facial aplica en el <strong>celular</strong>.
+                </p>
+              )}
 
               <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1rem', flexWrap: 'wrap' }}>
                 <button
