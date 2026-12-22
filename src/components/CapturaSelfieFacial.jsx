@@ -63,7 +63,17 @@ export default function CapturaSelfieFacial({
         }
         setListo(true);
       } catch (e) {
-        if (vivo) setError(e?.message || 'No se pudo abrir la cámara.');
+        if (!vivo) return;
+        const nombre = String(e?.name || '');
+        if (/NotFound|Overconstrained/i.test(nombre)) {
+          setError('Este equipo no tiene cámara. Marca en el celular de la tienda o conecta una webcam.');
+        } else if (/NotAllowed|Security/i.test(nombre)) {
+          setError('Permiso de cámara denegado. Permite la cámara en el navegador e intenta de nuevo.');
+        } else if (/NotReadable/i.test(nombre)) {
+          setError('La cámara está ocupada por otra aplicación. Ciérrala e intenta de nuevo.');
+        } else {
+          setError(e?.message || 'No se pudo abrir la cámara.');
+        }
       }
     })();
     return () => {

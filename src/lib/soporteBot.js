@@ -83,7 +83,7 @@ const GUIAS = [
       ['checador', 4], ['checar', 4], ['checada', 4], ['reloj', 4], ['marcar entrada', 6], ['marcar salida', 6], ['entrada', 3], ['salida', 3],
       ['asistencia', 4], ['checador', 5], ['marcar', 2], ['rostro', 4], ['selfie', 3],
     ],
-    texto: 'Checador → Reloj empleados → escribe el PIN de esta tienda → Continuar. En el celular, si ya tienes rostro enrolado, verifica con una selfie y luego Entrada o Salida («Entrada registrada.» / «Salida registrada.»). Fuera de horario pide el PIN de un administrador o gerente → Autorizar. Cubre turno: PIN temporal o PIN de cubre de la sucursal (nombre + teléfono). También están Resumen días e Historial. El enrolamiento facial lo hace un admin en Usuarios → Rostro. Para consultar un precio usa Ventas → botón «Checar precios».',
+    texto: 'Checador → Reloj empleados → escribe el PIN de esta tienda → Continuar. Empleados directos: verifica con una selfie (celular de la tienda o webcam de la computadora) y luego Entrada o Salida («Entrada registrada.» / «Salida registrada.»). Fuera de horario pide el PIN de un administrador o gerente → Autorizar. Cubre turno: PIN temporal o PIN de cubre de la sucursal (nombre + teléfono). También están Resumen días e Historial. El rostro lo registra un admin una sola vez en Usuarios → Rostro (puede subir una foto). Para consultar un precio usa Ventas → botón «Checar precios».',
   },
   {
     id: 'cubre',

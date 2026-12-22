@@ -113,17 +113,15 @@ export function mensajeMotivoFaceGate(motivo) {
 }
 
 /**
- * ¿Exigir face en este dispositivo para este empleado?
- * Path A: celular + flag + usuario con id (no cubre / no admin).
+ * ¿Exigir selfie para este empleado? Aplica en celular y en PC (webcam):
+ * flag + usuario fijo con id (no cubre / no admin ni personal central).
  */
 export function debeExigirFaceEnChecador({
-  esMovil,
   flag,
   user,
   esCubre,
   esAdminOCentral,
 } = {}) {
-  if (!esMovil) return false;
   const habilitado = typeof flag === 'boolean' ? flag : facialChecadorHabilitado();
   if (!habilitado) return false;
   if (esAdminOCentral) return false;

@@ -7,10 +7,10 @@ export const RELEASE_AVISO_ACTUAL = {
   id: '2026-12-21-facial-checador',
   titulo: 'Actualización del POS',
   resumen:
-    'Checador en celular con verificación de rostro (selfie). El rostro se registra una vez en Usuarios subiendo una foto.',
+    'Checador con verificación de rostro (selfie) en celular o PC con webcam. El rostro se registra una vez en Usuarios subiendo una foto.',
   cambios: [
     'Usuarios → Rostro: sube 1–3 fotos del empleado (SQL face_plantillas)',
-    'En el celular, tras el PIN, verifica rostro antes de Entrada/Salida',
+    'Tras el PIN, verifica rostro antes de Entrada/Salida (celular o webcam)',
     'Sirve en todas las tiendas: no hay que tomar foto en cada sucursal',
   ],
 };

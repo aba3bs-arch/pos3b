@@ -91,30 +91,9 @@ test('mensaje sin_plantilla es claro', () => {
   assert.match(mensajeMotivoFaceGate('sin_plantilla'), /Usuarios/i);
 });
 
-test('debeExigirFaceEnChecador solo móvil + usuario fijo', () => {
-  assert.equal(
-    debeExigirFaceEnChecador({
-      esMovil: true,
-      flag: true,
-      user: { id: 'u1' },
-    }),
-    true,
-  );
-  assert.equal(
-    debeExigirFaceEnChecador({
-      esMovil: false,
-      flag: true,
-      user: { id: 'u1' },
-    }),
-    false,
-  );
-  assert.equal(
-    debeExigirFaceEnChecador({
-      esMovil: true,
-      flag: true,
-      user: { id: 'u1' },
-      esAdminOCentral: true,
-    }),
-    false,
-  );
+test('debeExigirFaceEnChecador: empleado fijo en celular o PC; no admin ni cubre', () => {
+  assert.equal(debeExigirFaceEnChecador({ flag: true, user: { id: 'u1' } }), true);
+  assert.equal(debeExigirFaceEnChecador({ flag: false, user: { id: 'u1' } }), false);
+  assert.equal(debeExigirFaceEnChecador({ flag: true, user: { id: 'u1' }, esAdminOCentral: true }), false);
+  assert.equal(debeExigirFaceEnChecador({ flag: true, user: { id: null, esCubreTurno: true }, esCubre: true }), false);
 });

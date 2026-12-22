@@ -3,7 +3,7 @@
   "summary": "En Usuarios un admin registra el rostro del empleado subiendo una foto (una sola vez, sirve en todas las tiendas). En el celular, tras el PIN, el reloj pide una selfie antes de Entrada/Salida.",
   "changes": [
     "Usuarios → botón Rostro: sube 1–3 fotos o tómalas con la cámara (requiere SQL face_plantillas)",
-    "Checador en celular: selfie antes de marcar; solo pasa si es la misma persona",
+    "Empleados directos checan con selfie en el celular de la tienda o con webcam en la PC; solo pasa si es la misma persona",
     "Empleados sin rostro registrado ven un aviso claro; admin y cubre turno siguen con PIN"
   ]
 }

@@ -322,7 +322,6 @@ export default function Checador({ supabase, sucursal, user, sucursalesLista, pe
 
   const esAdmin = puedeGestionarUsuarios(user?.rol);
   const facialOn = facialChecadorHabilitado();
-  const esMovilChecador = detectarMobile();
   /** MAIN (central): ve todas las tiendas. En caja de tienda: solo la sucursal anclada. */
   const veTodasTiendas = esCentralAdmin(sucursal);
   const puedePlanHorario = esAdmin || tieneAccionPlanHorario(user?.rol, user?.id);
@@ -493,7 +492,6 @@ export default function Checador({ supabase, sucursal, user, sucursalesLista, pe
       return undefined;
     }
     const exigir = debeExigirFaceEnChecador({
-      esMovil: esMovilChecador,
       flag: facialOn,
       user: empleado,
       esCubre: Boolean(empleado.esCubreTurno),
@@ -538,7 +536,7 @@ export default function Checador({ supabase, sucursal, user, sucursalesLista, pe
     return () => {
       vivo = false;
     };
-  }, [empleado, esMovilChecador, facialOn, esAdmin, supabase, resetFaceGate]);
+  }, [empleado, facialOn, esAdmin, supabase, resetFaceGate]);
 
   const verificarSelfieChecador = async ({ embedding, modelo }) => {
     setFaceMsg('');
@@ -1252,15 +1250,10 @@ export default function Checador({ supabase, sucursal, user, sucursalesLista, pe
                   Rostro verificado. Ya puedes marcar.
                 </p>
               )}
-              {faceEstado === 'skip' && facialOn && esMovilChecador && esAdmin && (
+              {faceEstado === 'skip' && facialOn && esAdmin && (
                 <p className="muted" style={{ margin: '0.65rem 0 0', fontSize: '0.82rem', color: 'var(--brand-gold)' }}>
-                  Sesión administrador: no se exige selfie en el reloj. Para probar el face, entra con PIN de{' '}
-                  <strong>Cajero</strong> en el celular. El enrolamiento sigue en Usuarios → Rostro.
-                </p>
-              )}
-              {faceEstado === 'skip' && facialOn && !esMovilChecador && !empleado?.esCubreTurno && (
-                <p className="muted" style={{ margin: '0.65rem 0 0', fontSize: '0.82rem' }}>
-                  En PC el reloj sigue solo con PIN. La verificación facial aplica en el <strong>celular</strong>.
+                  Sesión administrador: no se exige selfie en el reloj. Para probarla, entra con PIN de{' '}
+                  <strong>Cajero</strong>. El rostro se registra en Usuarios → Rostro.
                 </p>
               )}
 
