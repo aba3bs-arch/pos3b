@@ -67,12 +67,12 @@ export default function ChecadorPreciosModal({ abierto, onClose, inventario, sup
         }}
         inputRef={inputRef}
         placeholder="Código de barras…"
-        tituloCamara="Checar precios"
+        mostrarCamara={false}
       />
       {producto && (
         <div style={{ marginTop: '0.75rem' }}>
           <div style={{ fontWeight: 600 }}>{producto.nombre}</div>
-          <div style={{ color: 'var(--brand-green, #2e7d32)', fontSize: '16px', fontWeight: 700, marginTop: '0.25rem' }}>
+          <div style={{ color: 'var(--brand-green, #2e7d32)', fontSize: '32px', fontWeight: 700, marginTop: '0.25rem' }}>
             ${Number(precioVentaParaCaja(producto) || 0).toFixed(2)} MXN
           </div>
         </div>
