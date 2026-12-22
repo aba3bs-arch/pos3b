@@ -4315,6 +4315,20 @@ table.data th {
   background: rgba(59, 102, 181, 0.08);
 }
 
+.ventas-qty__input {
+  width: 52px;
+  text-align: center;
+  cursor: text;
+  font-family: inherit;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.ventas-qty__input:focus {
+  outline: 2px solid var(--brand-blue);
+  outline-offset: 1px;
+}
+
 .ventas-qty__btn {
   width: 34px;
   height: 34px;
