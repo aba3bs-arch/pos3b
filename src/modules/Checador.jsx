@@ -48,11 +48,7 @@ import {
   mensajeMotivoFaceGate,
 } from '../lib/facialChecador/gates.js';
 import { obtenerPlantillaFacial } from '../lib/facialChecador/plantillas.js';
-import {
-  UMBRAL_MATCH_GRAY32,
-  mejorScoreContraPlantilla,
-} from '../lib/facialChecador/embedding.js';
-import { similitudCoseno, evaluarMatchFacial } from '../lib/facialChecador/match.js';
+import { evaluarMatchPlantilla, plantillaVigente } from '../lib/facialChecador/embedding.js';
 
 function fmtHoraMarcaje(iso) {
   return iso
@@ -279,11 +275,8 @@ const PRESETS_HISTORIAL = [
   { id: 'rango', label: 'Rango personalizado' },
 ];
 
-export default function Checador({ inventario: _inventario, supabase, sucursal, user, sucursalesLista, pestanaInicial = 'reloj' }) {
-  const [pestana, setPestana] = useState(() => {
-    const p = pestanaInicial || 'reloj';
-    return p === 'precios' ? 'reloj' : p;
-  });
+export default function Checador({ supabase, sucursal, user, sucursalesLista, pestanaInicial = 'reloj' }) {
+  const [pestana, setPestana] = useState(() => pestanaInicial || 'reloj');
   const [reloj, setReloj] = useState(() => new Date());
   const [pinEmpleado, setPinEmpleado] = useState('');
   const [empleado, setEmpleado] = useState(null);
@@ -326,7 +319,6 @@ export default function Checador({ inventario: _inventario, supabase, sucursal, 
   const [faceEstado, setFaceEstado] = useState('idle');
   const [facePlantilla, setFacePlantilla] = useState(null);
   const [faceMsg, setFaceMsg] = useState('');
-  const [faceScore, setFaceScore] = useState(null);
 
   const esAdmin = puedeGestionarUsuarios(user?.rol);
   const facialOn = facialChecadorHabilitado();
@@ -345,10 +337,6 @@ export default function Checador({ inventario: _inventario, supabase, sucursal, 
       setPestana('cubre');
       return;
     }
-    if (pestanaInicial === 'precios') {
-      setPestana('reloj');
-      return;
-    }
     if (pestanaInicial === 'plan' && !(puedeGestionarUsuarios(user?.rol) || tieneAccionPlanHorario(user?.rol, user?.id))) {
       setPestana('reloj');
       return;
@@ -358,7 +346,6 @@ export default function Checador({ inventario: _inventario, supabase, sucursal, 
 
   useEffect(() => {
     if (esCtMovil && pestana !== 'cubre') setPestana('cubre');
-    else if (pestana === 'precios') setPestana('reloj');
     else if (pestana === 'plan' && !puedePlanHorario) setPestana('reloj');
   }, [pestana, puedePlanHorario, esCtMovil]);
 
@@ -498,7 +485,6 @@ export default function Checador({ inventario: _inventario, supabase, sucursal, 
     setFaceEstado('idle');
     setFacePlantilla(null);
     setFaceMsg('');
-    setFaceScore(null);
   }, []);
 
   useEffect(() => {
@@ -522,7 +508,6 @@ export default function Checador({ inventario: _inventario, supabase, sucursal, 
     let vivo = true;
     setFaceEstado('loading');
     setFaceMsg('');
-    setFaceScore(null);
     setFacePlantilla(null);
     (async () => {
       const res = await obtenerPlantillaFacial(supabase, empleado.id);
@@ -542,6 +527,11 @@ export default function Checador({ inventario: _inventario, supabase, sucursal, 
         setFaceMsg(mensajeMotivoFaceGate('sin_plantilla'));
         return;
       }
+      if (!plantillaVigente(res.plantilla)) {
+        setFaceEstado('need_enroll');
+        setFaceMsg(mensajeMotivoFaceGate('plantilla_antigua'));
+        return;
+      }
       setFacePlantilla(res.plantilla);
       setFaceEstado('need_verify');
     })();
@@ -557,23 +547,10 @@ export default function Checador({ inventario: _inventario, supabase, sucursal, 
       setFaceEstado('need_enroll');
       return;
     }
-    const score = mejorScoreContraPlantilla(embedding, facePlantilla, similitudCoseno);
-    const r = evaluarMatchFacial({
-      probe: embedding,
-      plantilla: facePlantilla.embedding,
-      umbral: UMBRAL_MATCH_GRAY32,
-      modeloProbe: modelo,
-      modeloPlantilla: facePlantilla.modelo,
-    });
-    // Preferir mejor score vs extras si está disponible
-    const ok = Number.isFinite(score)
-      ? score >= UMBRAL_MATCH_GRAY32 && (!modelo || !facePlantilla.modelo || modelo === facePlantilla.modelo)
-      : r.ok;
-    const finalScore = Number.isFinite(score) ? score : r.score;
-    setFaceScore(finalScore);
-    if (!ok) {
-      setFaceMsg(mensajeMotivoFaceGate('face_fallido'));
-      setFaceEstado('need_verify');
+    const r = evaluarMatchPlantilla({ probe: embedding, modeloProbe: modelo, plantilla: facePlantilla });
+    if (!r.ok) {
+      setFaceMsg(mensajeMotivoFaceGate(r.motivo === 'plantilla_antigua' ? 'plantilla_antigua' : 'face_fallido'));
+      setFaceEstado(r.motivo === 'plantilla_antigua' ? 'need_enroll' : 'need_verify');
       return;
     }
     setFaceEstado('verified');
@@ -1272,8 +1249,7 @@ export default function Checador({ inventario: _inventario, supabase, sucursal, 
               )}
               {faceEstado === 'verified' && (
                 <p style={{ margin: '0.65rem 0 0', fontSize: '0.85rem', color: 'var(--brand-green, #15803d)' }}>
-                  Rostro verificado
-                  {Number.isFinite(faceScore) ? ` (${(faceScore * 100).toFixed(0)}%)` : ''}. Ya puedes marcar.
+                  Rostro verificado. Ya puedes marcar.
                 </p>
               )}
               {faceEstado === 'skip' && facialOn && esMovilChecador && esAdmin && (

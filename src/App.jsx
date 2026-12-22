@@ -768,8 +768,7 @@ function App() {
         setBuzonPestana(opts.pestana || (abrePendientes ? 'pendientes' : 'incidencias'));
       }
       if (m === 'Checador') {
-        const p = opts.pestana || 'reloj';
-        setChecadorPestana(p === 'precios' ? 'reloj' : p);
+        setChecadorPestana(opts.pestana || 'reloj');
       }
       if (m === 'Productos') {
         setProductosVistaInicial(opts.vista || null);
@@ -2011,7 +2010,6 @@ function App() {
           )}
           {vista === 'Checador' && (
             <Checador
-              inventario={inventarioTienda}
               supabase={supabase}
               sucursal={sucursal}
               user={user}

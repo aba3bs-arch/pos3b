@@ -151,7 +151,7 @@ Solo admin crea proveedores. Flujo: pedido → recepción escaneada → stock ac
 
 ## 10. Consultas y reportes
 
-Ventas, movimientos inventario, cortes, CSV, impresión. Checador de precios y reloj.
+Ventas, movimientos inventario, cortes, CSV, impresión. Reloj checador; el checador de precios está en Ventas (botón «Checar precios»).
 
 ---
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { etiquetaMetodoPago, leerMetodosPago, resolverImpresionVentaPorMonto } from '../lib/posConfig.js';
 import { entregarTicketVenta, imprimirVenta } from '../lib/impresion.js';
 import { productoEnVenta, productoEsFavorito, precioVentaParaCaja } from '../lib/productoForm.js';
@@ -12,6 +12,7 @@ import { sonidoEscaneoProducto } from '../lib/sonidosPos.js';
 import ProductoThumb from '../components/ProductoThumb.jsx';
 import PortalFlotante from '../components/PortalFlotante.jsx';
 import DetalleProducto from '../components/DetalleProducto.jsx';
+import ChecadorPreciosModal from '../components/ChecadorPreciosModal.jsx';
 import { productoCoincideBusqueda, productoPorCodigoExacto, pareceCodigoProducto, parseMultiplicadorBusqueda } from '../lib/buscarProductoTexto.js';
 import { registrarRemocionCarrito } from '../lib/proyeccionFaltante.js';
 import { suscribirEscanerRemoto } from '../lib/escanerRemoto.js';
@@ -110,6 +111,8 @@ export default function Ventas({
   const [detalleProductoId, setDetalleProductoId] = useState(null);
   const [avisoEscanerRemoto, setAvisoEscanerRemoto] = useState('');
   const [qtyEditId, setQtyEditId] = useState(null);
+  const [checadorPreciosAbierto, setChecadorPreciosAbierto] = useState(false);
+  const cerrarChecadorPrecios = useCallback(() => setChecadorPreciosAbierto(false), []);
   const scanInputRef = useRef(null);
   const inventarioRef = useRef(inventario);
   const carritoRef = useRef(carrito);
@@ -610,6 +613,9 @@ export default function Ventas({
               <h4>Catálogo por departamento</h4>
               <p className="muted">Elige un departamento o usa favoritos para venta rápida</p>
             </div>
+            <button type="button" className="btn btn-primary ventas-checar-precios" onClick={() => setChecadorPreciosAbierto(true)}>
+              Checar precios
+            </button>
             <div className="ventas-deptos-buscar">
               <Icon name="search" size={15} />
               <input
@@ -758,6 +764,15 @@ export default function Ventas({
         </div>
         </PortalFlotante>
       )}
+
+      <ChecadorPreciosModal
+        abierto={checadorPreciosAbierto}
+        onClose={cerrarChecadorPrecios}
+        inventario={inventario}
+        supabase={supabase}
+        sucursal={sucursal}
+        user={user}
+      />
 
       <aside className="card ventas-ticket">
         <div className="ventas-ticket-scan">

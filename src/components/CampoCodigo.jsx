@@ -22,6 +22,7 @@ export default function CampoCodigo({
   beepAlEnter = false,
   /** Botón cámara: solo ícono (por defecto). */
   camaraSoloIcono = true,
+  mostrarCamara = true,
   labelCamara = 'Escanear con cámara',
   children,
   type = 'text',
@@ -70,6 +71,7 @@ export default function CampoCodigo({
         autoComplete="off"
         data-no-select-on-focus="1"
       />
+      {mostrarCamara && (
       <BotonEscanerCamara
         titulo={tituloCamara}
         label={labelCamara}
@@ -82,6 +84,7 @@ export default function CampoCodigo({
           else onChange?.({ target: { value: c } });
         }}
       />
+      )}
       {children}
     </div>
   );
