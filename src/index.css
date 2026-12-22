@@ -4573,6 +4573,11 @@ table.data th {
   font-size: 0.82rem;
 }
 
+.ventas-checar-precios {
+  align-self: center;
+  white-space: nowrap;
+}
+
 .ventas-deptos-buscar {
   display: flex;
   align-items: center;
