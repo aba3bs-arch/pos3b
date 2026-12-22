@@ -8,11 +8,11 @@ globalThis.localStorage = {
   removeItem: (k) => { mem.delete(k); },
 };
 
-const { DIM_FACE_GRAY32 } = await import('./embedding.js');
-const { guardarPlantillaFacial, obtenerPlantillaFacial, borrarPlantillaFacial } = await import('./plantillas.js');
+const { DIM_FACE_API, MODELO_FACE_API } = await import('./embedding.js');
+const { guardarPlantillaFacial, obtenerPlantillaFacial, borrarPlantillaFacial, mapPlantillasPorUsuarios } = await import('./plantillas.js');
 
 function emb(seed) {
-  const a = new Array(DIM_FACE_GRAY32);
+  const a = new Array(DIM_FACE_API);
   for (let i = 0; i < a.length; i += 1) a[i] = ((i + seed) % 97) / 97;
   return a;
 }
@@ -76,8 +76,8 @@ test('guardar + obtener + borrar plantilla (mock)', async () => {
     enrolledBy: 'admin-1',
   });
   assert.equal(saved.ok, true);
-  assert.equal(saved.plantilla.dim, DIM_FACE_GRAY32);
-  assert.ok(saved.plantilla.embedding.length === DIM_FACE_GRAY32);
+  assert.equal(saved.plantilla.dim, DIM_FACE_API);
+  assert.ok(saved.plantilla.embedding.length === DIM_FACE_API);
 
   const got = await obtenerPlantillaFacial(sb, '11111111-1111-1111-1111-111111111111');
   assert.equal(got.ok, true);
@@ -89,12 +89,28 @@ test('guardar + obtener + borrar plantilla (mock)', async () => {
   assert.equal(after.plantilla, null);
 });
 
-test('guardar exige al menos 2 embeddings', async () => {
+test('guardar acepta 1 foto y rechaza descriptores inválidos', async () => {
   const sb = mockSupabase(new Map());
-  const r = await guardarPlantillaFacial(sb, {
+  const una = await guardarPlantillaFacial(sb, {
     usuarioId: 'u1',
     embeddings: [emb(1)],
     consentimientoAt: new Date().toISOString(),
   });
-  assert.equal(r.ok, false);
+  assert.equal(una.ok, true);
+  assert.equal(una.plantilla.modelo, MODELO_FACE_API);
+  const mala = await guardarPlantillaFacial(sb, {
+    usuarioId: 'u2',
+    embeddings: [new Array(1024).fill(0.1)],
+    consentimientoAt: new Date().toISOString(),
+  });
+  assert.equal(mala.ok, false);
+});
+
+test('mapPlantillasPorUsuarios ignora plantillas del piloto gray32', async () => {
+  const store = new Map([
+    ['a', { usuario_id: 'a', modelo: MODELO_FACE_API }],
+    ['b', { usuario_id: 'b', modelo: 'pos3b-gray32-v1' }],
+  ]);
+  const r = await mapPlantillasPorUsuarios(mockSupabase(store), ['a', 'b']);
+  assert.deepEqual([...r.map.keys()], ['a']);
 });

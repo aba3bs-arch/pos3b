@@ -936,8 +936,8 @@ export default function Usuarios({ supabase, actor, sucursal, sucursalesLista, o
           {' '}Si ya había trabajado aquí, no lo des de alta otra vez: usa <strong>reingreso</strong> abajo.
           {facialOn && (
             <>
-              {' '}Para el checador en celular: en la fila del empleado pulsa <strong>Rostro</strong> y captura 2–3 selfies
-              (ejecuta antes <code>supabase/fix_face_plantillas.sql</code>).
+              {' '}Para el checador en celular: en la fila del empleado pulsa <strong>Rostro</strong> y sube 1 foto de su cara
+              (o tómala con la cámara). Se hace una sola vez y sirve en todas las tiendas.
             </>
           )}
         </p>

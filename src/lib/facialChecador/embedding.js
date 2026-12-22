@@ -1,58 +1,37 @@
 /**
- * Descriptor facial liviano on-device (grayscale 32×32 + L2).
- * Piloto: mismo modelo en enrollment y match. No es FaceNet;
- * se combina con PIN + dispositivo anclado.
+ * Descriptor facial face-api (128-D, distancia euclidiana).
+ * Mismo modelo en enrolamiento y verificación; plantillas de otro modelo
+ * (p. ej. el piloto gray32) se tratan como no enroladas.
  */
 
-export const MODELO_FACE_GRAY32 = 'pos3b-gray32-v1';
-export const SIDE_FACE_GRAY32 = 32;
-export const DIM_FACE_GRAY32 = SIDE_FACE_GRAY32 * SIDE_FACE_GRAY32;
-
-/** Umbral piloto (similitud coseno) para gray32. */
-export const UMBRAL_MATCH_GRAY32 = 0.82;
+export const MODELO_FACE_API = 'faceapi-128-v1';
+export const DIM_FACE_API = 128;
 
 /**
- * L2-normaliza un vector.
- * @param {number[]|Float32Array|Float64Array} v
- * @returns {number[]}
+ * Distancia máxima para aceptar el rostro. face-api sugiere 0.6; usamos 0.5
+ * para que una persona distinta no pase (con fotos reales 0 de 471 pares
+ * distintos quedaron ≤ 0.6).
  */
-export function normalizarL2(v) {
-  const arr = Array.from(v || []).map((x) => Number(x));
-  let n = 0;
-  for (const x of arr) {
-    if (!Number.isFinite(x)) return [];
-    n += x * x;
+export const UMBRAL_DISTANCIA_FACE_API = 0.5;
+
+/**
+ * @param {ArrayLike<number>} a
+ * @param {ArrayLike<number>} b
+ * @returns {number} NaN si inválido
+ */
+export function distanciaEuclidiana(a, b) {
+  if (!a || !b || a.length !== b.length || a.length === 0) return NaN;
+  let s = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    const d = Number(a[i]) - Number(b[i]);
+    if (!Number.isFinite(d)) return NaN;
+    s += d * d;
   }
-  if (n <= 0) return [];
-  const inv = 1 / Math.sqrt(n);
-  return arr.map((x) => x * inv);
+  return Math.sqrt(s);
 }
 
 /**
- * Embedding desde buffer de luminancia (side×side).
- * @param {ArrayLike<number>} pixels 0–255 o 0–1
- * @param {number} [side]
- */
-export function embeddingDesdePixelesGris(pixels, side = SIDE_FACE_GRAY32) {
-  const expect = side * side;
-  if (!pixels || pixels.length !== expect) return null;
-  const raw = new Array(expect);
-  let max = 0;
-  for (let i = 0; i < expect; i += 1) {
-    let x = Number(pixels[i]);
-    if (!Number.isFinite(x)) return null;
-    if (x > 1.5) x /= 255; // 0–255 → 0–1
-    raw[i] = x;
-    if (x > max) max = x;
-  }
-  // Rechazar frame casi negro / vacío
-  if (max < 0.05) return null;
-  const emb = normalizarL2(raw);
-  return emb.length === expect ? emb : null;
-}
-
-/**
- * Promedio de embeddings (misma dim) + L2.
+ * Promedio de descriptores de la misma dimensión.
  * @param {number[][]} list
  */
 export function promedioEmbeddings(list) {
@@ -64,31 +43,48 @@ export function promedioEmbeddings(list) {
   for (const e of rows) {
     for (let i = 0; i < dim; i += 1) acc[i] += Number(e[i]) || 0;
   }
-  const inv = 1 / rows.length;
-  for (let i = 0; i < dim; i += 1) acc[i] *= inv;
-  const out = normalizarL2(acc);
-  return out.length === dim ? out : null;
+  return acc.map((x) => x / rows.length);
 }
 
 /**
- * Mejor score vs plantilla principal y extras.
+ * Menor distancia vs plantilla principal y extras.
  * @param {number[]} probe
  * @param {{ embedding?: number[], embeddings_extra?: number[][] }} plantilla
- * @param {(a: number[], b: number[]) => number} similitudFn
  */
-export function mejorScoreContraPlantilla(probe, plantilla, similitudFn) {
+export function mejorDistanciaContraPlantilla(probe, plantilla) {
   const cands = [];
   if (plantilla?.embedding?.length) cands.push(plantilla.embedding);
-  const extra = plantilla?.embeddings_extra;
-  if (Array.isArray(extra)) {
-    for (const e of extra) {
+  if (Array.isArray(plantilla?.embeddings_extra)) {
+    for (const e of plantilla.embeddings_extra) {
       if (Array.isArray(e) && e.length) cands.push(e);
     }
   }
-  let best = -Infinity;
+  let best = Infinity;
   for (const c of cands) {
-    const s = similitudFn(probe, c);
-    if (Number.isFinite(s) && s > best) best = s;
+    const d = distanciaEuclidiana(probe, c);
+    if (Number.isFinite(d) && d < best) best = d;
   }
-  return Number.isFinite(best) && best > -Infinity ? best : NaN;
+  return Number.isFinite(best) ? best : NaN;
+}
+
+/** ¿La plantilla guardada sirve con el modelo actual? */
+export function plantillaVigente(plantilla) {
+  return Boolean(
+    plantilla?.embedding?.length === DIM_FACE_API
+    && String(plantilla?.modelo || '') === MODELO_FACE_API,
+  );
+}
+
+/**
+ * @param {{ probe: number[], modeloProbe?: string, plantilla: object, umbral?: number }} args
+ * @returns {{ ok: boolean, distancia: number|null, motivo?: string }}
+ */
+export function evaluarMatchPlantilla({ probe, modeloProbe, plantilla, umbral = UMBRAL_DISTANCIA_FACE_API } = {}) {
+  if (!plantillaVigente(plantilla)) return { ok: false, distancia: null, motivo: 'plantilla_antigua' };
+  if (modeloProbe && modeloProbe !== MODELO_FACE_API) return { ok: false, distancia: null, motivo: 'modelo_distinto' };
+  if (!probe || probe.length !== DIM_FACE_API) return { ok: false, distancia: null, motivo: 'sin_embedding' };
+  const distancia = mejorDistanciaContraPlantilla(probe, plantilla);
+  if (!Number.isFinite(distancia)) return { ok: false, distancia: null, motivo: 'score_invalido' };
+  if (distancia > umbral) return { ok: false, distancia, motivo: 'bajo_umbral' };
+  return { ok: true, distancia };
 }

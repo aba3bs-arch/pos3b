@@ -101,6 +101,8 @@ export function mensajeMotivoFaceGate(motivo) {
       return 'Este equipo no está vinculado a tu usuario.';
     case 'sin_plantilla':
       return 'Falta enrolar el rostro. Un administrador debe registrarlo en Usuarios → Rostro.';
+    case 'plantilla_antigua':
+      return 'El rostro se registró con una versión anterior. Un administrador debe registrarlo de nuevo en Usuarios → Rostro.';
     case 'face_fallido':
       return 'No coincidió el rostro. Intenta de nuevo con buena luz, de frente.';
     case 'admin_o_central':

@@ -1,48 +1,49 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  DIM_FACE_GRAY32,
-  SIDE_FACE_GRAY32,
-  embeddingDesdePixelesGris,
+  DIM_FACE_API,
+  MODELO_FACE_API,
+  UMBRAL_DISTANCIA_FACE_API,
+  distanciaEuclidiana,
   promedioEmbeddings,
-  mejorScoreContraPlantilla,
-  normalizarL2,
+  mejorDistanciaContraPlantilla,
+  plantillaVigente,
+  evaluarMatchPlantilla,
 } from './embedding.js';
-import { similitudCoseno } from './match.js';
 
-function ramp(side) {
-  const out = new Array(side * side);
-  for (let i = 0; i < out.length; i += 1) out[i] = (i % 255) + 1;
-  return out;
+function vec(base, delta = 0) {
+  return Array.from({ length: DIM_FACE_API }, (_, i) => Math.sin(i * base) * 0.1 + delta);
 }
 
-test('embeddingDesdePixelesGris normaliza y tiene dim fija', () => {
-  const emb = embeddingDesdePixelesGris(ramp(SIDE_FACE_GRAY32));
-  assert.ok(emb);
-  assert.equal(emb.length, DIM_FACE_GRAY32);
-  const n = Math.sqrt(emb.reduce((s, x) => s + x * x, 0));
-  assert.ok(Math.abs(n - 1) < 1e-6);
+test('distanciaEuclidiana básica', () => {
+  assert.equal(distanciaEuclidiana([0, 0], [3, 4]), 5);
+  assert.ok(Number.isNaN(distanciaEuclidiana([1], [1, 2])));
 });
 
-test('embedding rechaza frame negro', () => {
-  assert.equal(embeddingDesdePixelesGris(new Array(DIM_FACE_GRAY32).fill(0)), null);
+test('promedioEmbeddings promedia por componente', () => {
+  assert.deepEqual(promedioEmbeddings([[0, 2], [2, 4]]), [1, 3]);
+  assert.equal(promedioEmbeddings([[1], [1, 2]]), null);
 });
 
-test('promedioEmbeddings + match consigo mismo', () => {
-  const a = embeddingDesdePixelesGris(ramp(SIDE_FACE_GRAY32));
-  const b = embeddingDesdePixelesGris(ramp(SIDE_FACE_GRAY32).map((x) => Math.min(255, x + 2)));
-  const avg = promedioEmbeddings([a, b]);
-  assert.ok(avg);
-  const score = similitudCoseno(a, avg);
-  assert.ok(score > 0.9);
+test('mejorDistanciaContraPlantilla usa extras', () => {
+  const probe = vec(1);
+  const plantilla = { embedding: vec(2), embeddings_extra: [vec(1)] };
+  assert.equal(mejorDistanciaContraPlantilla(probe, plantilla), 0);
 });
 
-test('mejorScoreContraPlantilla usa extras', () => {
-  const probe = normalizarL2([1, 0, 0, 0]);
-  const plantilla = {
-    embedding: normalizarL2([0, 1, 0, 0]),
-    embeddings_extra: [normalizarL2([1, 0, 0, 0])],
-  };
-  const s = mejorScoreContraPlantilla(probe, plantilla, similitudCoseno);
-  assert.ok(Math.abs(s - 1) < 1e-9);
+test('plantilla gray32 del piloto no es vigente', () => {
+  assert.equal(plantillaVigente({ modelo: 'pos3b-gray32-v1', embedding: new Array(1024).fill(0.03) }), false);
+  assert.equal(plantillaVigente({ modelo: MODELO_FACE_API, embedding: vec(1) }), true);
+});
+
+test('evaluarMatchPlantilla acepta cerca y rechaza lejos', () => {
+  const plantilla = { modelo: MODELO_FACE_API, embedding: vec(1) };
+  assert.equal(evaluarMatchPlantilla({ probe: vec(1, 0.01), modeloProbe: MODELO_FACE_API, plantilla }).ok, true);
+  const lejos = evaluarMatchPlantilla({ probe: vec(1, 0.1), modeloProbe: MODELO_FACE_API, plantilla });
+  assert.equal(lejos.ok, false);
+  assert.ok(lejos.distancia > UMBRAL_DISTANCIA_FACE_API);
+  assert.equal(
+    evaluarMatchPlantilla({ probe: vec(1), plantilla: { modelo: 'pos3b-gray32-v1', embedding: vec(1) } }).motivo,
+    'plantilla_antigua',
+  );
 });

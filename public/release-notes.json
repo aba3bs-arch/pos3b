@@ -1,9 +1,9 @@
 {
-  "title": "Rostro en checador + sin pestaña de precios",
-  "summary": "En Usuarios un admin puede enrolar el rostro del empleado. En el celular, tras el PIN, el reloj pide selfie antes de Entrada/Salida. Se quitó la pestaña Checador de precios (usa Productos).",
+  "title": "Checador: verificación de rostro en el celular",
+  "summary": "En Usuarios un admin registra el rostro del empleado subiendo una foto (una sola vez, sirve en todas las tiendas). En el celular, tras el PIN, el reloj pide una selfie antes de Entrada/Salida.",
   "changes": [
-    "Usuarios → botón Rostro: 2–3 selfies + consentimiento LFPDPPP (requiere SQL face_plantillas)",
-    "Checador móvil: verifica rostro antes de marcar si hay plantilla; si falta, mensaje claro",
-    "Eliminada la pestaña Checador de precios; el módulo abre en Reloj empleados"
+    "Usuarios → botón Rostro: sube 1–3 fotos o tómalas con la cámara (requiere SQL face_plantillas)",
+    "Checador en celular: selfie antes de marcar; solo pasa si es la misma persona",
+    "Empleados sin rostro registrado ven un aviso claro; admin y cubre turno siguen con PIN"
   ]
 }

@@ -7,11 +7,11 @@ export const RELEASE_AVISO_ACTUAL = {
   id: '2026-12-21-facial-checador',
   titulo: 'Actualización del POS',
   resumen:
-    'Checador en celular con verificación facial (selfie) y enrolamiento en Usuarios. Se quitó la pestaña Checador de precios.',
+    'Checador en celular con verificación de rostro (selfie). El rostro se registra una vez en Usuarios subiendo una foto.',
   cambios: [
-    'Usuarios → Rostro: enrola 2–3 selfies con consentimiento (SQL face_plantillas)',
+    'Usuarios → Rostro: sube 1–3 fotos del empleado (SQL face_plantillas)',
     'En el celular, tras el PIN, verifica rostro antes de Entrada/Salida',
-    'Sin pestaña Checador de precios: consulta precios en Productos',
+    'Sirve en todas las tiendas: no hay que tomar foto en cada sucursal',
   ],
 };
 

@@ -4,6 +4,7 @@ import {
   capturarSelfieEmbedding,
   detenerStream,
 } from '../lib/facialChecador/captura.js';
+import { cargarFaceApi } from '../lib/facialChecador/faceApi.js';
 
 /**
  * Vista de cámara frontal + captura de embedding.
@@ -29,6 +30,21 @@ export default function CapturaSelfieFacial({
   const [listo, setListo] = useState(false);
   const [error, setError] = useState('');
   const [capturando, setCapturando] = useState(false);
+  const [modeloListo, setModeloListo] = useState(false);
+
+  useEffect(() => {
+    let vivo = true;
+    cargarFaceApi()
+      .then(() => {
+        if (vivo) setModeloListo(true);
+      })
+      .catch(() => {
+        if (vivo) setError('No se pudo cargar el reconocimiento facial. Revisa la conexión e intenta de nuevo.');
+      });
+    return () => {
+      vivo = false;
+    };
+  }, []);
 
   useEffect(() => {
     let vivo = true;
@@ -125,6 +141,23 @@ export default function CapturaSelfieFacial({
             Abriendo cámara…
           </div>
         )}
+        {listo && !modeloListo && !error && (
+          <div
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              bottom: 0,
+              padding: '0.4rem',
+              textAlign: 'center',
+              background: 'rgba(0,0,0,0.55)',
+              color: '#fff',
+              fontSize: '0.8rem',
+            }}
+          >
+            Cargando reconocimiento facial…
+          </div>
+        )}
       </div>
       {error && (
         <p style={{ margin: 0, color: 'var(--brand-red)', fontSize: '0.88rem' }}>{error}</p>
@@ -133,7 +166,7 @@ export default function CapturaSelfieFacial({
         <button
           type="button"
           className="btn btn-primary"
-          disabled={!listo || capturando || disabled}
+          disabled={!listo || !modeloListo || capturando || disabled}
           onClick={() => void capturar()}
         >
           {capturando ? 'Procesando…' : botonLabel}

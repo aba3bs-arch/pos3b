@@ -2,7 +2,7 @@
  * CRUD de plantillas faciales en Supabase (`face_plantillas`).
  */
 
-import { DIM_FACE_GRAY32, MODELO_FACE_GRAY32, promedioEmbeddings } from './embedding.js';
+import { DIM_FACE_API, MODELO_FACE_API, promedioEmbeddings } from './embedding.js';
 
 export const AVISO_FALTA_FACE_PLANTILLAS =
   'Ejecuta supabase/fix_face_plantillas.sql en Supabase para habilitar el enrolamiento facial.';
@@ -48,7 +48,7 @@ function filaAPlantilla(row) {
   }
   return {
     usuario_id: row.usuario_id,
-    modelo: row.modelo || MODELO_FACE_GRAY32,
+    modelo: row.modelo || '',
     dim: Number(row.dim) || embedding.length,
     embedding,
     embeddings_extra: Array.isArray(extras) ? extras : [],
@@ -81,7 +81,7 @@ export async function obtenerPlantillaFacial(supabase, usuarioId) {
 }
 
 /**
- * Guarda / reemplaza plantilla a partir de 2–3 embeddings capturados.
+ * Guarda / reemplaza plantilla a partir de 1–3 descriptores (selfies o fotos).
  * @param {import('@supabase/supabase-js').SupabaseClient} supabase
  * @param {{
  *   usuarioId: string,
@@ -98,18 +98,18 @@ export async function guardarPlantillaFacial(supabase, {
   previewDataUrl,
   consentimientoAt,
   enrolledBy = null,
-  modelo = MODELO_FACE_GRAY32,
+  modelo = MODELO_FACE_API,
 } = {}) {
   const uid = String(usuarioId || '').trim();
   if (!supabase || !uid) return { ok: false, error: 'Datos incompletos.' };
-  const list = (embeddings || []).filter((e) => Array.isArray(e) && e.length === DIM_FACE_GRAY32);
-  if (list.length < 2) {
-    return { ok: false, error: 'Se necesitan al menos 2 selfies válidas.' };
+  const list = (embeddings || []).filter((e) => Array.isArray(e) && e.length === DIM_FACE_API);
+  if (!list.length) {
+    return { ok: false, error: 'Se necesita al menos 1 foto válida del rostro.' };
   }
   if (list.length > 3) list.length = 3;
 
   const primary = promedioEmbeddings(list);
-  if (!primary) return { ok: false, error: 'No se pudo combinar las selfies.' };
+  if (!primary) return { ok: false, error: 'No se pudieron combinar las fotos.' };
 
   const extras = list.map((e) => [...e]);
   const now = new Date().toISOString();
@@ -119,8 +119,8 @@ export async function guardarPlantillaFacial(supabase, {
 
   const row = {
     usuario_id: uid,
-    modelo: String(modelo || MODELO_FACE_GRAY32),
-    dim: DIM_FACE_GRAY32,
+    modelo: String(modelo || MODELO_FACE_API),
+    dim: DIM_FACE_API,
     embedding: primary,
     embeddings_extra: extras,
     preview_data_url: previewDataUrl && String(previewDataUrl).startsWith('data:image/')
@@ -171,7 +171,7 @@ export async function mapPlantillasPorUsuarios(supabase, usuarioIds = []) {
   if (!supabase || !ids.length) return { ok: true, map: new Map() };
   const { data, error } = await supabase
     .from('face_plantillas')
-    .select('usuario_id, enrolled_at, preview_data_url')
+    .select('usuario_id, modelo, enrolled_at, preview_data_url')
     .in('usuario_id', ids);
   if (error) {
     if (faltaTabla(error)) return { ok: false, map: new Map(), error: AVISO_FALTA_FACE_PLANTILLAS, sinTabla: true };
@@ -179,6 +179,7 @@ export async function mapPlantillasPorUsuarios(supabase, usuarioIds = []) {
   }
   const map = new Map();
   for (const r of data || []) {
+    if (r.modelo !== MODELO_FACE_API) continue;
     map.set(String(r.usuario_id), {
       enrolled_at: r.enrolled_at,
       preview_data_url: r.preview_data_url || null,

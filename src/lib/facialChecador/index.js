@@ -10,15 +10,16 @@ export {
   evaluarMatchFacial,
 } from './match.js';
 export {
-  MODELO_FACE_GRAY32,
-  DIM_FACE_GRAY32,
-  SIDE_FACE_GRAY32,
-  UMBRAL_MATCH_GRAY32,
-  normalizarL2,
-  embeddingDesdePixelesGris,
+  MODELO_FACE_API,
+  DIM_FACE_API,
+  UMBRAL_DISTANCIA_FACE_API,
+  distanciaEuclidiana,
   promedioEmbeddings,
-  mejorScoreContraPlantilla,
+  mejorDistanciaContraPlantilla,
+  plantillaVigente,
+  evaluarMatchPlantilla,
 } from './embedding.js';
+export { cargarFaceApi, descriptorDesdeFuente, descriptorDesdeArchivo } from './faceApi.js';
 export {
   camaraSelfieDisponible,
   perfilCamaraSelfie,
@@ -27,9 +28,6 @@ export {
 export {
   abrirStreamSelfie,
   detenerStream,
-  frameVideoACanvas,
-  detectarCajaRostro,
-  embeddingDesdeCanvas,
   capturarSelfieEmbedding,
 } from './captura.js';
 export {
