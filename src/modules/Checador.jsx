@@ -19,7 +19,6 @@ import {
 import { esFichaAmrAlias } from '../lib/empleadosVisibles.js';
 import { puedeGestionarUsuarios } from '../lib/roles.js';
 import { rangoDesdePreset } from '../lib/consultasInventario.js';
-import CampoCodigo from '../components/CampoCodigo.jsx';
 import InputPin from '../components/InputPin.jsx';
 import FiltroPeriodo from '../components/FiltroPeriodo.jsx';
 import ResumenDiasAsistencia from '../components/ResumenDiasAsistencia.jsx';
@@ -30,7 +29,6 @@ import {
   esPinCubreTurno,
   validarDatosCubreTurno,
 } from '../lib/cubreTurno.js';
-import { registrarConsultaPrecio } from '../lib/proyeccionFaltante.js';
 import { tieneAccionPlanHorario } from '../lib/planHorarioAcciones.js';
 import PlanHorarioCalendario from '../components/PlanHorarioCalendario.jsx';
 import PanelCubreSolicitudes from '../components/PanelCubreSolicitudes.jsx';
@@ -269,8 +267,8 @@ const PRESETS_HISTORIAL = [
   { id: 'rango', label: 'Rango personalizado' },
 ];
 
-export default function Checador({ inventario, supabase, sucursal, user, sucursalesLista, pestanaInicial = 'precios' }) {
-  const [pestana, setPestana] = useState(() => pestanaInicial || 'precios');
+export default function Checador({ supabase, sucursal, user, sucursalesLista, pestanaInicial = 'reloj' }) {
+  const [pestana, setPestana] = useState(() => pestanaInicial || 'reloj');
   const [reloj, setReloj] = useState(() => new Date());
   const [pinEmpleado, setPinEmpleado] = useState('');
   const [empleado, setEmpleado] = useState(null);
@@ -309,8 +307,6 @@ export default function Checador({ inventario, supabase, sucursal, user, sucursa
   const [buscandoPinManual, setBuscandoPinManual] = useState(false);
   const [tickMarcajes, setTickMarcajes] = useState(0);
 
-  const [codigo, setCodigo] = useState('');
-
   const esAdmin = puedeGestionarUsuarios(user?.rol);
   /** MAIN (central): ve todas las tiendas. En caja de tienda: solo la sucursal anclada. */
   const veTodasTiendas = esCentralAdmin(sucursal);
@@ -327,7 +323,7 @@ export default function Checador({ inventario, supabase, sucursal, user, sucursa
       return;
     }
     if (pestanaInicial === 'plan' && !(puedeGestionarUsuarios(user?.rol) || tieneAccionPlanHorario(user?.rol, user?.id))) {
-      setPestana('precios');
+      setPestana('reloj');
       return;
     }
     setPestana(pestanaInicial);
@@ -335,7 +331,7 @@ export default function Checador({ inventario, supabase, sucursal, user, sucursa
 
   useEffect(() => {
     if (esCtMovil && pestana !== 'cubre') setPestana('cubre');
-    else if (pestana === 'plan' && !puedePlanHorario) setPestana('precios');
+    else if (pestana === 'plan' && !puedePlanHorario) setPestana('reloj');
   }, [pestana, puedePlanHorario, esCtMovil]);
 
   useEffect(() => {
@@ -469,44 +465,6 @@ export default function Checador({ inventario, supabase, sucursal, user, sucursa
       vivo = false;
     };
   }, [pestana, supabase, empleadoPorPin, rangoHistorial, tickMarcajes]);
-
-  const producto = useMemo(() => {
-    const t = codigo.trim();
-    if (!t) return null;
-    return inventario.find((p) => String(p.id) === t || String(p.id).toLowerCase() === t.toLowerCase()) || null;
-  }, [codigo, inventario]);
-
-  useEffect(() => {
-    if (pestana !== 'precios' || !producto || !sucursal) return undefined;
-    let cancelado = false;
-    const t = setTimeout(() => {
-      if (cancelado) return;
-      void registrarConsultaPrecio(supabase, {
-        sucursal,
-        user,
-        producto_id: producto.id,
-        nombre: producto.nombre,
-        precio: producto.precio,
-        stock: producto.stock,
-      });
-    }, 400);
-    return () => {
-      cancelado = true;
-      clearTimeout(t);
-    };
-  }, [pestana, producto?.id, sucursal, supabase, user]);
-
-  const similares = useMemo(() => {
-    const t = codigo.trim().toLowerCase();
-    if (!t || producto) return [];
-    return inventario
-      .filter((p) =>
-        String(p.nombre || '')
-          .toLowerCase()
-          .includes(t),
-      )
-      .slice(0, 8);
-  }, [codigo, inventario, producto]);
 
   const cancelarCubreChecador = () => {
     setPendienteCubreChecador(false);
@@ -897,18 +855,6 @@ export default function Checador({ inventario, supabase, sucursal, user, sucursa
         {!esCtMovil && (
           <button
             type="button"
-            className={pestana === 'precios' ? 'btn btn-primary' : 'btn btn-ghost'}
-            onClick={() => {
-              setPestana('precios');
-              setMsg('');
-            }}
-          >
-            Checador de precios
-          </button>
-        )}
-        {!esCtMovil && (
-          <button
-            type="button"
             className={pestana === 'reloj' ? 'btn btn-primary' : 'btn btn-ghost'}
             onClick={() => {
               setPestana('reloj');
@@ -967,53 +913,6 @@ export default function Checador({ inventario, supabase, sucursal, user, sucursa
           </button>
         )}
       </div>
-
-      {pestana === 'precios' && (
-        <div className="card" style={{ borderTop: '4px solid var(--brand-gold)' }}>
-          <h3 style={{ margin: '0 0 0.5rem', color: 'var(--brand-blue)' }}>Checador de precios</h3>
-          <p className="muted" style={{ marginTop: 0 }}>
-            Escanea o escribe el código de barras y confirma precio y existencias frente al cliente.
-          </p>
-          <CampoCodigo
-            value={codigo}
-            onChange={(e) => setCodigo(e.target.value)}
-            placeholder="Código de barras…"
-            tituloCamara="Checador de precios"
-            inputStyle={{ fontSize: '1.25rem', padding: '0.85rem 1rem', letterSpacing: '0.06em' }}
-            autoFocus
-          />
-          {producto && (
-            <div style={{ marginTop: '1.25rem', padding: '1.25rem', borderRadius: '12px', background: 'linear-gradient(135deg, rgba(59,105,181,0.08), rgba(200,180,68,0.12))' }}>
-              <div style={{ fontSize: '1.1rem', fontWeight: 700 }}>{producto.nombre}</div>
-              <div className="muted" style={{ marginTop: '0.25rem' }}>
-                Código: {producto.id} · Categoría: {producto.cat}
-              </div>
-              <div style={{ fontSize: '2.25rem', fontWeight: 800, color: 'var(--brand-red)', marginTop: '0.75rem' }}>${Number(producto.precio).toFixed(2)} MXN</div>
-              <div style={{ marginTop: '0.5rem', fontWeight: 600, color: Number(producto.stock) < 5 ? 'var(--brand-red)' : 'var(--brand-green)' }}>Stock: {producto.stock} uds.</div>
-            </div>
-          )}
-          {!producto && similares.length > 0 && (
-            <div style={{ marginTop: '1rem' }}>
-              <div className="muted" style={{ marginBottom: '0.5rem' }}>
-                Coincidencias por nombre
-              </div>
-              {similares.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setCodigo(String(p.id))}
-                  className="btn btn-ghost"
-                  style={{ width: '100%', justifyContent: 'space-between', marginBottom: '0.35rem' }}
-                >
-                  <span>{p.nombre}</span>
-                  <strong>${Number(p.precio).toFixed(2)}</strong>
-                </button>
-              ))}
-            </div>
-          )}
-          {!producto && codigo.trim() && similares.length === 0 && <p style={{ marginTop: '1rem', color: 'var(--brand-red)' }}>Producto no encontrado.</p>}
-        </div>
-      )}
 
       {pestana === 'reloj' && (
         <div className="card" style={{ borderTop: '4px solid var(--brand-blue)' }}>
