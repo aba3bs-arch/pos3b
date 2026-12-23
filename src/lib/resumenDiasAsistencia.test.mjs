@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { mapaBloqueosManualesBono } from './bonosBloqueos.js'
 import { setClavesDescansosAutorizados } from './descansosAutorizados.js'
 import {
   BONO_FALTAS_ARRANQUE,
@@ -975,6 +976,58 @@ assert.equal(
   assert.ok(faltaNueva, 'una falta posterior a la reactivación vuelve a bloquear')
   assert.equal(faltaNueva.faltaYmd, '2026-11-27')
   assert.equal(faltaNueva.vuelveBonoYmd, '2026-12-04')
+
+  // Bloqueo manual: sin bono N días aunque no haya faltas.
+  const sinFaltas = { ...base, marcajes: checadas(laborables('2026-11-09', '2026-11-26')) }
+  assert.equal(
+    listarBloqueosBonoPorFalta(sinFaltas).find((b) => b.nombre === 'Sandra Martinez'),
+    undefined,
+  )
+  const manual7 = listarBloqueosBonoPorFalta({
+    ...sinFaltas,
+    bloqueosManualesPorUsuario: mapaBloqueosManualesBono([
+      { id: 'b1', usuario_id: 'sandra-1', sucursal_id: '3B6', desde_ymd: '2026-11-25', dias: 7 },
+    ]),
+  }).find((b) => b.nombre === 'Sandra Martinez')
+  assert.ok(manual7, 'bloqueo manual quita el bono sin faltas')
+  assert.equal(manual7.faltasCount, 0)
+  assert.equal(manual7.vuelveBonoYmd, '2026-12-02')
+  assert.equal(manual7.sinBonoHasta, '2026-12-01')
+  assert.equal(manual7.bloqueoManual.dias, 7)
+
+  const manual3 = listarBloqueosBonoPorFalta({
+    ...sinFaltas,
+    bloqueosManualesPorUsuario: mapaBloqueosManualesBono([
+      { usuario_id: 'sandra-1', sucursal_id: '3B6', desde_ymd: '2026-11-25', dias: 3 },
+    ]),
+  }).find((b) => b.nombre === 'Sandra Martinez')
+  assert.equal(manual3.vuelveBonoYmd, '2026-11-28', 'los días del bloqueo son configurables')
+
+  const manualVencido = listarBloqueosBonoPorFalta({
+    ...sinFaltas,
+    bloqueosManualesPorUsuario: mapaBloqueosManualesBono([
+      { usuario_id: 'sandra-1', sucursal_id: '3B6', desde_ymd: '2026-11-20', dias: 7 },
+    ]),
+  }).find((b) => b.nombre === 'Sandra Martinez')
+  assert.equal(manualVencido, undefined, 'el bloqueo termina tras sus días')
+
+  const manualReactivado = listarBloqueosBonoPorFalta({
+    ...sinFaltas,
+    reactivacionesPorUsuario: { 'sandra-1': { vuelveYmd: '2026-11-27' } },
+    bloqueosManualesPorUsuario: mapaBloqueosManualesBono([
+      { usuario_id: 'sandra-1', sucursal_id: '3B6', desde_ymd: '2026-11-25', dias: 7 },
+    ]),
+  }).find((b) => b.nombre === 'Sandra Martinez')
+  assert.equal(manualReactivado, undefined, 'reactivar después del inicio anula el bloqueo')
+
+  const manualMasLargo = listarBloqueosBonoPorFalta({
+    ...base,
+    bloqueosManualesPorUsuario: mapaBloqueosManualesBono([
+      { usuario_id: 'sandra-1', sucursal_id: '3B6', desde_ymd: '2026-11-26', dias: 14 },
+    ]),
+  }).find((b) => b.nombre === 'Sandra Martinez')
+  assert.equal(manualMasLargo.faltaYmd, '2026-11-23')
+  assert.equal(manualMasLargo.vuelveBonoYmd, '2026-12-10', 'manda el bloqueo que termina más tarde')
 }
 
 console.log('resumenDiasAsistencia.test.mjs ok')
