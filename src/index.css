@@ -1066,6 +1066,13 @@ table.data th {
   background: #fff;
 }
 
+.anuncio-pos-enlace {
+  color: var(--brand-blue, #1d4ed8);
+  text-decoration: underline;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 480px) {
   .anuncio-pos-img {
     max-width: 100%;

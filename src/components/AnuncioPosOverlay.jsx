@@ -3,6 +3,7 @@ import {
   EVENTO_ANUNCIOS,
   marcarAnuncioVisto,
   obtenerAnuncioParaMostrar,
+  partirTextoConEnlaces,
   tamanoVentanaAnuncio,
 } from '../lib/anunciosPos.js';
 import PortalFlotante from './PortalFlotante.jsx';
@@ -59,7 +60,21 @@ export default function AnuncioPosOverlay({ supabase, onIrVentas }) {
           className="anuncio-pos-cuerpo"
           style={{ whiteSpace: 'pre-wrap', lineHeight: 1.55, marginTop: '0.75rem' }}
         >
-          {anuncio.descripcion}
+          {partirTextoConEnlaces(anuncio.descripcion).map((t, i) => (
+            t.tipo === 'enlace' ? (
+              <a
+                key={i}
+                href={t.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="anuncio-pos-enlace"
+              >
+                {t.valor}
+              </a>
+            ) : (
+              <React.Fragment key={i}>{t.valor}</React.Fragment>
+            )
+          ))}
         </div>
         {anuncio.expira_at && (
           <p className="muted" style={{ fontSize: '0.78rem', margin: '0.75rem 0 0' }}>
