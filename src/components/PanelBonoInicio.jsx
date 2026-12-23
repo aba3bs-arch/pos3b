@@ -23,6 +23,7 @@ import { resolverTipoEmpleado } from '../lib/empleadosVisibles.js';
 import { usuarioEstaActivo } from '../lib/usuariosAuth.js';
 import PanelAutorizarDescanso from './PanelAutorizarDescanso.jsx';
 import PanelReactivarBono, { FilaReactivarBono } from './PanelReactivarBono.jsx';
+import PanelBloquearBono from './PanelBloquearBono.jsx';
 
 function fmtMoney(n) {
   return `$${(Number(n) || 0).toLocaleString('es-MX', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
@@ -70,6 +71,7 @@ export default function PanelBonoInicio({
   const [bloqueosFalta, setBloqueosFalta] = useState([]);
   const [avisoDescansos, setAvisoDescansos] = useState('');
   const [avisoReactivaciones, setAvisoReactivaciones] = useState('');
+  const [avisoBloqueos, setAvisoBloqueos] = useState('');
   const [usuarios, setUsuarios] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [montoInput, setMontoInput] = useState('');
@@ -96,6 +98,7 @@ export default function PanelBonoInicio({
       setBloqueosFalta(bloq?.data || []);
       setAvisoDescansos(bloq?.avisoDescansos || '');
       setAvisoReactivaciones(bloq?.avisoReactivaciones || '');
+      setAvisoBloqueos(bloq?.avisoBloqueos || '');
       setUsuarios(uRes?.data || []);
       let retardos = {};
       if (res?.ok) {
@@ -133,6 +136,14 @@ export default function PanelBonoInicio({
       clearInterval(t);
     };
   }, [supabase, sucursal, inventario]);
+
+  const recargarBloqueos = async () => {
+    const bloq = await cargarBloqueosBonoPorFalta(supabase, { sucursalId: sucursal });
+    setBloqueosFalta(bloq?.data || []);
+    setAvisoDescansos(bloq?.avisoDescansos || '');
+    setAvisoReactivaciones(bloq?.avisoReactivaciones || '');
+    setAvisoBloqueos(bloq?.avisoBloqueos || '');
+  };
 
   const montoCalc = useMemo(() => {
     const manual = parseMontoInput(montoInput);
@@ -394,13 +405,17 @@ export default function PanelBonoInicio({
           (Checador → Plan) o descanso autorizado no es falta.
           Se respetan las faltas de los {DIAS_BLOQUEO_BONO_POR_FALTA} días anteriores al 15/11. Las más viejas no cuentan.
           Quien falte queda sin bono {DIAS_BLOQUEO_BONO_POR_FALTA} días desde ese día, si no vuelve a faltar.
-          Administrador o gerente puede reactivar (o corregir la fecha) a cualquier empleado directo.
+          Administrador o gerente puede reactivar (o corregir la fecha) a cualquier empleado directo,
+          o bloquearle el bono los días que indique.
         </p>
         {avisoDescansos ? (
           <p style={{ margin: '0 0 0.45rem', fontSize: '0.74rem', color: '#b45309' }}>{avisoDescansos}</p>
         ) : null}
         {avisoReactivaciones ? (
           <p style={{ margin: '0 0 0.45rem', fontSize: '0.74rem', color: '#b45309' }}>{avisoReactivaciones}</p>
+        ) : null}
+        {avisoBloqueos ? (
+          <p style={{ margin: '0 0 0.45rem', fontSize: '0.74rem', color: '#b45309' }}>{avisoBloqueos}</p>
         ) : null}
         {bloqueosFalta.length === 0 ? (
           <p className="muted" style={{ margin: 0, fontSize: '0.8rem' }}>
@@ -428,9 +443,16 @@ export default function PanelBonoInicio({
                   <span className="muted" style={{ marginLeft: 6 }}>
                     {b.faltasCount > 1
                       ? `${b.faltasCount} faltas (${fmtDia(b.primeraFaltaYmd)} → ${fmtDia(b.faltaYmd)})`
-                      : `falta ${fmtDia(b.faltaYmd)}`}
+                      : b.faltasCount === 1 ? `falta ${fmtDia(b.faltaYmd)}` : null}
                     {b.diasAcumuladosExtra > 0 ? (
                       <span> · +{b.diasAcumuladosExtra}d acumulados</span>
+                    ) : null}
+                    {b.bloqueoManual ? (
+                      <span>
+                        {b.faltasCount > 0 ? ' · ' : ''}
+                        bloqueado {b.bloqueoManual.dias}d desde {fmtDia(b.bloqueoManual.desdeYmd)}
+                        {b.bloqueoManual.motivo ? ` (${b.bloqueoManual.motivo})` : ''}
+                      </span>
                     ) : null}
                   </span>
                 </span>
@@ -446,12 +468,7 @@ export default function PanelBonoInicio({
                     user={user}
                     bloqueo={b}
                     usuarios={usuarios}
-                    onHecho={async () => {
-                      const bloq = await cargarBloqueosBonoPorFalta(supabase, { sucursalId: sucursal });
-                      setBloqueosFalta(bloq?.data || []);
-                      setAvisoDescansos(bloq?.avisoDescansos || '');
-                      setAvisoReactivaciones(bloq?.avisoReactivaciones || '');
-                    }}
+                    onHecho={recargarBloqueos}
                   />
                 </span>
               </li>
@@ -465,12 +482,7 @@ export default function PanelBonoInicio({
         sucursal={sucursal}
         user={user}
         usuarios={usuarios}
-        onCambio={async () => {
-          const bloq = await cargarBloqueosBonoPorFalta(supabase, { sucursalId: sucursal });
-          setBloqueosFalta(bloq?.data || []);
-          setAvisoDescansos(bloq?.avisoDescansos || '');
-          setAvisoReactivaciones(bloq?.avisoReactivaciones || '');
-        }}
+        onCambio={recargarBloqueos}
       />
 
       <PanelReactivarBono
@@ -478,12 +490,15 @@ export default function PanelBonoInicio({
         sucursal={sucursal}
         user={user}
         usuarios={usuarios}
-        onCambio={async () => {
-          const bloq = await cargarBloqueosBonoPorFalta(supabase, { sucursalId: sucursal });
-          setBloqueosFalta(bloq?.data || []);
-          setAvisoDescansos(bloq?.avisoDescansos || '');
-          setAvisoReactivaciones(bloq?.avisoReactivaciones || '');
-        }}
+        onCambio={recargarBloqueos}
+      />
+
+      <PanelBloquearBono
+        supabase={supabase}
+        sucursal={sucursal}
+        user={user}
+        usuarios={usuarios}
+        onCambio={recargarBloqueos}
       />
 
       <ul style={{ margin: '0.75rem 0 0', padding: 0, listStyle: 'none', display: 'grid', gap: '0.35rem' }}>

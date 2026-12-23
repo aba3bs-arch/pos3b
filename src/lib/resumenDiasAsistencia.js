@@ -11,6 +11,11 @@
 
 import { esAlmacenCentral, normalizarCodigoTienda } from '../constants/sucursales.js'
 import {
+  bloqueoManualVigente,
+  listarBonosBloqueos,
+  mapaBloqueosManualesBono,
+} from './bonosBloqueos.js'
+import {
   faltasTrasReactivacion,
   listarBonosReactivaciones,
   mapaReactivacionesBono,
@@ -676,9 +681,12 @@ export function diaLaborableParaBono(user, ymd, ctx = {}) {
  * - `reactivacionesPorUsuario`: mapa usuarioId → { vuelveYmd }. Las faltas
  *   anteriores a esa fecha no bloquean si hoy ya llegó; si la fecha es futura
  *   se muestra como fecha de regreso (corregir el ban).
+ * - `bloqueosManualesPorUsuario`: mapa usuarioId → [{ desdeYmd, vuelveYmd }].
+ *   Sin bono en ese rango aunque no haya faltas; si termina después del ban
+ *   por faltas, manda su fecha de regreso.
  * - El día de `ahora` no cierra falta: aún pueden checar.
  *
- * @param {{ plan?: object, descansosAutorizados?: Array|Set<string>, faltasDesde?: string, reactivacionesPorUsuario?: object }} [opts]
+ * @param {{ plan?: object, descansosAutorizados?: Array|Set<string>, faltasDesde?: string, reactivacionesPorUsuario?: object, bloqueosManualesPorUsuario?: object }} [opts]
  */
 export function listarBloqueosBonoPorFalta({
   usuarios = [],
@@ -690,6 +698,7 @@ export function listarBloqueosBonoPorFalta({
   descansosAutorizados = null,
   faltasDesde = '',
   reactivacionesPorUsuario = {},
+  bloqueosManualesPorUsuario = {},
 } = {}) {
   const suc = normalizarCodigoTienda(sucursalId)
   const hoy = ymdLocal(ahora)
@@ -755,6 +764,23 @@ export function listarBloqueosBonoPorFalta({
         diasRestantes: diasInclusiveEntre(hoy, sinBonoHasta),
       }
     }
+    const manual = bloqueoManualVigente(
+      bloqueosManualesPorUsuario?.[uid] || bloqueosManualesPorUsuario?.[`id:${uid}`] || [],
+      { hoy, reactivacionVuelveYmd: vuelveOverride },
+    )
+    if (manual && (!susp || manual.vuelveYmd > susp.vuelveBonoYmd)) {
+      const sinBonoHasta = sumarDiasYmd(manual.vuelveYmd, -1)
+      susp = {
+        faltaYmd: susp?.faltaYmd || manual.desdeYmd,
+        primeraFaltaYmd: susp?.primeraFaltaYmd || manual.desdeYmd,
+        faltasYmd: susp?.faltasYmd || [],
+        faltasCount: susp?.faltasCount || 0,
+        diasAcumuladosExtra: susp?.diasAcumuladosExtra || 0,
+        sinBonoHasta,
+        vuelveBonoYmd: manual.vuelveYmd,
+        diasRestantes: diasInclusiveEntre(hoy, sinBonoHasta),
+      }
+    }
     if (!susp) continue
     out.push({
       clave: `id:${uid}`,
@@ -769,6 +795,9 @@ export function listarBloqueosBonoPorFalta({
       vuelveBonoYmd: susp.vuelveBonoYmd,
       diasRestantes: susp.diasRestantes,
       reactivacionVuelveYmd: vuelveOverride || '',
+      bloqueoManual: manual
+        ? { id: manual.id || '', desdeYmd: manual.desdeYmd, dias: manual.dias, vuelveYmd: manual.vuelveYmd, motivo: manual.motivo || '' }
+        : null,
     })
   }
 
@@ -1024,12 +1053,13 @@ export async function cargarBloqueosBonoPorFalta(supabase, {
   const desdeIso = `${desdeYmd}T00:00:00`
   const hastaIso = new Date(ahora.getTime() + 24 * 3600 * 1000).toISOString()
 
-  const [uRes, mRes, planSync, autRes, recRes] = await Promise.all([
+  const [uRes, mRes, planSync, autRes, recRes, bloqRes] = await Promise.all([
     cargarUsuariosResumen(supabase, { sucursalId: suc }),
     cargarMarcajesResumen(supabase, { desdeIso, hastaIso, sucursalId: suc }),
     sincronizarPlanHorarioDesdeNube(supabase).catch(() => ({ ok: false })),
     listarDescansosAutorizados(supabase, { sucursalId: suc, desdeYmd, hastaYmd: hoy }),
     listarBonosReactivaciones(supabase, { sucursalId: suc }),
+    listarBonosBloqueos(supabase, { sucursalId: suc, vigentesDesdeYmd: hoy, limit: 500 }),
   ])
   if (uRes.error && !uRes.data?.length) {
     return { ok: false, data: [], error: uRes.error.message || String(uRes.error) }
@@ -1045,6 +1075,7 @@ export async function cargarBloqueosBonoPorFalta(supabase, {
     descansosAutorizados: autRes?.data || [],
     faltasDesde: corte,
     reactivacionesPorUsuario: mapaReactivacionesBono(recRes?.data || []),
+    bloqueosManualesPorUsuario: mapaBloqueosManualesBono(bloqRes?.data || []),
   })
   return {
     ok: true,
@@ -1052,5 +1083,6 @@ export async function cargarBloqueosBonoPorFalta(supabase, {
     error: mRes.error?.message || null,
     avisoDescansos: autRes?.faltaTabla ? autRes.error : null,
     avisoReactivaciones: recRes?.faltaTabla ? recRes.error : null,
+    avisoBloqueos: bloqRes?.faltaTabla ? bloqRes.error : null,
   }
 }
