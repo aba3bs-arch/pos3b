@@ -36,6 +36,9 @@ import {
   resumenGruposDuplicados,
 } from '../lib/usuariosDuplicados.js';
 import FormularioBajaEmpleado from '../components/FormularioBajaEmpleado.jsx';
+import PanelEnrolamientoFacial from '../components/PanelEnrolamientoFacial.jsx';
+import { mapPlantillasPorUsuarios } from '../lib/facialChecador/plantillas.js';
+import { facialChecadorHabilitado } from '../lib/facialChecador/flag.js';
 
 const emptyForm = (sucursalDefault) => ({
   nombre: '',
@@ -88,9 +91,22 @@ export default function Usuarios({ supabase, actor, sucursal, sucursalesLista, o
   const [configHorario, setConfigHorario] = useState(() => leerConfigHorario());
   const [rolesLista, setRolesLista] = useState(() => listarTodosLosRoles());
   const esPersonalizado = esHorarioPersonalizado(configHorario);
+  const [enrolandoFacial, setEnrolandoFacial] = useState(null);
+  const [faceMap, setFaceMap] = useState(() => new Map());
+  const facialOn = facialChecadorHabilitado();
 
   const esAdmin = puedeGestionarUsuarios(actor?.rol);
   const tiendas = sucursalesLista?.length ? sucursalesLista : ['MAIN'];
+
+  const refrescarFaceMap = useCallback(async (lista) => {
+    if (!supabase || !facialOn) {
+      setFaceMap(new Map());
+      return;
+    }
+    const ids = (lista || []).map((r) => r.id).filter(Boolean);
+    const res = await mapPlantillasPorUsuarios(supabase, ids);
+    if (res.ok) setFaceMap(res.map);
+  }, [supabase, facialOn]);
 
   const load = useCallback(async () => {
     if (!supabase) return;
@@ -100,8 +116,10 @@ export default function Usuarios({ supabase, actor, sucursal, sucursalesLista, o
       setRows([]);
       return;
     }
-    setRows((data || []).filter((r) => r?.es_admin_principal !== true && !esFichaAmrAlias(r)));
-  }, [supabase]);
+    const lista = (data || []).filter((r) => r?.es_admin_principal !== true && !esFichaAmrAlias(r));
+    setRows(lista);
+    void refrescarFaceMap(lista);
+  }, [supabase, refrescarFaceMap]);
 
   useEffect(() => {
     load();
@@ -787,6 +805,21 @@ export default function Usuarios({ supabase, actor, sucursal, sucursalesLista, o
               <button type="button" className="btn btn-ghost" style={{ padding: '0.35rem 0.5rem', fontSize: '0.8rem' }} onClick={() => abrirEdicion(r)}>Editar</button>
               <button type="button" className="btn btn-gold" style={{ padding: '0.35rem 0.5rem', fontSize: '0.8rem' }} onClick={() => togglePinVisible(r.id)}>{pinsVisibles.has(r.id) ? 'Ocultar' : 'Ver PIN'}</button>
               <button type="button" className="btn btn-primary" style={{ padding: '0.35rem 0.5rem', fontSize: '0.8rem' }} onClick={() => { setPinEnEdicion(r.id); setNuevoPinDraft(''); }}>Cambiar PIN</button>
+              {facialOn && r.activo !== false && (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  style={{
+                    padding: '0.35rem 0.5rem',
+                    fontSize: '0.8rem',
+                    borderColor: faceMap.has(String(r.id)) ? 'var(--brand-green, #15803d)' : undefined,
+                  }}
+                  title={faceMap.has(String(r.id)) ? 'Ya tiene rostro enrolado' : 'Registrar rostro para checador'}
+                  onClick={() => setEnrolandoFacial(r)}
+                >
+                  {faceMap.has(String(r.id)) ? 'Rostro ✓' : 'Rostro'}
+                </button>
+              )}
               {esAdmin && (r.dispositivo_id || r.dispositivo_id_2) && rolExigeDispositivoUnico(r.rol) && (
                 <button type="button" className="btn btn-gold" style={{ padding: '0.35rem 0.5rem', fontSize: '0.8rem' }} onClick={() => liberarEquipo(r)}>
                   Liberar equipo{r.dispositivo_id_2 ? 's' : ''}
@@ -833,6 +866,22 @@ export default function Usuarios({ supabase, actor, sucursal, sucursalesLista, o
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+      {enrolandoFacial && (
+        <PanelEnrolamientoFacial
+          supabase={supabase}
+          empleado={enrolandoFacial}
+          actor={actor}
+          yaEnrolado={faceMap.has(String(enrolandoFacial.id))}
+          onCerrar={() => setEnrolandoFacial(null)}
+          onGuardado={() => {
+            void refrescarFaceMap(rows);
+            setEnrolandoFacial(null);
+          }}
+          onBorrado={() => {
+            void refrescarFaceMap(rows);
+          }}
+        />
+      )}
       {bajaTarget && (
         <FormularioBajaEmpleado
           nombre={bajaTarget.nombre}
@@ -885,6 +934,12 @@ export default function Usuarios({ supabase, actor, sucursal, sucursalesLista, o
             ? ' Con horario personalizado, asigna turnos por día en Configuración → Turnos.'
             : ' Asigna un turno fijo para el corte de caja.'}
           {' '}Si ya había trabajado aquí, no lo des de alta otra vez: usa <strong>reingreso</strong> abajo.
+          {facialOn && (
+            <>
+              {' '}Para la selfie del checador: en la fila del empleado pulsa <strong>Rostro</strong> y sube 1 foto de su cara
+              (o tómala con la cámara). Se hace una sola vez y sirve en todas las tiendas.
+            </>
+          )}
         </p>
         <div className="grid-2">
           <input className="input" placeholder="Nombre completo" value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} />

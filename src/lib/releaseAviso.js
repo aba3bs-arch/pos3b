@@ -4,14 +4,14 @@
  * Cambia `id` en cada release importante para volver a notificar.
  */
 export const RELEASE_AVISO_ACTUAL = {
-  id: '2026-08-28-ventas-modo-offline',
+  id: '2026-12-21-facial-checador',
   titulo: 'Actualización del POS',
   resumen:
-    'Nuevo MODO OFFLINE: si se cae internet, solo Ventas sigue operando; el resto se bloquea y las ventas se sincronizan al volver la red.',
+    'Checador con verificación de rostro (selfie) en celular o PC con webcam. El rostro se registra una vez en Usuarios subiendo una foto.',
   cambios: [
-    'Etiqueta visible MODO OFFLINE en la caja',
-    'Solo módulo Ventas habilitado sin internet (inventario y cortes bloqueados)',
-    'Ventas pendientes se suben solas al recuperar conexión',
+    'Usuarios → Rostro: sube 1–3 fotos del empleado (SQL face_plantillas)',
+    'Tras el PIN, verifica rostro antes de Entrada/Salida (celular o webcam)',
+    'Sirve en todas las tiendas: no hay que tomar foto en cada sucursal',
   ],
 };
 

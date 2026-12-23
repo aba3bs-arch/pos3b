@@ -33,6 +33,7 @@ import { tieneAccionPlanHorario } from '../lib/planHorarioAcciones.js';
 import PlanHorarioCalendario from '../components/PlanHorarioCalendario.jsx';
 import PanelCubreSolicitudes from '../components/PanelCubreSolicitudes.jsx';
 import VisorTutorialModal from '../components/VisorTutorialModal.jsx';
+import CapturaSelfieFacial from '../components/CapturaSelfieFacial.jsx';
 import { TUTORIAL_RELOJ_EMPLEADO } from '../content/tutorialRelojEmpleado.js';
 import { diaMarcaje, estadoMarcajesDia } from '../lib/marcajesDia.js';
 import {
@@ -41,6 +42,13 @@ import {
   etiquetaEstadoBloque,
   HORAS_MARGEN_HISTORIAL,
 } from '../lib/historialChecador.js';
+import { facialChecadorHabilitado } from '../lib/facialChecador/flag.js';
+import {
+  debeExigirFaceEnChecador,
+  mensajeMotivoFaceGate,
+} from '../lib/facialChecador/gates.js';
+import { obtenerPlantillaFacial } from '../lib/facialChecador/plantillas.js';
+import { evaluarMatchPlantilla, plantillaVigente } from '../lib/facialChecador/embedding.js';
 
 function fmtHoraMarcaje(iso) {
   return iso
@@ -307,7 +315,13 @@ export default function Checador({ supabase, sucursal, user, sucursalesLista, pe
   const [buscandoPinManual, setBuscandoPinManual] = useState(false);
   const [tickMarcajes, setTickMarcajes] = useState(0);
 
+  /** idle | loading | need_enroll | need_verify | verified | skip */
+  const [faceEstado, setFaceEstado] = useState('idle');
+  const [facePlantilla, setFacePlantilla] = useState(null);
+  const [faceMsg, setFaceMsg] = useState('');
+
   const esAdmin = puedeGestionarUsuarios(user?.rol);
+  const facialOn = facialChecadorHabilitado();
   /** MAIN (central): ve todas las tiendas. En caja de tienda: solo la sucursal anclada. */
   const veTodasTiendas = esCentralAdmin(sucursal);
   const puedePlanHorario = esAdmin || tieneAccionPlanHorario(user?.rol, user?.id);
@@ -465,6 +479,85 @@ export default function Checador({ supabase, sucursal, user, sucursalesLista, pe
       vivo = false;
     };
   }, [pestana, supabase, empleadoPorPin, rangoHistorial, tickMarcajes]);
+
+  const resetFaceGate = useCallback(() => {
+    setFaceEstado('idle');
+    setFacePlantilla(null);
+    setFaceMsg('');
+  }, []);
+
+  useEffect(() => {
+    if (!empleado) {
+      resetFaceGate();
+      return undefined;
+    }
+    const exigir = debeExigirFaceEnChecador({
+      flag: facialOn,
+      user: empleado,
+      esCubre: Boolean(empleado.esCubreTurno),
+      esAdminOCentral: esAdmin || esPersonalCentralAdmin(empleado),
+    });
+    if (!exigir) {
+      setFaceEstado('skip');
+      setFacePlantilla(null);
+      setFaceMsg('');
+      return undefined;
+    }
+    let vivo = true;
+    setFaceEstado('loading');
+    setFaceMsg('');
+    setFacePlantilla(null);
+    (async () => {
+      const res = await obtenerPlantillaFacial(supabase, empleado.id);
+      if (!vivo) return;
+      if (res.sinTabla) {
+        setFaceEstado('need_enroll');
+        setFaceMsg(res.error || mensajeMotivoFaceGate('sin_plantilla'));
+        return;
+      }
+      if (!res.ok) {
+        setFaceEstado('need_enroll');
+        setFaceMsg(res.error || mensajeMotivoFaceGate('sin_plantilla'));
+        return;
+      }
+      if (!res.plantilla?.embedding?.length) {
+        setFaceEstado('need_enroll');
+        setFaceMsg(mensajeMotivoFaceGate('sin_plantilla'));
+        return;
+      }
+      if (!plantillaVigente(res.plantilla)) {
+        setFaceEstado('need_enroll');
+        setFaceMsg(mensajeMotivoFaceGate('plantilla_antigua'));
+        return;
+      }
+      setFacePlantilla(res.plantilla);
+      setFaceEstado('need_verify');
+    })();
+    return () => {
+      vivo = false;
+    };
+  }, [empleado, facialOn, esAdmin, supabase, resetFaceGate]);
+
+  const verificarSelfieChecador = async ({ embedding, modelo }) => {
+    setFaceMsg('');
+    if (!facePlantilla?.embedding?.length) {
+      setFaceMsg(mensajeMotivoFaceGate('sin_plantilla'));
+      setFaceEstado('need_enroll');
+      return;
+    }
+    const r = evaluarMatchPlantilla({ probe: embedding, modeloProbe: modelo, plantilla: facePlantilla });
+    if (!r.ok) {
+      setFaceMsg(mensajeMotivoFaceGate(r.motivo === 'plantilla_antigua' ? 'plantilla_antigua' : 'face_fallido'));
+      setFaceEstado(r.motivo === 'plantilla_antigua' ? 'need_enroll' : 'need_verify');
+      return;
+    }
+    setFaceEstado('verified');
+    setFaceMsg('Rostro verificado.');
+  };
+
+  const faceBloqueaMarcaje = faceEstado === 'loading'
+    || faceEstado === 'need_enroll'
+    || faceEstado === 'need_verify';
 
   const cancelarCubreChecador = () => {
     setPendienteCubreChecador(false);
@@ -1109,11 +1202,66 @@ export default function Checador({ supabase, sucursal, user, sucursalesLista, pe
               {avisoCobertura && (
                 <p style={{ margin: '0.5rem 0 0', fontSize: '0.82rem', color: 'var(--brand-gold)' }}>{avisoCobertura}</p>
               )}
+
+              {faceEstado === 'loading' && (
+                <p className="muted" style={{ margin: '0.75rem 0 0', fontSize: '0.88rem' }}>
+                  Verificando plantilla facial…
+                </p>
+              )}
+              {faceEstado === 'need_enroll' && (
+                <div
+                  style={{
+                    marginTop: '0.85rem',
+                    padding: '0.75rem',
+                    borderRadius: 10,
+                    background: 'rgba(198,40,40,0.1)',
+                    border: '1px solid rgba(198,40,40,0.35)',
+                  }}
+                >
+                  <strong style={{ color: 'var(--brand-red)' }}>Falta enrolar el rostro</strong>
+                  <p style={{ margin: '0.35rem 0 0', fontSize: '0.85rem' }}>
+                    {faceMsg || mensajeMotivoFaceGate('sin_plantilla')}
+                  </p>
+                  <p className="muted" style={{ margin: '0.35rem 0 0', fontSize: '0.8rem' }}>
+                    En el celular o PC: menú <strong>Usuarios</strong> → botón <strong>Rostro</strong> del empleado (admin).
+                  </p>
+                </div>
+              )}
+              {faceEstado === 'need_verify' && (
+                <div style={{ marginTop: '0.85rem' }}>
+                  <CapturaSelfieFacial
+                    titulo="Verifica tu rostro"
+                    ayuda="Selfie de frente para desbloquear Entrada / Salida."
+                    botonLabel="Verificar selfie"
+                    onCaptura={verificarSelfieChecador}
+                    onCancelar={() => {
+                      setEmpleado(null);
+                      setAvisoCobertura('');
+                      resetFaceGate();
+                    }}
+                  />
+                  {faceMsg && (
+                    <p style={{ margin: '0.5rem 0 0', fontSize: '0.85rem', color: 'var(--brand-red)' }}>{faceMsg}</p>
+                  )}
+                </div>
+              )}
+              {faceEstado === 'verified' && (
+                <p style={{ margin: '0.65rem 0 0', fontSize: '0.85rem', color: 'var(--brand-green, #15803d)' }}>
+                  Rostro verificado. Ya puedes marcar.
+                </p>
+              )}
+              {faceEstado === 'skip' && facialOn && esAdmin && (
+                <p className="muted" style={{ margin: '0.65rem 0 0', fontSize: '0.82rem', color: 'var(--brand-gold)' }}>
+                  Sesión administrador: no se exige selfie en el reloj. Para probarla, entra con PIN de{' '}
+                  <strong>Cajero</strong>. El rostro se registra en Usuarios → Rostro.
+                </p>
+              )}
+
               <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1rem', flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   className="btn btn-success"
-                  disabled={marcando || (!esAdmin && Boolean(estadoHoyEmpleado?.entrada))}
+                  disabled={marcando || faceBloqueaMarcaje || (!esAdmin && Boolean(estadoHoyEmpleado?.entrada))}
                   onClick={() => registrarMarcaje('ENTRADA')}
                   style={{ flex: '1 1 140px' }}
                 >
@@ -1122,7 +1270,7 @@ export default function Checador({ supabase, sucursal, user, sucursalesLista, pe
                 <button
                   type="button"
                   className="btn btn-gold"
-                  disabled={marcando || (!esAdmin && Boolean(estadoHoyEmpleado?.salida))}
+                  disabled={marcando || faceBloqueaMarcaje || (!esAdmin && Boolean(estadoHoyEmpleado?.salida))}
                   onClick={() => registrarMarcaje('SALIDA')}
                   style={{ flex: '1 1 140px' }}
                 >
