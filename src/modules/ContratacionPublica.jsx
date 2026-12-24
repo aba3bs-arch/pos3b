@@ -4,7 +4,7 @@ import PortalFlotante from '../components/PortalFlotante.jsx';
 import ContratacionEstatus from './ContratacionEstatus.jsx';
 import { esModoConsultaEstatus, urlEstatusContratacion } from '../lib/contratacionEstatus.js';
 import { leerNombreNegocio } from '../lib/branding.js';
-import { leerImagenProductoComoDataUrl } from '../lib/imagenProducto.js';
+import CapturaFotosChecador from '../components/CapturaFotosChecador.jsx';
 import {
   DISPONIBILIDAD_TURNO,
   DOC_EVALUACION_CONTRATACION,
@@ -28,11 +28,11 @@ import {
   textoSucursalVacante,
   validarAceptacionPrivacidad,
   validarFiltroInicial,
-  validarFotoAspirante,
   validarFormularioContratacion,
   validarPerfilLaboral,
   validarRespuestasEvaluacion,
 } from '../lib/contratacion.js';
+import { validarFotosChecador } from '../lib/fotosChecador.js';
 
 function formatoMmSs(segundos) {
   const s = Math.max(0, Math.floor(Number(segundos) || 0));
@@ -43,7 +43,7 @@ function formatoMmSs(segundos) {
 
 /**
  * Portal público de postulación (enlace / QR).
- * Pasos: tipo/edad/colonia → datos → foto → perfil laboral → evaluación FA3B-003 → ok
+ * Pasos: tipo/edad/colonia → datos → 2 fotos (checador) → perfil laboral → evaluación FA3B-003 → ok
  */
 export default function ContratacionPublica({ supabase }) {
   if (esModoConsultaEstatus()) return <ContratacionEstatus supabase={supabase} />;
@@ -73,12 +73,10 @@ function FormularioPostulacion({ supabase }) {
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState('');
   const [resultado, setResultado] = useState(null);
-  const [fotoBusy, setFotoBusy] = useState(false);
   const [infoAbierta, setInfoAbierta] = useState(false);
   const [evalIdx, setEvalIdx] = useState(0);
   const [evalSegundos, setEvalSegundos] = useState(EVALUACION_SEGUNDOS_POR_PREGUNTA);
   const [evalListo, setEvalListo] = useState(false);
-  const fileRef = useRef(null);
   const evalAvanceLock = useRef(false);
   const preguntasEval = useMemo(() => listarPreguntasEvaluacionFa3b003(), []);
   // Solo tiendas con vacante (las del enlace). Las demás se ocultan.
@@ -216,7 +214,7 @@ function FormularioPostulacion({ supabase }) {
 
   const continuarFoto = () => {
     setError('');
-    const r = validarFotoAspirante(form.foto_url);
+    const r = validarFotosChecador(form.fotos_checador);
     if (!r.ok) {
       setError(r.error);
       return;
@@ -224,20 +222,9 @@ function FormularioPostulacion({ supabase }) {
     setPaso(4);
   };
 
-  const onElegirFoto = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  const setFotosChecador = (fotos) => {
     setError('');
-    setFotoBusy(true);
-    try {
-      const dataUrl = await leerImagenProductoComoDataUrl(file, { maxSide: 640, quality: 0.72 });
-      setCampo('foto_url', dataUrl);
-    } catch (err) {
-      setError(err?.message || 'No se pudo procesar la foto.');
-    } finally {
-      setFotoBusy(false);
-    }
+    setForm((f) => ({ ...f, fotos_checador: fotos, foto_url: fotos[0] || '' }));
   };
 
   const enviar = async () => {
@@ -693,7 +680,7 @@ function FormularioPostulacion({ supabase }) {
           {error && <p style={{ color: 'var(--danger, #b91c1c)', margin: 0, fontSize: '0.9rem' }}>{error}</p>}
 
           <button type="button" className="btn btn-gold" onClick={continuarDatos}>
-            Continuar → Foto
+            Continuar → Fotos
           </button>
         </section>
       )}
@@ -701,58 +688,20 @@ function FormularioPostulacion({ supabase }) {
       {paso === 3 && (
         <section className="card" style={{ padding: '1rem', display: 'grid', gap: '0.85rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
-            <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Foto para la solicitud</h2>
+            <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Fotos de tu rostro (2)</h2>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPaso(2)}>← Datos</button>
           </div>
           <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
-            Tómate una foto clara de tu rostro (cámara del celular) o sube una imagen reciente.
+            Tómate <strong>2 fotos</strong> de frente con la cámara. Si te contratamos, servirán para{' '}
+            <strong>checar tu entrada y salida</strong>. Pon tu cara y hombros dentro de la silueta, con buena luz,
+            sin lentes oscuros ni gorra. Son obligatorias para continuar.
           </p>
 
-          <div
-            style={{
-              width: '100%',
-              maxWidth: 280,
-              margin: '0 auto',
-              aspectRatio: '3 / 4',
-              borderRadius: 12,
-              overflow: 'hidden',
-              background: 'var(--bg-muted, #f3f4f6)',
-              border: '1px solid var(--border, #ddd)',
-            }}
-          >
-            {form.foto_url ? (
-              <img src={form.foto_url} alt="Tu foto" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-            ) : (
-              <div className="muted" style={{ display: 'grid', placeItems: 'center', height: '100%', fontSize: '0.85rem', padding: '1rem', textAlign: 'center' }}>
-                Sin foto aún
-              </div>
-            )}
-          </div>
-
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/*"
-            capture="user"
-            style={{ display: 'none' }}
-            onChange={(e) => void onElegirFoto(e)}
+          <CapturaFotosChecador
+            fotos={form.fotos_checador}
+            onChange={setFotosChecador}
+            onInteraccion={() => setError('')}
           />
-
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', justifyContent: 'center' }}>
-            <button
-              type="button"
-              className="btn btn-gold"
-              disabled={fotoBusy}
-              onClick={() => fileRef.current?.click()}
-            >
-              {fotoBusy ? 'Procesando…' : form.foto_url ? 'Cambiar foto' : 'Tomar / subir foto'}
-            </button>
-            {form.foto_url && (
-              <button type="button" className="btn btn-ghost" onClick={() => setCampo('foto_url', '')}>
-                Quitar
-              </button>
-            )}
-          </div>
 
           {error && <p style={{ color: 'var(--danger, #b91c1c)', margin: 0, fontSize: '0.9rem' }}>{error}</p>}
 
@@ -766,7 +715,7 @@ function FormularioPostulacion({ supabase }) {
         <section className="card" style={{ padding: '1rem', display: 'grid', gap: '0.85rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
             <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Perfil laboral</h2>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPaso(3)}>← Foto</button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPaso(3)}>← Fotos</button>
           </div>
           <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
             Responde con honestidad. Experiencia no es necesaria; sí lo es cumplir este perfil.

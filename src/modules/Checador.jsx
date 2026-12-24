@@ -35,6 +35,7 @@ import PanelCubreSolicitudes from '../components/PanelCubreSolicitudes.jsx';
 import VisorTutorialModal from '../components/VisorTutorialModal.jsx';
 import { TUTORIAL_RELOJ_EMPLEADO } from '../content/tutorialRelojEmpleado.js';
 import { diaMarcaje, estadoMarcajesDia } from '../lib/marcajesDia.js';
+import { normalizarFotosChecador } from '../lib/fotosChecador.js';
 import {
   agruparHistorialPorEmpleadoYTurno,
   duracionBloqueHoras,
@@ -597,7 +598,13 @@ export default function Checador({ supabase, sucursal, user, sucursalesLista, pe
             ? `Empleado de ${etiquetaTienda(data.sucursal_id)}. Puedes corregir sus entradas y salidas aunque ya tenga marcaje hoy.`
             : 'Modo administrador: puedes registrar o corregir más de una entrada y salida el mismo día.',
         );
-        setEmpleado({ id: data.id, nombre: data.nombre, rol: data.rol, sucursal_id: data.sucursal_id || null });
+        setEmpleado({
+          id: data.id,
+          nombre: data.nombre,
+          rol: data.rol,
+          sucursal_id: data.sucursal_id || null,
+          fotos: normalizarFotosChecador(data.fotos_checador),
+        });
         setPinEmpleado('');
         return;
       }
@@ -629,7 +636,7 @@ export default function Checador({ supabase, sucursal, user, sucursalesLista, pe
           return;
         }
       }
-      setEmpleado({ id: data.id, nombre: data.nombre, rol: data.rol });
+      setEmpleado({ id: data.id, nombre: data.nombre, rol: data.rol, fotos: normalizarFotosChecador(data.fotos_checador) });
       setPinEmpleado('');
     } catch (err) {
       setMsg(err?.message || 'No se pudo verificar el PIN.');
@@ -1102,9 +1109,30 @@ export default function Checador({ supabase, sucursal, user, sucursalesLista, pe
             </div>
           ) : (
             <div style={{ padding: '1rem', borderRadius: '12px', background: 'rgba(59,105,181,0.08)', marginBottom: '1rem' }}>
-              <div style={{ fontSize: '1.15rem', fontWeight: 700 }}>{empleado.nombre}</div>
-              <div className="muted" style={{ fontSize: '0.9rem', marginTop: '0.25rem' }}>
-                {empleado.esCubreTurno ? 'Cubre turno · confirma el marcaje' : 'Confirma el marcaje'}
+              <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                {empleado.fotos?.length > 0 && (
+                  <div style={{ display: 'flex', gap: '0.35rem' }}>
+                    {empleado.fotos.map((f, i) => (
+                      <img
+                        key={i}
+                        src={f}
+                        alt={`Foto ${i + 1} de ${empleado.nombre}`}
+                        style={{ width: 72, aspectRatio: '3 / 4', objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border, #ddd)' }}
+                      />
+                    ))}
+                  </div>
+                )}
+                <div>
+                  <div style={{ fontSize: '1.15rem', fontWeight: 700 }}>{empleado.nombre}</div>
+                  <div className="muted" style={{ fontSize: '0.9rem', marginTop: '0.25rem' }}>
+                    {empleado.esCubreTurno ? 'Cubre turno · confirma el marcaje' : 'Confirma el marcaje'}
+                  </div>
+                  {empleado.fotos?.length > 0 && (
+                    <div className="muted" style={{ fontSize: '0.8rem', marginTop: '0.2rem' }}>
+                      Verifica que la persona que marca sea la de las fotos.
+                    </div>
+                  )}
+                </div>
               </div>
               {avisoCobertura && (
                 <p style={{ margin: '0.5rem 0 0', fontSize: '0.82rem', color: 'var(--brand-gold)' }}>{avisoCobertura}</p>

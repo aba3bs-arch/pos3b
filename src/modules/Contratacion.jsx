@@ -25,6 +25,7 @@ import {
   urlPortalContratacion,
   urlQrContratacion,
   formRhDesdeSolicitudContratacion,
+  fotosChecadorDeSolicitud,
 } from '../lib/contratacion.js';
 
 /**
@@ -300,21 +301,26 @@ export default function Contratacion({ supabase, user, onNavigate }) {
           ) : (
             <div style={{ display: 'grid', gap: '0.55rem' }}>
               <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-start' }}>
-                {sel.foto_url ? (
-                  <img
-                    src={sel.foto_url}
-                    alt=""
-                    width={72}
-                    height={96}
-                    style={{
-                      objectFit: 'cover',
-                      borderRadius: 8,
-                      border: '1px solid var(--border, #ddd)',
-                      flexShrink: 0,
-                      background: '#f3f4f6',
-                    }}
-                  />
-                ) : null}
+                {fotosChecadorDeSolicitud(sel).length > 0 && (
+                  <div style={{ display: 'flex', gap: '0.35rem', flexShrink: 0 }}>
+                    {fotosChecadorDeSolicitud(sel).map((f, i) => (
+                      <img
+                        key={i}
+                        src={f}
+                        alt={`Foto ${i + 1}`}
+                        title={`Foto ${i + 1} para checador`}
+                        width={72}
+                        height={96}
+                        style={{
+                          objectFit: 'cover',
+                          borderRadius: 8,
+                          border: '1px solid var(--border, #ddd)',
+                          background: '#f3f4f6',
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', alignItems: 'flex-start', justifyContent: 'space-between' }}>
                     <div style={{ minWidth: 0 }}>
