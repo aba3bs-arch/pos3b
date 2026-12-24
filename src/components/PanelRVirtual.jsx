@@ -17,6 +17,7 @@ import {
   recibirRecoleccionesRVirtual,
 } from '../lib/rVirtual.js';
 import { etiquetaCuentaRt } from '../lib/rtCuentas.js';
+import { puedeEliminarRechazarRcVirtual } from '../lib/contabilidadConstants.js';
 import {
   AVISO_FALTA_PAGARES,
   ETIQUETA_AREA_PAGARE,
@@ -80,7 +81,8 @@ export default function PanelRVirtual({ supabase, user, area = 'virtual', pestan
   const moduloLbl = etiquetaModuloRc(areaInicial);
   const adminEsDestinoFinal = esDestinoFinalRc(adminNombre, areaInicial);
   const adminPuedeGenerarGasto = puedeGenerarGastoRecoleccionRcVirtual(user);
-  const adminPuedeEliminar = puedeEliminarPagare(user);
+  const adminPuedeEliminar = puedeEliminarRechazarRcVirtual(adminNombre);
+  const adminPuedeEliminarPagare = puedeEliminarPagare(user);
   const adminPuedeRecibir = puedeRecibirPagare(adminNombre);
   const miClave = claveRecolectorRVirtual(adminNombre);
   const [pestana, setPestana] = useState(
@@ -327,7 +329,7 @@ export default function PanelRVirtual({ supabase, user, area = 'virtual', pestan
   };
 
   const eliminarPagareItem = async (p) => {
-    if (!adminPuedeEliminar) return;
+    if (!adminPuedeEliminarPagare) return;
     if (!confirm(
       `¿Eliminar / rechazar el pagaré ${p.folio || ''}?\n\n`
       + 'Quedará cancelado y dejará de aparecer en RC Virtual → Pagaré.',
@@ -484,6 +486,7 @@ export default function PanelRVirtual({ supabase, user, area = 'virtual', pestan
             {' '}Al <strong>Recolectar</strong> pasan a <strong>En tránsito</strong> bajo el nombre del recolector.
             {' '}AMR / ABB / JLBB / FJBB pulsan <strong>Recibir</strong> para cerrarlos.
             {' '}El ticket dice pagar a <strong>las 3b (quién generó)</strong>.
+            {' '}Solo administradores pueden <strong>Eliminar</strong> pagarés.
           </p>
           {cargando ? (
             <p className="muted">Cargando…</p>
@@ -545,7 +548,7 @@ export default function PanelRVirtual({ supabase, user, area = 'virtual', pestan
                                 >
                                   Ticket ×2
                                 </button>
-                                {adminPuedeEliminar ? (
+                                {adminPuedeEliminarPagare ? (
                                   <button
                                     type="button"
                                     className="btn btn-ghost"
@@ -646,7 +649,7 @@ export default function PanelRVirtual({ supabase, user, area = 'virtual', pestan
                                     >
                                       Ticket
                                     </button>
-                                    {adminPuedeEliminar ? (
+                                    {adminPuedeEliminarPagare ? (
                                       <button
                                         type="button"
                                         className="btn btn-ghost"
