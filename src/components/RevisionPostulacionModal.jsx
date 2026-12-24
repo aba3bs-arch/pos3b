@@ -6,6 +6,7 @@ import {
   detalleRevisionEvaluacion,
   etiquetaEstadoContratacion,
   etiquetaTipoContratacion,
+  fotosChecadorDeSolicitud,
   nombreCompletoAspirante,
   sucursalesInteresLabels,
 } from '../lib/contratacion.js';
@@ -82,21 +83,26 @@ export default function RevisionPostulacionModal({ abierto, solicitud, onCerrar 
       </div>
 
       <div style={{ display: 'flex', gap: '0.85rem', alignItems: 'flex-start', marginTop: '0.85rem' }}>
-        {solicitud.foto_url ? (
-          <img
-            src={solicitud.foto_url}
-            alt=""
-            width={88}
-            height={118}
-            style={{
-              objectFit: 'cover',
-              borderRadius: 8,
-              border: '1px solid var(--border, #ddd)',
-              flexShrink: 0,
-              background: '#f3f4f6',
-            }}
-          />
-        ) : null}
+        {fotosChecadorDeSolicitud(solicitud).length > 0 && (
+          <div style={{ display: 'grid', gap: '0.35rem', flexShrink: 0 }}>
+            {fotosChecadorDeSolicitud(solicitud).map((f, i) => (
+              <img
+                key={i}
+                src={f}
+                alt={`Foto ${i + 1}`}
+                title={`Foto ${i + 1} para checador`}
+                width={88}
+                height={118}
+                style={{
+                  objectFit: 'cover',
+                  borderRadius: 8,
+                  border: '1px solid var(--border, #ddd)',
+                  background: '#f3f4f6',
+                }}
+              />
+            ))}
+          </div>
+        )}
         <dl style={{ margin: 0, display: 'grid', gap: '0.3rem', fontSize: '0.86rem', minWidth: 0 }}>
           <div><strong>Tel:</strong> {solicitud.telefono}{solicitud.telefono_alt ? ` / ${solicitud.telefono_alt}` : ''}</div>
           {solicitud.email && <div><strong>Email:</strong> {solicitud.email}</div>}
