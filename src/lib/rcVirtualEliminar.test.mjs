@@ -10,4 +10,7 @@ assert.equal(puedeEliminarRechazarRcVirtual('Luis Enrique Osuna Mada'), false);
 assert.equal(puedeEliminarRechazarRcVirtual('Cajero Juan'), false);
 assert.equal(puedeEliminarPagare('AMR'), true);
 assert.equal(puedeEliminarPagare('Luis Enrique'), false);
+assert.equal(puedeEliminarPagare({ rol: 'Administrador', nombre: 'Administrador principal' }), true);
+assert.equal(puedeEliminarPagare({ rol: 'Gerente', nombre: 'AMR' }), false);
+assert.equal(puedeEliminarPagare({ rol: 'Cajero', nombre: 'Karla' }), false);
 console.log('rcVirtualEliminar.test.mjs ok');

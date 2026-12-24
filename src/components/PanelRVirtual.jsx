@@ -80,7 +80,7 @@ export default function PanelRVirtual({ supabase, user, area = 'virtual', pestan
   const moduloLbl = etiquetaModuloRc(areaInicial);
   const adminEsDestinoFinal = esDestinoFinalRc(adminNombre, areaInicial);
   const adminPuedeGenerarGasto = puedeGenerarGastoRecoleccionRcVirtual(user);
-  const adminPuedeEliminar = puedeEliminarPagare(adminNombre);
+  const adminPuedeEliminar = puedeEliminarPagare(user);
   const adminPuedeRecibir = puedeRecibirPagare(adminNombre);
   const miClave = claveRecolectorRVirtual(adminNombre);
   const [pestana, setPestana] = useState(
@@ -335,7 +335,7 @@ export default function PanelRVirtual({ supabase, user, area = 'virtual', pestan
     setTrabajando(`pag-${p.id}`);
     setMsg('');
     setError('');
-    const res = await cancelarPagare(supabase, p, { user: { nombre: adminNombre }, nombreActor: adminNombre });
+    const res = await cancelarPagare(supabase, p, { user, nombreActor: adminNombre });
     setTrabajando('');
     if (!res.ok) {
       setError(res.error || 'No se pudo eliminar el pagaré.');
