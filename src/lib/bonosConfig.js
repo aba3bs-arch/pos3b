@@ -543,6 +543,7 @@ export function calcularPctBonoPorPenalizaciones(metricas = {}, config = null) {
  *
  * - pctTienda = suma de los factores encendidos que se cumplen.
  * - Falta vigente → pct = 0 durante 7 días desde esa falta.
+ * - Descanso hoy en el plan horario → $0 ese día; su parte no se suma a los demás.
  *
  * @param {{
  *   base: number,
@@ -554,6 +555,7 @@ export function calcularPctBonoPorPenalizaciones(metricas = {}, config = null) {
  *   pesoRetardo?: number,
  *   umbralRetardos?: number,
  *   retardosPorClave?: Record<string, number>,
+ *   descansoHoy?: Iterable<string>,
  * }} opts
  */
 export function calcularPagosBonoPorEmpleado({
@@ -566,6 +568,7 @@ export function calcularPagosBonoPorEmpleado({
   pesoRetardo = 0,
   umbralRetardos = 3,
   retardosPorClave = {},
+  descansoHoy = [],
 } = {}) {
   const baseN = round2(Number(base) || 0);
   const porTurno = td != null || tn != null;
@@ -585,6 +588,9 @@ export function calcularPagosBonoPorEmpleado({
       .map((b) => String(b?.clave || '').trim())
       .filter(Boolean),
   );
+  const enDescanso = new Set(
+    [...(descansoHoy || [])].map((c) => String(c || '').trim()).filter(Boolean),
+  );
 
   return lista.map((u, i) => {
     const id = u?.id != null ? String(u.id) : '';
@@ -595,16 +601,19 @@ export function calcularPagosBonoPorEmpleado({
     const compañeros = porTurno ? Math.max(1, enTurno[turno] || 1) : partes;
     const parte = porTurno ? round2(montoTurno / compañeros) : parteIgual;
     const conFalta = Boolean(clave && bloqueados.has(clave));
+    const descanso = !conFalta && Boolean(clave && enDescanso.has(clave));
     const nRet = Math.max(0, Math.round(Number(retardosPorClave?.[clave] ?? retardosPorClave?.[id]) || 0));
     const pesoR = Math.max(0, Number(pesoRetardo) || 0);
-    const pierdeRetardo = !conFalta && pesoR > 0 && nRet >= Math.max(1, Number(umbralRetardos) || 3);
-    const pct = conFalta ? 0 : round2(Math.max(0, Math.min(100, pctT - (pierdeRetardo ? pesoR : 0))));
+    const pierdeRetardo = !conFalta && !descanso && pesoR > 0 && nRet >= Math.max(1, Number(umbralRetardos) || 3);
+    const pct = conFalta || descanso ? 0 : round2(Math.max(0, Math.min(100, pctT - (pierdeRetardo ? pesoR : 0))));
     const pago = bonoFinal(parte, pct);
     const money = (n) => `$${n.toLocaleString('es-MX')}`;
     const etiquetaParte = turno ? `${turno} ${money(parte)}` : money(parte);
     const ecuacion = conFalta
       ? `${nombre} · ${etiquetaParte} × 0% (falta, 7 días sin bono) = $0`
-      : pierdeRetardo
+      : descanso
+        ? `${nombre} · ${etiquetaParte} × 0% (descanso hoy en plan horario) = $0`
+        : pierdeRetardo
         ? `${nombre} · ${etiquetaParte} × ${pct}% (${nRet} retardos) = ${money(pago)}`
         : `${nombre} · ${etiquetaParte} × ${pct}% = ${money(pago)}`;
     return {
@@ -613,6 +622,7 @@ export function calcularPagosBonoPorEmpleado({
       nombre,
       turno,
       conFalta,
+      descanso,
       retardos: nRet,
       pierdeRetardo,
       tabulador: baseN,
@@ -624,6 +634,7 @@ export function calcularPagosBonoPorEmpleado({
     };
   }).sort((a, b) => {
     if (a.conFalta !== b.conFalta) return a.conFalta ? 1 : -1;
+    if (a.descanso !== b.descanso) return a.descanso ? 1 : -1;
     if (b.pago !== a.pago) return b.pago - a.pago;
     return a.nombre.localeCompare(b.nombre, 'es');
   });
@@ -683,9 +694,10 @@ export function resumenRepartoBono(pagos = []) {
     ? round2(Number(lista[0]?.tabulador) || parte * partes)
     : 0;
   const totalAPagar = round2(lista.reduce((s, p) => s + (Number(p?.pago) || 0), 0));
-  const cobran = lista.filter((p) => !p?.conFalta).length;
+  const cobran = lista.filter((p) => !p?.conFalta && !p?.descanso).length;
   const sinCobro = lista.filter((p) => p?.conFalta).length;
-  return { partes, parte, totalTabulador, totalAPagar, cobran, sinCobro };
+  const enDescanso = lista.filter((p) => p?.descanso).length;
+  return { partes, parte, totalTabulador, totalAPagar, cobran, sinCobro, enDescanso };
 }
 
 /** Fecha corta de reactivación: «react. 21/11». */
@@ -705,6 +717,7 @@ export function textoLineaEmpleadoBono(p) {
     const react = etiquetaReactivaBono(p?.vuelveBonoYmd);
     return react ? `${nombre} ${react}` : `${nombre} n/b`;
   }
+  if (p?.descanso) return `${nombre} descanso`;
   const pago = round2(Number(p?.pago) || 0);
   const entero = Math.abs(pago - Math.round(pago)) < 0.001;
   const money = entero
@@ -733,6 +746,8 @@ export function alertasVisiblesBono(pack, pagos = []) {
     const clave = String(p?.clave || p?.id || nombre);
     if (p?.conFalta) {
       alertas.push({ id: `falta:${clave}`, tipo: 'falta', texto: `Falta · ${nombre}` });
+    } else if (p?.descanso) {
+      alertas.push({ id: `descanso:${clave}`, tipo: 'descanso', texto: `Descanso · ${nombre} (sin bono hoy)` });
     } else if (p?.pierdeRetardo) {
       const n = Math.max(0, Math.round(Number(p.retardos) || 0));
       alertas.push({ id: `retardo:${clave}`, tipo: 'retardo', texto: `Retardos · ${nombre} (${n})` });
