@@ -7,6 +7,8 @@ import { calcularBonoSucursal } from '../../lib/bonosData.js';
 import { EVENTO_BONOS_CONFIG, alertasVisiblesBono, calcularPagosBonoPorEmpleado, etiquetaReactivaBono, rangoBonoPorMonto, resumenRepartoBono, textoLineaEmpleadoBono } from '../../lib/bonosConfig.js';
 import { EVENTO_BONOS_REACTIVACIONES } from '../../lib/bonosReactivaciones.js';
 import { ajusteRetardoBono, cargarRetardosBono } from '../../lib/bonosRetardos.js';
+import { cargarDescansosHoyBono } from '../../lib/bonosDescanso.js';
+import { EVENTO_PLAN_HORARIO } from '../../lib/planHorarioSync.js';
 import {
   cargarBloqueosBonoPorFalta,
   cargarUsuariosResumen,
@@ -53,9 +55,11 @@ export function useAlertaBonoCorte({ supabase, sucursal, monto = null, enabled =
     const onCfg = () => setRev((n) => n + 1);
     window.addEventListener(EVENTO_BONOS_CONFIG, onCfg);
     window.addEventListener(EVENTO_BONOS_REACTIVACIONES, onCfg);
+    window.addEventListener(EVENTO_PLAN_HORARIO, onCfg);
     return () => {
       window.removeEventListener(EVENTO_BONOS_CONFIG, onCfg);
       window.removeEventListener(EVENTO_BONOS_REACTIVACIONES, onCfg);
+      window.removeEventListener(EVENTO_PLAN_HORARIO, onCfg);
     };
   }, []);
 
@@ -79,7 +83,13 @@ export function useAlertaBonoCorte({ supabase, sucursal, monto = null, enabled =
       if (!vivo) return;
       const plantilla = plantillaTienda(uRes?.data || [], sucursal);
       let retardos = {};
+      let descansoHoy = [];
       if (res?.ok) {
+        try {
+          descansoHoy = await cargarDescansosHoyBono(supabase, { plantilla });
+        } catch {
+          descansoHoy = [];
+        }
         try {
           retardos = await cargarRetardosBono(supabase, {
             sucursal,
@@ -105,6 +115,7 @@ export function useAlertaBonoCorte({ supabase, sucursal, monto = null, enabled =
           pctTienda: res.pct,
           plantilla,
           bloqueosFalta: bloq?.data || [],
+          descansoHoy,
           ...ajusteRetardoBono(res, retardos),
         }).map((p) => (
           p.conFalta
@@ -125,7 +136,7 @@ export function useAlertaBonoCorte({ supabase, sucursal, monto = null, enabled =
 
 export function textoConfirmacionBono({ pack, pagos, origen }) {
   if (!pack?.ok || pack.activo === false) return '';
-  const reciben = (pagos || []).filter((p) => !p.conFalta);
+  const reciben = (pagos || []).filter((p) => !p.conFalta && !p.descanso);
   const reparto = resumenRepartoBono(pagos);
   const lineasEmpleado = (pagos || []).map((p) => textoLineaEmpleadoBono(p));
   const factores = (pack.reglas || [])
@@ -138,7 +149,7 @@ export function textoConfirmacionBono({ pack, pagos, origen }) {
   } else {
     lineas.push(`Tabulador ${fmtMoney(reparto.totalTabulador || pack.base)} para TD y para TN × ${pack.pct || 0}%.`);
     (pagos || []).forEach((p) => lineas.push(p.ecuacion));
-    lineas.push(`A pagar ${fmtMoney(reparto.totalAPagar)}. Quien tiene falta no cobra por 7 días.`);
+    lineas.push(`A pagar ${fmtMoney(reparto.totalAPagar)}. Quien tiene falta no cobra por 7 días. Quien descansa hoy (plan horario) no cobra hoy.`);
     if (origen === 'recoleccion') {
       lineas.push('Calculado con el monto de esta recolección.');
     } else {
@@ -157,18 +168,18 @@ export default function AlertaBonoCorte({
   origen = 'pendiente',
 }) {
   if (!visible || !pack?.ok || pack.activo === false) return null;
-  const reciben = (pagos || []).filter((p) => !p.conFalta);
+  const reciben = (pagos || []).filter((p) => !p.conFalta && !p.descanso);
   const reparto = resumenRepartoBono(pagos);
   const mostrarMonto = origen === 'recoleccion' || origen === 'moneda_final' || origen === 'acumulado';
   const hayFactores = (pack.factoresActivos || pack.reglas?.length || 0) > 0;
   const pagosDistintos = [...new Set(reciben.map((p) => p.pago))];
   const mismoPago = pagosDistintos.length === 1;
   const montoCaja = mismoPago ? pagosDistintos[0] : null;
-  const partesTxt = reparto.sinCobro > 0 && reparto.partes > 1
+  const partesTxt = (reparto.sinCobro + reparto.enDescanso) > 0 && reparto.partes > 1
     ? `${reparto.cobran} de ${reparto.partes} partes`
     : '';
 
-  const alertas = alertasVisiblesBono(pack, pagos).filter((a) => a.tipo === 'factor');
+  const alertas = alertasVisiblesBono(pack, pagos).filter((a) => a.tipo === 'factor' || a.tipo === 'descanso');
   const lineasEmpleado = (pagos || []).map((p) => textoLineaEmpleadoBono(p));
   let linea = cargando ? 'Calculando…' : 'Falta moneda final';
   if (!reciben.length && lineasEmpleado.length) linea = '';
@@ -213,14 +224,16 @@ export default function AlertaBonoCorte({
             return (
               <div
                 key={p.clave || p.id || p.nombre}
-                className={`alerta-bono-corte__persona${p.conFalta ? ' is-suspendido' : ''}`}
+                className={`alerta-bono-corte__persona${p.conFalta || p.descanso ? ' is-suspendido' : ''}`}
               >
                 <span className="alerta-bono-corte__nombre">{p.nombre}</span>
                 <span className="alerta-bono-corte__lado">
                   {p.turno ? <span className="alerta-bono-corte__turno">{p.turno}</span> : null}
                   {p.conFalta
                     ? <span className="alerta-bono-corte__react">{react}</span>
-                    : (
+                    : p.descanso
+                      ? <span className="alerta-bono-corte__react">descanso</span>
+                      : (
                       <span className={`alerta-bono-corte__pago${Math.abs(Number(p.pago) || 0) < 0.001 ? ' is-cero' : ''}`}>
                         {fmtPago(p.pago)}
                       </span>

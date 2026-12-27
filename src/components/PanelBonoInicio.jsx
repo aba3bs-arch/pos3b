@@ -11,6 +11,7 @@ import {
 import { EVENTO_RESULTADO_INVENTARIO } from '../lib/resultadoInventario.js';
 import { calcularBonoSucursal } from '../lib/bonosData.js';
 import { ajusteRetardoBono, cargarRetardosBono } from '../lib/bonosRetardos.js';
+import { cargarDescansosHoyBono } from '../lib/bonosDescanso.js';
 import { EVENTO_BONOS_REACTIVACIONES } from '../lib/bonosReactivaciones.js';
 import { EVENTO_DESCANSOS_AUTORIZADOS } from '../lib/descansosAutorizados.js';
 import { EVENTO_PLAN_HORARIO } from '../lib/planHorarioSync.js';
@@ -59,6 +60,7 @@ function plantillaTiendaBono(usuarios, sucursal) {
  * Widget de bono en Inicio de cada sucursal (parpadea si hay bono > 0).
  * Ingresa el monto de la recolección → el tabulador da lo que cobra TD y lo que cobra TN.
  * Falta → esa parte es $0 y no se suma a los demás (7 días a partir de la falta).
+ * Descanso hoy en el plan horario → $0 ese día; su parte no se suma a los demás.
  */
 export default function PanelBonoInicio({
   supabase,
@@ -76,12 +78,14 @@ export default function PanelBonoInicio({
   const [cargando, setCargando] = useState(true);
   const [montoInput, setMontoInput] = useState('');
   const [retardosPorClave, setRetardosPorClave] = useState({});
+  const [descansoHoy, setDescansoHoy] = useState([]);
 
   useEffect(() => {
     if (!supabase || !sucursal || esAlmacenCentral(sucursal)) {
       setPack(null);
       setBloqueosFalta([]);
       setUsuarios([]);
+      setDescansoHoy([]);
       setCargando(false);
       return undefined;
     }
@@ -101,13 +105,20 @@ export default function PanelBonoInicio({
       setAvisoBloqueos(bloq?.avisoBloqueos || '');
       setUsuarios(uRes?.data || []);
       let retardos = {};
+      let descansos = [];
       if (res?.ok) {
+        const plantilla = plantillaTiendaBono(uRes?.data || [], sucursal);
+        try {
+          descansos = await cargarDescansosHoyBono(supabase, { plantilla });
+        } catch {
+          descansos = [];
+        }
         try {
           retardos = await cargarRetardosBono(supabase, {
             sucursal,
             desde: res.periodo?.desde,
             hasta: res.periodo?.hasta,
-            plantilla: plantillaTiendaBono(uRes?.data || [], sucursal),
+            plantilla,
             config: res.config,
           });
         } catch {
@@ -115,6 +126,7 @@ export default function PanelBonoInicio({
         }
       }
       if (!ok) return;
+      setDescansoHoy(descansos || []);
       setRetardosPorClave(retardos || {});
       setCargando(false);
     };
@@ -167,9 +179,10 @@ export default function PanelBonoInicio({
       pctTienda: pack.pct,
       plantilla: plantillaTiendaBono(usuarios, sucursal),
       bloqueosFalta,
+      descansoHoy,
       ...ajusteRetardoBono(pack, retardosPorClave),
     });
-  }, [pack, rangoCalc, usuarios, sucursal, bloqueosFalta, retardosPorClave]);
+  }, [pack, rangoCalc, usuarios, sucursal, bloqueosFalta, retardosPorClave, descansoHoy]);
 
   const pagosVisibles = useMemo(
     () => pagosEmpleado.filter((p) => !p.conFalta),
@@ -311,7 +324,12 @@ export default function PanelBonoInicio({
           </div>
           <div>
             <div className="muted" style={{ fontSize: '0.7rem' }}>
-              A pagar {reparto.sinCobro > 0 ? `(${reparto.sinCobro} con falta)` : ''}
+              A pagar {reparto.sinCobro > 0 || reparto.enDescanso > 0
+                ? `(${[
+                  reparto.sinCobro > 0 ? `${reparto.sinCobro} con falta` : '',
+                  reparto.enDescanso > 0 ? `${reparto.enDescanso} en descanso` : '',
+                ].filter(Boolean).join(', ')})`
+                : ''}
             </div>
             <strong style={{ color: '#b45309' }}>{fmtMoney(totalPagar)}</strong>
           </div>
@@ -319,8 +337,8 @@ export default function PanelBonoInicio({
         {reparto.partes >= 1 && baseCalc > 0 ? (
           <p className="muted" style={{ margin: '0.5rem 0 0', fontSize: '0.72rem' }}>
             Tabulador {fmtMoney(baseCalc)} para TD y para TN × {pack.pct}%.
-            {reparto.sinCobro > 0
-              ? ` Quien tiene falta no cobra por ${DIAS_BLOQUEO_BONO_POR_FALTA} días. A pagar ${fmtMoney(reparto.totalAPagar)}.`
+            {reparto.sinCobro > 0 || reparto.enDescanso > 0
+              ? `${reparto.sinCobro > 0 ? ` Quien tiene falta no cobra por ${DIAS_BLOQUEO_BONO_POR_FALTA} días.` : ''}${reparto.enDescanso > 0 ? ' Quien descansa hoy (plan horario) no cobra hoy.' : ''} A pagar ${fmtMoney(reparto.totalAPagar)}.`
               : ` Se paga a ${reparto.cobran} empleado${reparto.cobran === 1 ? '' : 's'}.`}
           </p>
         ) : montoCalc > 0 && baseCalc > 0 ? (
@@ -349,7 +367,7 @@ export default function PanelBonoInicio({
         </h4>
         <p className="muted" style={{ margin: '0 0 0.55rem', fontSize: '0.74rem' }}>
           <code style={{ fontSize: '0.72rem' }}>pago = su parte del tabulador × % medidores</code>
-          {' · '}si hay falta: <code style={{ fontSize: '0.72rem' }}>$0</code> y esa parte no pasa a los demás.
+          {' · '}si hay falta o descanso hoy en el plan horario: <code style={{ fontSize: '0.72rem' }}>$0</code> y esa parte no pasa a los demás.
           Cada tienda es independiente.
         </p>
         {pagosVisibles.length === 0 ? (
@@ -372,8 +390,8 @@ export default function PanelBonoInicio({
                   fontSize: '0.82rem',
                   padding: '0.4rem 0.5rem',
                   borderRadius: 6,
-                  background: p.conFalta ? 'rgba(185,28,28,0.08)' : 'rgba(255,255,255,0.75)',
-                  border: `1px solid ${p.conFalta ? 'rgba(185,28,28,0.25)' : 'rgba(0,0,0,0.06)'}`,
+                  background: p.conFalta || p.descanso ? 'rgba(185,28,28,0.08)' : 'rgba(255,255,255,0.75)',
+                  border: `1px solid ${p.conFalta || p.descanso ? 'rgba(185,28,28,0.25)' : 'rgba(0,0,0,0.06)'}`,
                 }}
               >
                 <span style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: '0.78rem' }}>
