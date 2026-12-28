@@ -39,6 +39,7 @@ import FormularioBajaEmpleado from '../components/FormularioBajaEmpleado.jsx';
 import PanelEnrolamientoFacial from '../components/PanelEnrolamientoFacial.jsx';
 import { mapPlantillasPorUsuarios } from '../lib/facialChecador/plantillas.js';
 import { facialChecadorHabilitado } from '../lib/facialChecador/flag.js';
+import { normalizarFotosChecador } from '../lib/fotosChecador.js';
 
 const emptyForm = (sucursalDefault) => ({
   nombre: '',
@@ -682,6 +683,14 @@ export default function Usuarios({ supabase, actor, sucursal, sucursalesLista, o
       }}
     >
       <td>
+        {normalizarFotosChecador(r.fotos_checador)[0] && (
+          <img
+            src={normalizarFotosChecador(r.fotos_checador)[0]}
+            alt=""
+            title="Foto para checador"
+            style={{ width: 28, height: 37, objectFit: 'cover', borderRadius: 4, marginRight: '0.4rem', verticalAlign: 'middle' }}
+          />
+        )}
         {r.nombre}
         {r.activo === false && (
           <span className="badge" style={{ marginLeft: '0.35rem', background: '#fee2e2', color: '#991b1b' }}>

@@ -12,6 +12,7 @@ import {
 import { calcularBonosVariasSucursales } from '../lib/bonosData.js';
 import { cargarUsuariosResumen } from '../lib/resumenDiasAsistencia.js';
 import PanelReactivarBono from './PanelReactivarBono.jsx';
+import PanelBloquearBono from './PanelBloquearBono.jsx';
 
 function fmtMoney(n) {
   return `$${(Number(n) || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -153,7 +154,7 @@ export default function PanelBonosConfig({ supabase, inventario = [], esAdmin = 
           Monitoreo
         </button>
         <button type="button" className={`btn ${tab === 'reactivar' ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setTab('reactivar')}>
-          Reactivar bono
+          Reactivar / bloquear bono
         </button>
       </div>
 
@@ -539,12 +540,20 @@ export default function PanelBonosConfig({ supabase, inventario = [], esAdmin = 
       )}
 
       {tab === 'reactivar' && (
-        <PanelReactivarBono
-          supabase={supabase}
-          sucursal=""
-          user={user}
-          usuarios={usuariosAll}
-        />
+        <>
+          <PanelReactivarBono
+            supabase={supabase}
+            sucursal=""
+            user={user}
+            usuarios={usuariosAll}
+          />
+          <PanelBloquearBono
+            supabase={supabase}
+            sucursal=""
+            user={user}
+            usuarios={usuariosAll}
+          />
+        </>
       )}
     </div>
   );

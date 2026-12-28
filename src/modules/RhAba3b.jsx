@@ -9,6 +9,7 @@ import {
   altaEmpleadoRh,
   agregarNotaRh,
   cambiarTiendaDesdeRh,
+  copiarFotosChecadorAUsuario,
   crearOVincularUsuarioPosDesdeRh,
   darDeBajaEmpleadoRh,
   editarEmpleadoRh,
@@ -341,6 +342,9 @@ export default function RhAba3b({ supabase, user, sucursal, altaInicial = null, 
       nomina_pagador: form.nomina_pagador || 'abarrotes',
       user,
     });
+    if (res.ok && res.usuario?.id) {
+      await copiarFotosChecadorAUsuario(supabase, res.usuario.id, empleado.extras?.fotos_checador);
+    }
     setTrabajando(false);
     if (!res.ok) return alert(res.error);
     setPinPosReparar('');
@@ -845,6 +849,23 @@ export default function RhAba3b({ supabase, user, sucursal, altaInicial = null, 
             >
               Datos precargados desde <strong>Contratación</strong>. Revisa tienda/tipo, asigna <strong>PIN</strong> y completa RFC/NSS/banco si aplica.
             </p>
+          )}
+          {Array.isArray(form.fotos_checador) && form.fotos_checador.length > 0 && (
+            <div style={{ margin: '0 0 0.75rem' }}>
+              <div className="muted" style={{ fontSize: '0.82rem', marginBottom: '0.35rem' }}>
+                Fotos de rostro para el checador (se copian a Usuarios al registrar el alta)
+              </div>
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                {form.fotos_checador.map((f, i) => (
+                  <img
+                    key={i}
+                    src={f}
+                    alt={`Foto checador ${i + 1}`}
+                    style={{ width: 72, aspectRatio: '3 / 4', objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border, #ddd)' }}
+                  />
+                ))}
+              </div>
+            </div>
           )}
           <FormularioRh
             form={form}

@@ -111,6 +111,8 @@ export default function Ventas({
   const [detalleProductoId, setDetalleProductoId] = useState(null);
   const [avisoEscanerRemoto, setAvisoEscanerRemoto] = useState('');
   const [qtyEditId, setQtyEditId] = useState(null);
+  const [qtyDraft, setQtyDraft] = useState('');
+  const qtyCanceladaRef = useRef(false);
   const [checadorPreciosAbierto, setChecadorPreciosAbierto] = useState(false);
   const cerrarChecadorPrecios = useCallback(() => setChecadorPreciosAbierto(false), []);
   const scanInputRef = useRef(null);
@@ -503,15 +505,29 @@ export default function Ventas({
   };
 
   const abrirEditorQty = (id) => {
+    const row = carrito.find((r) => r.id === id);
+    qtyCanceladaRef.current = false;
+    setQtyDraft(String(row?.qty || 1));
     setQtyEditId(id);
-    enfocarBuscador();
+  };
+
+  const confirmarQtyManual = (id) => {
+    if (qtyCanceladaRef.current) {
+      qtyCanceladaRef.current = false;
+      return;
+    }
+    const n = Math.floor(Number(qtyDraft));
+    const row = carrito.find((r) => r.id === id);
+    if (row && Number.isFinite(n) && n >= 1 && n !== Number(row.qty || 1)) setQty(id, n);
+    else if (row) setQtyDraft(String(row.qty || 1));
   };
 
   const ajustarQty = (id, delta) => {
     const row = carrito.find((r) => r.id === id);
     const actual = Number(row?.qty || 1);
-    setQty(id, actual + delta);
-    enfocarBuscador();
+    const nueva = Math.max(1, actual + delta);
+    setQty(id, nueva);
+    setQtyDraft(String(nueva));
   };
 
   // Cerrar stepper al tocar fuera / al cambiar el carrito vacío.
@@ -524,6 +540,8 @@ export default function Ventas({
     const onPointer = (e) => {
       const el = e.target?.closest?.('[data-qty-stepper]');
       if (el && String(el.getAttribute('data-qty-stepper')) === String(qtyEditId)) return;
+      // Forzar blur para guardar lo tecleado antes de desmontar el input.
+      if (document.activeElement?.closest?.('[data-qty-stepper]')) document.activeElement.blur();
       setQtyEditId(null);
     };
     document.addEventListener('pointerdown', onPointer);
@@ -882,18 +900,34 @@ export default function Ventas({
                     >
                       −
                     </button>
-                    <button
-                      type="button"
-                      className="ventas-qty__valor ventas-qty__valor--activo"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => {
-                        setQtyEditId(null);
-                        enfocarBuscador();
+                    <input
+                      className="ventas-qty__valor ventas-qty__valor--activo ventas-qty__input"
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      autoComplete="off"
+                      aria-label="Cantidad"
+                      autoFocus
+                      value={qtyDraft}
+                      onFocus={(e) => e.target.select()}
+                      onChange={(e) => setQtyDraft(e.target.value.replace(/\D/g, '').slice(0, 5))}
+                      onBlur={() => confirmarQtyManual(it.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          confirmarQtyManual(it.id);
+                          qtyCanceladaRef.current = true;
+                          setQtyEditId(null);
+                          enfocarBuscador();
+                        } else if (e.key === 'Escape') {
+                          e.preventDefault();
+                          qtyCanceladaRef.current = true;
+                          setQtyDraft(String(qty));
+                          setQtyEditId(null);
+                          enfocarBuscador();
+                        }
                       }}
-                      title="Cerrar"
-                    >
-                      {qty}
-                    </button>
+                    />
                     <button
                       type="button"
                       className="ventas-qty__btn"

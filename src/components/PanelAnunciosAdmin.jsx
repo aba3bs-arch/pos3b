@@ -116,6 +116,7 @@ export default function PanelAnunciosAdmin({ supabase, user, onCerrar }) {
       <p className="muted" style={{ margin: '0.5rem 0 0', fontSize: '0.85rem' }}>
         Se muestra en <strong>todas las sucursales</strong> cada vez que un usuario entra al POS (hasta pulsar Entendido en esa sesión).
         Puedes adjuntar una <strong>imagen pequeña</strong> (opcional).
+        Los <strong>enlaces</strong> que pegues en la descripción (https://… o www.…) se pueden pulsar y se abren en una página externa.
       </p>
 
       <div style={{ display: 'grid', gap: '0.5rem', marginTop: '1rem', maxWidth: 520 }}>

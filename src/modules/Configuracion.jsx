@@ -4443,6 +4443,9 @@ export default function Configuracion({
             Ejecuta <code>supabase/fix_bonos_reactivaciones.sql</code> para reactivar el bono de un empleado de tienda (Administrador / Gerente).
           </li>
           <li>
+            Ejecuta <code>supabase/fix_bonos_bloqueos.sql</code> para bloquear el bono de un empleado de tienda por N días (Administrador / Gerente).
+          </li>
+          <li>
             Ejecuta <code>supabase/schema.sql</code> para tablas de clientes, proveedores y compras.
           </li>
         </ul>

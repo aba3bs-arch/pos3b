@@ -2,6 +2,11 @@ import { listarSucursalesOperativas, etiquetaTienda, normalizarCodigoTienda, url
 import { esAdministradorPrincipal, nombreEsAdminPrincipal } from './adminPrincipal.js';
 import { crearNotificacion, TIPOS_NOTIF, marcarNotificacionAtendida } from './contabilidadNotificaciones.js';
 import { esAndresMarrero, normalizarRol } from './roles.js';
+import {
+  errorFaltaColumnaFotosChecador,
+  normalizarFotosChecador,
+  validarFotosChecador,
+} from './fotosChecador.js';
 
 export const AVISO_FALTA_CONTRATACION =
   'Falta la tabla de contratación. Ejecuta supabase/fix_contratacion.sql en Supabase.';
@@ -90,6 +95,7 @@ export const FORM_CONTRATACION_VACIO = {
   motivacion: '',
   referencias: '',
   foto_url: '',
+  fotos_checador: [],
   perfil_laboral: {
     disponibilidad_horario: null,
     tiene_celular: null,
@@ -1012,15 +1018,6 @@ export function validarFormularioContratacion(form) {
   return { ok: true, edad: filtro.edad, nombre, apellidos, telefono };
 }
 
-export function validarFotoAspirante(fotoUrl) {
-  const s = String(fotoUrl || '').trim();
-  if (!s) return { ok: false, error: 'Tómate o sube una foto para tu solicitud.' };
-  if (!s.startsWith('data:image/')) {
-    return { ok: false, error: 'La foto no es válida. Vuelve a tomarla.' };
-  }
-  return { ok: true };
-}
-
 export function validarRespuestasEvaluacion(respuestas) {
   // Con temporizador, una pregunta sin respuesta cuenta como incorrecta al calificar.
   if (!respuestas || typeof respuestas !== 'object') {
@@ -1036,8 +1033,8 @@ function payloadDesdeForm(form, opts = {}) {
   const val = validarFormularioContratacion(form);
   if (!val.ok) return { ok: false, error: val.error };
 
-  const foto = validarFotoAspirante(form.foto_url);
-  if (!foto.ok) return foto;
+  const fotos = validarFotosChecador(form.fotos_checador);
+  if (!fotos.ok) return fotos;
 
   const perfilCheck = validarPerfilLaboral(form.perfil_laboral, {
     tipo: form.tipo,
@@ -1098,7 +1095,8 @@ function payloadDesdeForm(form, opts = {}) {
       curp: String(form.curp || '').trim().toUpperCase() || null,
       motivacion: String(form.motivacion || '').trim() || null,
       referencias: String(form.referencias || '').trim() || null,
-      foto_url: String(form.foto_url || '').trim(),
+      foto_url: fotos.fotos[0],
+      fotos_checador: fotos.fotos,
       perfil_laboral: perfilPayload,
       evaluacion,
       evaluacion_pct: evaluacion.score_pct,
@@ -1121,11 +1119,21 @@ export async function enviarSolicitudContratacion(supabase, form, opts = {}) {
   if (!built.ok) return built;
   if (!supabase) return { ok: false, error: 'Sin conexión. Intenta más tarde.' };
 
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from('pos_contratacion_solicitudes')
     .insert([built.payload])
     .select('*')
     .single();
+
+  // Base sin fix_fotos_checador.sql: guardar al menos la foto 1 y no perder la postulación.
+  if (error && errorFaltaColumnaFotosChecador(error)) {
+    const { fotos_checador: _omit, ...sinFotos } = built.payload;
+    ({ data, error } = await supabase
+      .from('pos_contratacion_solicitudes')
+      .insert([sinFotos])
+      .select('*')
+      .single());
+  }
 
   if (error && faltaTabla(error)) return { ok: false, error: AVISO_FALTA_CONTRATACION };
   if (error) return { ok: false, error: error.message };
@@ -1320,6 +1328,13 @@ export function sucursalesInteresLabels(lista) {
   return ids.map((s) => etiquetaTienda(s)).join(', ');
 }
 
+/** Fotos de rostro de la postulación (2 del portal; solicitudes viejas solo traen foto_url). */
+export function fotosChecadorDeSolicitud(row) {
+  const fotos = normalizarFotosChecador(row?.fotos_checador);
+  if (fotos.length) return fotos;
+  return normalizarFotosChecador(row?.foto_url ? [row.foto_url] : []);
+}
+
 /**
  * Mapea una solicitud de contratación → campos del alta RH ABA3B.
  * PIN / RFC / NSS / banco quedan vacíos para completar en RH.
@@ -1370,6 +1385,8 @@ export function formRhDesdeSolicitudContratacion(row) {
     cp: String(row.cp || '').trim(),
     curp: String(row.curp || '').trim().toUpperCase(),
     notas,
+    fotos_checador: fotosChecadorDeSolicitud(row),
+    doc_foto: fotosChecadorDeSolicitud(row).length > 0,
     puesto: tipoRh === 'cubre_turno' ? 'Cubre turnos' : 'Cajero',
     rol_sistema: tipoRh === 'cubre_turno' ? '' : 'Cajero',
   };

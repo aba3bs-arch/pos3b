@@ -82,6 +82,51 @@ function vigente(a) {
   return true;
 }
 
+const RE_ENLACE = /\b(?:https?:\/\/|www\.)[^\s<>"']+/gi;
+const PUNTUACION_FINAL = /[.,;:!?¡¿'"»)\]}]+$/;
+
+function hrefSeguro(texto) {
+  const crudo = /^www\./i.test(texto) ? `https://${texto}` : texto;
+  try {
+    const u = new URL(crudo);
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Parte el texto del anuncio en trozos de texto y enlaces (http/https o www.).
+ * La puntuación pegada al final del enlace se deja como texto, salvo un `)`
+ * que cierre un `(` dentro del propio enlace.
+ * @returns {Array<{ tipo: 'texto', valor: string } | { tipo: 'enlace', valor: string, href: string }>}
+ */
+export function partirTextoConEnlaces(texto) {
+  const s = String(texto || '');
+  const out = [];
+  let ultimo = 0;
+  for (const m of s.matchAll(RE_ENLACE)) {
+    let enlace = m[0];
+    let cola = '';
+    const p = enlace.match(PUNTUACION_FINAL);
+    if (p) {
+      cola = p[0];
+      enlace = enlace.slice(0, -cola.length);
+      while (cola.startsWith(')') && (enlace.split('(').length > enlace.split(')').length)) {
+        enlace += ')';
+        cola = cola.slice(1);
+      }
+    }
+    const href = hrefSeguro(enlace);
+    if (!href) continue;
+    if (m.index > ultimo) out.push({ tipo: 'texto', valor: s.slice(ultimo, m.index) });
+    out.push({ tipo: 'enlace', valor: enlace, href });
+    ultimo = m.index + enlace.length;
+  }
+  if (ultimo < s.length) out.push({ tipo: 'texto', valor: s.slice(ultimo) });
+  return out;
+}
+
 /** Límite recomendado para imagen compacta de anuncio (lado mayor / bytes). */
 export const ANUNCIO_IMAGEN_MAX_SIDE = 480;
 export const ANUNCIO_IMAGEN_MAX_BYTES = 180 * 1024;

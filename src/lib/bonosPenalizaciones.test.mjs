@@ -616,4 +616,48 @@ import { rangoVentanaInventarioBono } from './bonosData.js'
   )
 }
 
+{
+  // Descanso hoy en el plan horario: esa persona cobra $0 y su parte no pasa al compañero.
+  const pagos = calcularPagosBonoPorEmpleado({
+    base: 200,
+    td: 200,
+    tn: 200,
+    pctTienda: 100,
+    plantilla: [
+      { id: 1, nombre: 'Kathara Lopez Coronado', turno_id: 'nocturno' },
+      { id: 2, nombre: 'María Jesús Ríos Mendez', turno_id: 'diurno' },
+    ],
+    descansoHoy: ['id:1'],
+  })
+  const kathara = pagos.find((p) => p.nombre === 'Kathara Lopez Coronado')
+  const maria = pagos.find((p) => p.nombre === 'María Jesús Ríos Mendez')
+  const reparto = resumenRepartoBono(pagos)
+  assert.equal(kathara.pago, 0)
+  assert.equal(kathara.descanso, true)
+  assert.equal(kathara.conFalta, false)
+  assert.match(kathara.ecuacion, /descanso hoy en plan horario/)
+  assert.equal(maria.pago, 200)
+  assert.equal(maria.descanso, false)
+  assert.equal(reparto.totalAPagar, 200)
+  assert.equal(reparto.cobran, 1)
+  assert.equal(reparto.enDescanso, 1)
+  assert.equal(textoLineaEmpleadoBono(kathara), 'Kathara Lopez Coronado descanso')
+
+  const conFaltaYDescanso = calcularPagosBonoPorEmpleado({
+    base: 200,
+    pctTienda: 100,
+    plantilla: [{ id: 1, nombre: 'Kathara' }],
+    bloqueosFalta: [{ clave: 'id:1' }],
+    descansoHoy: ['id:1'],
+  })
+  assert.equal(conFaltaYDescanso[0].conFalta, true)
+  assert.equal(conFaltaYDescanso[0].descanso, false)
+  assert.equal(conFaltaYDescanso[0].pago, 0)
+
+  const alertas = alertasVisiblesBono({ reglas: [] }, pagos)
+  assert.deepEqual(alertas.map((a) => a.texto), [
+    'Descanso · Kathara Lopez Coronado (sin bono hoy)',
+  ])
+}
+
 console.log('bonosPenalizaciones.test.mjs ok')

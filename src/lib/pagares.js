@@ -184,8 +184,11 @@ export function puedeRecolectarPagare(userOrNombre) {
   return RECOLECTORES_PAGARE.some((r) => nombreCoincidePatrones(nombre, r.patrones));
 }
 
-/** AMR / ABB / JLBB / FJBB: Eliminar o Rechazar pagaré. */
+/** Solo rol Administrador: Eliminar o Rechazar pagaré. Con solo nombre (sin rol) se usa AMR / ABB / JLBB / FJBB. */
 export function puedeEliminarPagare(userOrNombre) {
+  if (userOrNombre && typeof userOrNombre === 'object') {
+    return normalizarRol(userOrNombre.rol ?? userOrNombre.role) === 'Administrador';
+  }
   return puedeEliminarRechazarRcVirtual(userOrNombre);
 }
 
@@ -662,7 +665,7 @@ export async function registrarPagaresEnRcVirtual(supabase, { area, items, admin
 }
 
 /**
- * Eliminar / rechazar pagaré (AMR, ABB, JLBB, FJBB).
+ * Eliminar / rechazar pagaré (solo administradores).
  * Cancela abiertos, parciales, por recolectar o ya recolectados (salen de RC Virtual).
  */
 export async function cancelarPagare(supabase, pagare, opts = {}) {
@@ -671,7 +674,7 @@ export async function cancelarPagare(supabase, pagare, opts = {}) {
   if (!puedeEliminarPagare(opts.user || nombre)) {
     return {
       ok: false,
-      error: 'Solo AMR, ABB, JLBB o FJBB pueden eliminar o rechazar pagarés.',
+      error: 'Solo administradores pueden eliminar o rechazar pagarés.',
     };
   }
   const est = String(pagare.estado || '').toLowerCase();

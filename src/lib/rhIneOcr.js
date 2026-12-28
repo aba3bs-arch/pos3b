@@ -618,6 +618,9 @@ export function armarExtrasDesdeForm(form, extrasPrev = {}) {
     foto: Boolean(form.doc_foto),
     notas_alta: String(form.notas || '').trim() || null,
     ...(form.ine_foto ? { ine_foto: form.ine_foto } : {}),
+    ...(Array.isArray(form.fotos_checador) && form.fotos_checador.length
+      ? { fotos_checador: form.fotos_checador }
+      : {}),
   };
 
   // Campos exclusivos de Cubre Turno (no nómina / multi-tienda / solo día).

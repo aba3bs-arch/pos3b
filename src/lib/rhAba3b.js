@@ -6,6 +6,11 @@ import { detectarConflictoAltaUsuario } from './usuariosDuplicados.js';
 import { armarExtrasDesdeForm } from './rhIneOcr.js';
 import { normalizarRol } from './roles.js';
 import { pinEsCubreTurnoDeSucursal } from './cubreTurnoSync.js';
+import {
+  AVISO_FALTA_FOTOS_CHECADOR,
+  errorFaltaColumnaFotosChecador,
+  normalizarFotosChecador,
+} from './fotosChecador.js';
 
 export const AVISO_FALTA_RH_ABA3B =
   'Ejecuta en Supabase: supabase/fix_rh_aba3b.sql para el módulo RH ABA3B.';
@@ -996,6 +1001,20 @@ export async function crearOVincularUsuarioPosDesdeRh(supabase, emp, {
   };
 }
 
+/** Copia las fotos de rostro del aspirante a usuarios.fotos_checador (reloj checador). */
+export async function copiarFotosChecadorAUsuario(supabase, usuarioId, fotosChecador) {
+  const fotos = normalizarFotosChecador(fotosChecador);
+  if (!supabase || !usuarioId || !fotos.length) return { copiadas: false };
+  const { error } = await supabase.from('usuarios').update({ fotos_checador: fotos }).eq('id', usuarioId);
+  if (error) {
+    return {
+      copiadas: false,
+      error: errorFaltaColumnaFotosChecador(error) ? AVISO_FALTA_FOTOS_CHECADOR : error.message,
+    };
+  }
+  return { copiadas: true };
+}
+
 export async function altaEmpleadoRh(supabase, form = {}, { user } = {}) {
   if (!puedeGestionarRh(user)) {
     return { ok: false, error: 'Solo administrador o gerente pueden dar de alta.' };
@@ -1195,6 +1214,15 @@ export async function altaEmpleadoRh(supabase, form = {}, { user } = {}) {
     extraPos = tipo === 'administrador'
       ? (pos.mensaje ? ` ${pos.mensaje}` : ' Queda en la pestaña Administradores.')
       : (pos.omitido ? '' : ' Ya aparece en Usuarios y nómina.');
+    if (pos.usuario?.id) {
+      const fotos = await copiarFotosChecadorAUsuario(
+        supabase,
+        pos.usuario.id,
+        form.fotos_checador || data.extras?.fotos_checador,
+      );
+      if (fotos.copiadas) extraPos += ' Sus fotos de rostro quedaron en Usuarios para el checador.';
+      else if (fotos.error) extraPos += ` (Fotos checador: ${fotos.error})`;
+    }
     // Typo en nombre (Geovani/giovani): unificar si quedó otra ficha activa.
     if (pos.usuario?.id && !pos.omitido) {
       try {

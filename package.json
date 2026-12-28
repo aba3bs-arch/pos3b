@@ -19,6 +19,7 @@
     "electron:build:installer": "cross-env VITE_BASE_PATH=./ vite build && electron-builder --win nsis"
   },
   "dependencies": {
+    "@mediapipe/tasks-vision": "0.10.21",
     "@supabase/supabase-js": "^2.49.1",
     "@vladmandic/face-api": "^1.7.15",
     "html5-qrcode": "^2.3.8",
