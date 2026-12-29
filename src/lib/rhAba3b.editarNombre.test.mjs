@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { editarEmpleadoRh } from './rhAba3b.js';
-import { conNombreVigenteCt, listarCatalogoCt, sincronizarNombreCtSolicitudes, ventanaPinParaFecha } from './cubreSolicitudes.js';
+import { validarPinTemporalCt, listarCatalogoCt, sincronizarNombreCtSolicitudes, ventanaPinParaFecha } from './cubreSolicitudes.js';
 import { refrescarNombresCtPlan } from './planHorario.js';
 
 const admin = { id: 'adm', nombre: 'Admin', rol: 'Administrador' };
@@ -87,18 +87,20 @@ const sol = (id, estado, fecha, extra = {}) => ({
   assert.equal((await editarEmpleadoRh(sb, 'rh1', { nombre_completo: 'Ana Ruiz' }, { user: admin })).empleado.nombre_completo, 'Ana Ruiz');
 }
 
-// Turno en curso: se conserva el nombre operativo y el panel muestra el vigente.
+// Turno en curso: la solicitud muestra el nombre nuevo y la sesión conserva el original.
 {
   const ahora = new Date('2026-12-29T12:00:00-07:00');
-  const sb = crearMock({ pos_cubre_solicitudes: [sol('hoy', 'aceptada', '2026-12-29'), sol('ayer', 'aceptada', '2026-12-27')] });
+  const sb = crearMock({
+    rh_empleados: [ct()],
+    pos_cubre_solicitudes: [sol('hoy', 'aceptada', '2026-12-29'), sol('ayer', 'aceptada', '2026-12-27', { pin_temporal: '1111' })],
+  });
   const res = await sincronizarNombreCtSolicitudes(sb, 'rh1', 'Nombrenuevo Prueba', ahora);
-  assert.deepEqual(res, { ok: true, actualizadas: 1, enCurso: 1 });
-  assert.equal(sb.tablas.pos_cubre_solicitudes[0].ct_nombre, 'Nombreviejo Prueba');
-  const vista = conNombreVigenteCt(
-    [sb.tablas.pos_cubre_solicitudes[0], sol('c', 'cancelada', '2026-12-29')],
-    [{ rh_id: 'rh1', nombre: 'Nombrenuevo Prueba' }],
-  );
-  assert.deepEqual(vista.map((s) => s.ct_nombre), ['Nombrenuevo Prueba', 'Nombreviejo Prueba']);
+  assert.deepEqual(res, { ok: true, actualizadas: 2, enCurso: 1 });
+  await sincronizarNombreCtSolicitudes(sb, 'rh1', 'Otro Prueba', ahora);
+  assert.equal(sb.tablas.pos_cubre_solicitudes[0].ct_nombre, 'Otro Prueba');
+  assert.deepEqual(sb.tablas.rh_empleados[0].extras.ct_sucursales, ['3B2']);
+  const pin = await validarPinTemporalCt(sb, '4827', '3B2', ahora);
+  assert.equal(pin.solicitud.ct_nombre, 'Nombreviejo Prueba');
 }
 
 // Plan horario: plantilla y semanas; los nombres manuales no cambian.
