@@ -448,7 +448,65 @@ export async function listarSolicitudesCt(supabase, opts = {}) {
   return { ok: true, data: data || [] };
 }
 
-/** Gracia tras fin de turno: el PIN temporal se cierra 60 min después. */
+/**
+ * Copia el nombre corregido en RH a las solicitudes activas del CT.
+ * La sesión de caja, los marcajes y los faltantes del CT se identifican por nombre,
+ * así que en un turno con PIN ya activo se guarda el nombre original en
+ * extras.ct_nombre_turno y validarPinTemporalCt lo sigue usando ese turno.
+ */
+export async function sincronizarNombreCtSolicitudes(supabase, rhId, nombre, ahora = new Date()) {
+  const nuevo = String(nombre || '').trim();
+  if (!supabase || !rhId || !nuevo) return { ok: true, actualizadas: 0, enCurso: 0 };
+  const res = await listarSolicitudesCt(supabase, { ctRhId: rhId, estados: ['solicitada', 'aceptada', 'cumplida'], limit: 400 });
+  if (!res.ok) return { ...res, actualizadas: 0, enCurso: 0 };
+  const cambios = res.data.filter((s) => (
+    (ESTADOS_OCUPAN_CT.has(s.estado) || pinTemporalCtActivo(s, ahora))
+    && String(s.ct_nombre || '').trim() !== nuevo
+  ));
+  if (!cambios.length) return { ok: true, actualizadas: 0, enCurso: 0 };
+
+  const enCurso = cambios.filter((s) => pinTemporalCtActivo(s, ahora));
+  if (enCurso.length) {
+    const { data: emp, error } = await supabase.from('rh_empleados').select('id, extras').eq('id', rhId).maybeSingle();
+    if (error || !emp) return { ok: false, error: error?.message || 'CT no encontrado.', actualizadas: 0, enCurso: 0 };
+    const ex = extrasCt(emp);
+    const previos = ex.ct_nombre_turno && typeof ex.ct_nombre_turno === 'object' ? ex.ct_nombre_turno : {};
+    const vigentes = {};
+    for (const s of res.data) {
+      if (previos[s.id] && pinTemporalCtActivo(s, ahora)) vigentes[s.id] = previos[s.id];
+    }
+    for (const s of enCurso) {
+      if (!vigentes[s.id] && s.ct_nombre) vigentes[s.id] = String(s.ct_nombre).trim();
+    }
+    const { error: upErr } = await supabase
+      .from('rh_empleados')
+      .update({ extras: { ...ex, ct_nombre_turno: vigentes }, updated_at: new Date().toISOString() })
+      .eq('id', rhId);
+    if (upErr) return { ok: false, error: upErr.message, actualizadas: 0, enCurso: 0 };
+  }
+
+  const { data, error } = await supabase
+    .from('pos_cubre_solicitudes')
+    .update({ ct_nombre: nuevo, updated_at: new Date().toISOString() })
+    .in('id', cambios.map((s) => s.id))
+    .select('id');
+  if (error) return { ok: false, error: error.message, actualizadas: 0, enCurso: 0 };
+  return { ok: true, actualizadas: (data || []).length, enCurso: enCurso.length };
+}
+
+/** Si el CT se renombró a mitad de turno, la sesión conserva el nombre con que empezó. */
+async function conNombreOperativoCt(supabase, res) {
+  const s = res?.ok ? res.solicitud : null;
+  if (!s?.ct_rh_id) return res;
+  try {
+    const { data } = await supabase.from('rh_empleados').select('extras').eq('id', s.ct_rh_id).maybeSingle();
+    const original = String(extrasCt(data).ct_nombre_turno?.[s.id] || '').trim();
+    return original ? { ...res, solicitud: { ...s, ct_nombre: original } } : res;
+  } catch {
+    return res;
+  }
+}
+
 export const GRACIA_PIN_TEMPORAL_CT_MIN = 60;
 
 /**
@@ -1273,11 +1331,11 @@ export async function validarPinTemporalCt(supabase, pin, sucursal, ahora = new 
       return { ok: false };
     }
     if (!retry.data?.length) return { ok: false };
-    return resolverPinTemporalEncontrado(retry.data, suc, ahora);
+    return conNombreOperativoCt(supabase, resolverPinTemporalEncontrado(retry.data, suc, ahora));
   }
 
   if (!data?.length) return { ok: false };
-  return resolverPinTemporalEncontrado(data, suc, ahora);
+  return conNombreOperativoCt(supabase, resolverPinTemporalEncontrado(data, suc, ahora));
 }
 
 function resolverPinTemporalEncontrado(rows, sucursalLogin, ahora) {

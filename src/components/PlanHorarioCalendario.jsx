@@ -16,6 +16,7 @@ import {
   fechasSemanaPlan,
   formatoBloqueHorario,
   fusionarPlanConUsuarios,
+  refrescarNombresCtPlan,
   limpiarOverrideSemana,
   listarCandidatosCt,
   mapasRhParaPlan,
@@ -243,11 +244,12 @@ export default function PlanHorarioCalendario({ supabase, user, sucursal }) {
     ]);
     setUsuarios(us);
     const rhList = rhAll.data || [];
-    setRhCubre(rhList.filter((e) => String(e.tipo_empleado || '') === 'cubre_turno'));
+    const listaCt = rhList.filter((e) => String(e.tipo_empleado || '') === 'cubre_turno');
+    setRhCubre(listaCt);
     setCatalogoCt(cat.data || []);
     const mapas = mapasRhParaPlan(rhList);
     const base = sync.ok && sync.plan ? sync.plan : leerPlanHorarioLocal();
-    setPlan(fusionarPlanConUsuarios(base, us, mapas));
+    setPlan(refrescarNombresCtPlan(fusionarPlanConUsuarios(base, us, mapas), listaCt));
     if (sync.aviso || sync.sinTabla) setAviso(sync.aviso || AVISO_FALTA_PLAN_HORARIO_SQL);
     else setAviso('');
     setDirty(false);

@@ -1315,11 +1315,19 @@ export async function editarEmpleadoRh(supabase, empleadoId, patch = {}, { user 
   if (patch.curp != null) upd.curp = String(patch.curp).trim().toUpperCase() || null;
   if (patch.rfc != null) upd.rfc = String(patch.rfc).trim().toUpperCase() || null;
   if (patch.nombre != null || patch.apellidos != null || patch.nombre_completo != null) {
-    upd.nombre_completo = armarNombreCompleto({
-      nombre: patch.nombre ?? prev.empleado.nombre,
-      apellidos: patch.apellidos ?? prev.empleado.apellidos,
-      nombre_completo: patch.nombre_completo,
-    });
+    // El formulario de edición reenvía el expediente completo, con el nombre_completo
+    // anterior. Si vienen nombre o apellidos, se recalcula desde ellos.
+    const editaPartes = patch.nombre != null || patch.apellidos != null;
+    const nombreFinal = String((patch.nombre ?? prev.empleado.nombre) || '').trim();
+    const apellidosFinal = String((patch.apellidos ?? prev.empleado.apellidos) || '').trim();
+    if (patch.nombre != null && !nombreFinal) return { ok: false, error: 'Indica el nombre.' };
+    upd.nombre_completo = editaPartes && nombreFinal
+      ? [nombreFinal, apellidosFinal].filter(Boolean).join(' ').replace(/\s+/g, ' ')
+      : armarNombreCompleto({
+        nombre: nombreFinal,
+        apellidos: apellidosFinal,
+        nombre_completo: patch.nombre_completo,
+      });
   }
   if (patch.recontratable === true) upd.motivo_no_recontratable = null;
   if (patch.recontratable === false && !String(patch.motivo_no_recontratable || prev.empleado.motivo_no_recontratable || '').trim()) {
@@ -1365,11 +1373,16 @@ export async function editarEmpleadoRh(supabase, empleadoId, patch = {}, { user 
   });
 
   let extraPos = '';
+  // El usuario POS conserva su nombre: en este guardado se busca con el anterior.
+  const nombreCambio = nombreCompletoRh(data) !== nombreCompletoRh(prev.empleado);
+  const empParaSync = nombreCambio
+    ? { ...data, nombre: prev.empleado.nombre, apellidos: prev.empleado.apellidos, nombre_completo: prev.empleado.nombre_completo }
+    : data;
   const pasoACubreTurno = esExpedienteCubreTurno(data)
     && !esExpedienteCubreTurno(prev.empleado)
     && data.estado === 'activo';
   if (pasoACubreTurno) {
-    const sync = await sincronizarUsuarioPosActivo(supabase, data, false);
+    const sync = await sincronizarUsuarioPosActivo(supabase, empParaSync, false);
     if (!sync.ok) extraPos = ` POS: ${sync.error}`;
     else if ((sync.ids || []).length) extraPos = ' Su acceso POS anterior quedó inactivo (Cubre Turno no entra a Usuarios ni nómina).';
   }
@@ -1384,13 +1397,24 @@ export async function editarEmpleadoRh(supabase, empleadoId, patch = {}, { user 
       extraPos = ' Su acceso quedó como Administrador. No entra a nómina de tienda.';
     }
   } else if (sucursalCambio && data.tipo_empleado !== 'indirecto' && data.tipo_empleado !== 'cubre_turno' && !esExpedienteAdministrador(data)) {
-    const sync = await sincronizarUsuarioPosSucursal(supabase, data, data.sucursal_id);
+    const sync = await sincronizarUsuarioPosSucursal(supabase, empParaSync, data.sucursal_id);
     if (!sync.ok) extraPos = ` POS: ${sync.error}`;
     else if ((sync.ids || []).length) extraPos = ' También se actualizó en Usuarios / POS.';
   }
 
   // Si es CT y cambió el nombre, asegurar subcategoría de gasto.
   if (data.tipo_empleado === 'cubre_turno' && upd.nombre_completo) {
+    try {
+      const { sincronizarNombreCtSolicitudes } = await import('./cubreSolicitudes.js');
+      const sync = await sincronizarNombreCtSolicitudes(supabase, data.id, upd.nombre_completo);
+      if (!sync.ok && !sync.faltaTabla) {
+        extraPos += ` No se actualizó el nombre en sus solicitudes CT: ${sync.error}`;
+      } else if (sync.enCurso) {
+        extraPos += ' En el turno en curso, la caja y el reloj checador siguen usando el nombre anterior para no separar sus marcajes.';
+      }
+    } catch (e) {
+      extraPos += ` No se actualizó el nombre en sus solicitudes CT: ${e?.message || e}`;
+    }
     try {
       const { asegurarCategoriaGastoCt } = await import('./cubreTurnoAlta.js');
       await asegurarCategoriaGastoCt(supabase, data.nombre_completo || data.nombre);
