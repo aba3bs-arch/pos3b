@@ -448,6 +448,45 @@ export async function listarSolicitudesCt(supabase, opts = {}) {
   return { ok: true, data: data || [] };
 }
 
+/** Muestra en las solicitudes activas el nombre vigente del catálogo CT. */
+export function conNombreVigenteCt(solicitudes = [], catalogo = []) {
+  const nombres = new Map((catalogo || []).map((c) => [String(c.rh_id), c.nombre]));
+  return (solicitudes || []).map((s) => {
+    const vigente = ESTADOS_OCUPAN_CT.has(s?.estado) ? nombres.get(String(s.ct_rh_id)) : '';
+    return vigente && vigente !== s.ct_nombre ? { ...s, ct_nombre: vigente } : s;
+  });
+}
+
+/**
+ * Copia el nombre corregido en RH a las solicitudes activas del CT.
+ * Si el PIN temporal ya está activo se conserva el nombre guardado: la sesión de caja
+ * y los marcajes del CT se identifican por ese nombre.
+ */
+export async function sincronizarNombreCtSolicitudes(supabase, rhId, nombre, ahora = new Date()) {
+  const nuevo = String(nombre || '').trim();
+  if (!supabase || !rhId || !nuevo) return { ok: true, actualizadas: 0, enCurso: 0 };
+  const res = await listarSolicitudesCt(supabase, { ctRhId: rhId, estados: [...ESTADOS_OCUPAN_CT], limit: 400 });
+  if (!res.ok) return { ...res, actualizadas: 0, enCurso: 0 };
+  let actualizadas = 0;
+  let enCurso = 0;
+  for (const s of res.data) {
+    if (String(s.ct_nombre || '').trim() === nuevo) continue;
+    if (pinTemporalCtActivo(s, ahora)) {
+      enCurso += 1;
+      continue;
+    }
+    const { data, error } = await supabase
+      .from('pos_cubre_solicitudes')
+      .update({ ct_nombre: nuevo, updated_at: new Date().toISOString() })
+      .eq('id', s.id)
+      .eq('estado', s.estado)
+      .select('id');
+    if (error) return { ok: false, error: error.message, actualizadas, enCurso };
+    actualizadas += (data || []).length;
+  }
+  return { ok: true, actualizadas, enCurso };
+}
+
 /** Gracia tras fin de turno: el PIN temporal se cierra 60 min después. */
 export const GRACIA_PIN_TEMPORAL_CT_MIN = 60;
 

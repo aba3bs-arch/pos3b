@@ -9,6 +9,7 @@ import {
   pinValidoHastaEfectivo,
   aceptarSolicitudCt,
   cancelarSolicitudCt,
+  conNombreVigenteCt,
   listarCatalogoCt,
   listarSolicitudesCt,
   marcarCumplidaCt,
@@ -168,7 +169,7 @@ export default function PanelCubreSolicitudes({ supabase, user, sucursal }) {
       }),
     ]);
     setCatalogo(cat.data || []);
-    setSolicitudes(sol.data || []);
+    setSolicitudes(conNombreVigenteCt(sol.data || [], cat.data || []));
     setAviso(cat.error || sol.faltaTabla ? (sol.error || cat.error || '') : (sol.error || ''));
     if (sol.faltaTabla) setAviso(AVISO_FALTA_CUBRE_SOLICITUDES);
 

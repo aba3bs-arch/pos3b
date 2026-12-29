@@ -435,6 +435,27 @@ export function fusionarPlanConUsuarios(plan, usuarios, opts = {}) {
   return conFilas(prev, filas);
 }
 
+/** Las celdas ligadas a un CT de RH muestran el nombre vigente de su expediente. */
+export function refrescarNombresCtPlan(plan, rhCubre = []) {
+  const next = normalizarPlan(plan);
+  const nombres = new Map();
+  for (const e of rhCubre || []) {
+    const nombre = e?.id != null ? nombreRh(e) : '';
+    if (nombre) nombres.set(`rh:${e.id}`, nombre);
+  }
+  if (!nombres.size) return next;
+  const refrescar = (celdas) => {
+    for (const c of Object.values(celdas)) {
+      if (c.ctId && nombres.has(c.ctId)) c.ctNombre = nombres.get(c.ctId);
+    }
+  };
+  next.filas.forEach((f) => refrescar(f.celdas));
+  for (const semana of Object.values(next.overridesSemana)) {
+    Object.values(semana).forEach(refrescar);
+  }
+  return next;
+}
+
 export function agruparFilasPorTienda(plan) {
   const filas = normalizarPlan(plan).filas;
   const porSuc = new Map();
