@@ -8,8 +8,8 @@ import {
 import { EVENTO_TURNOS } from '../lib/turnos.js';
 
 /**
- * Mientras el turno a entregar no tenga corte de caja, el cajero solo puede
- * entrar a Corte de caja. En esa pantalla el candado se reduce a un aviso.
+ * Si el corte automático no pudo guardarse y el turno a entregar sigue sin
+ * corte de caja, el cajero solo puede entrar a Corte de caja.
  */
 export default function CandadoCorteCajaOverlay({
   supabase,
@@ -26,6 +26,12 @@ export default function CandadoCorteCajaOverlay({
     if (!aplica) {
       setEstado(null);
       return;
+    }
+    try {
+      const { asegurarCorteCajaAutomatico } = await import('../lib/corteCajaAutomatico.js');
+      await asegurarCorteCajaAutomatico(supabase, { user, sucursal });
+    } catch {
+      /* si el automático falla, el candado pide guardarlo a mano */
     }
     const r = await consultarCandadoCorteCaja(supabase, { user, sucursal });
     setEstado(r);

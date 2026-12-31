@@ -162,6 +162,7 @@ import AlertaAsaltoOverlay from './components/AlertaAsaltoOverlay.jsx';
 import ActualizacionPendienteOverlay from './components/ActualizacionPendienteOverlay.jsx';
 import VentaAbarrotesEnVivo from './components/VentaAbarrotesEnVivo.jsx';
 import CandadoCorteCajaOverlay from './components/CandadoCorteCajaOverlay.jsx';
+import CorteCajaAutomatico from './components/CorteCajaAutomatico.jsx';
 import ReleaseAvisoOverlay from './components/ReleaseAvisoOverlay.jsx';
 import SelectorSucursal from './components/SelectorSucursal.jsx';
 import { usePresenciaSucursales } from './hooks/usePresenciaSucursales.js';
@@ -2218,6 +2219,7 @@ function App() {
         {user ? <ReleaseAvisoOverlay user={user} /> : null}
         {user ? <ActualizacionPendienteOverlay user={user} supabase={supabase} /> : null}
         {user && sucursal ? <VentaAbarrotesEnVivo supabase={supabase} sucursal={sucursal} /> : null}
+        {user && sucursal ? <CorteCajaAutomatico supabase={supabase} sucursal={sucursal} user={user} /> : null}
         {user && sucursal ? (
           <CandadoCorteCajaOverlay
             supabase={supabase}

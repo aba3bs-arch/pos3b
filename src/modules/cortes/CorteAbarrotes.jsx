@@ -126,6 +126,8 @@ export default function CorteAbarrotes({ supabase, sucursal, user }) {
   const abrirCandadoCierre = async () => {
     if (bloqueoCierre) return alert(bloqueoCierre);
     try {
+      const { asegurarCorteCajaAutomatico } = await import('../../lib/corteCajaAutomatico.js');
+      await asegurarCorteCajaAutomatico(supabase, { user, sucursal });
       const { consultarCandadoCorteCaja } = await import('../../lib/candadoCorteCajaPendiente.js');
       const candadoCaja = await consultarCandadoCorteCaja(supabase, { user, sucursal });
       if (candadoCaja?.pendiente) {

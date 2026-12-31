@@ -36,6 +36,8 @@ import { imprimirCorte } from '../lib/impresion.js';
 import { leerConfigImpresion } from '../lib/posConfig.js';
 import SelectorCalendario from '../components/SelectorCalendario.jsx';
 import { createSubmitLock } from '../lib/submitLock.js';
+import { EVENTO_CORTE_CAJA_GUARDADO } from '../lib/candadoCorteCajaPendiente.js';
+import { corteCajaAutomaticoSinCorregir } from '../lib/corteCajaAutomatico.js';
 
 function fmtHora(iso) {
   if (!iso) return '—';
@@ -108,6 +110,7 @@ export default function CorteCaja({ supabase, sucursal, user, inventario, invent
   const [ventasOtrasTiendas, setVentasOtrasTiendas] = useState(null);
   const [ventasDiaSinTurno, setVentasDiaSinTurno] = useState(0);
   const [corteExistente, setCorteExistente] = useState(null);
+  const [tickCorteGuardado, setTickCorteGuardado] = useState(0);
   const [modoCorregir, setModoCorregir] = useState(false);
   const [bloqueoCorte, setBloqueoCorte] = useState('');
   const guardarLock = useRef(createSubmitLock()).current;
@@ -277,7 +280,13 @@ export default function CorteCaja({ supabase, sucursal, user, inventario, invent
     return () => {
       cancelled = true;
     };
-  }, [supabase, sucursal, fecha, turnoActivo?.id, ventas.length]);
+  }, [supabase, sucursal, fecha, turnoActivo?.id, ventas.length, tickCorteGuardado]);
+
+  useEffect(() => {
+    const onGuardado = () => setTickCorteGuardado((n) => n + 1);
+    window.addEventListener(EVENTO_CORTE_CAJA_GUARDADO, onGuardado);
+    return () => window.removeEventListener(EVENTO_CORTE_CAJA_GUARDADO, onGuardado);
+  }, []);
 
   const puedeCorregirCorte = useMemo(() => {
     const rol = normalizarRol(user?.rol);
@@ -702,7 +711,7 @@ export default function CorteCaja({ supabase, sucursal, user, inventario, invent
           <p className="muted" style={{ margin: '0.5rem 0 0', fontSize: '0.82rem', color: 'var(--brand-gold)' }}>
             Turno saliente disponible:{' '}
             <strong>{nombreTurnoLegible(opcionesCorte.find((o) => o.motivo === 'entrega')?.turno)}</strong>
-            {' · '}si aún no tiene corte, ciérralo primero (también puede hacerlo el cajero entrante).
+            {' · '}al terminar el turno el corte se guarda solo con el total del sistema. Si contaste otro efectivo, elige ese turno y usa Corregir corte.
           </p>
         )}
       </div>
@@ -871,6 +880,12 @@ export default function CorteCaja({ supabase, sucursal, user, inventario, invent
                 {corteExistente?.existe ? 'Imprimir corte' : 'Imprimir preview'}
               </button>
             </div>
+            {corteExistente?.existe && !modoCorregir && corteCajaAutomaticoSinCorregir(corteExistente.corte) && (
+              <p role="status" style={{ margin: '0.65rem 0 0', fontSize: '0.85rem', color: '#9a3412', fontWeight: 700 }}>
+                Este corte se guardó solo al terminar el turno, con el efectivo que marca el sistema.
+                Si al contar la caja el monto es otro, pulsa Corregir corte actual.
+              </p>
+            )}
             {corteExistente?.existe && !modoCorregir && (
               <p className="muted" style={{ margin: '0.65rem 0 0', fontSize: '0.82rem' }}>
                 Puedes reimprimir el corte guardado cuando lo necesites (también desde la lista de abajo).
