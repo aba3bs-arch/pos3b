@@ -125,6 +125,13 @@ export default function CorteAbarrotes({ supabase, sucursal, user }) {
 
   const abrirCandadoCierre = async () => {
     if (bloqueoCierre) return alert(bloqueoCierre);
+    try {
+      const { consultarCandadoCorteCaja } = await import('../../lib/candadoCorteCajaPendiente.js');
+      const candadoCaja = await consultarCandadoCorteCaja(supabase, { user, sucursal });
+      if (candadoCaja?.pendiente) {
+        return alert(`${candadoCaja.mensaje} Guárdalo en Corte de caja antes de cerrar Abarrotes.`);
+      }
+    } catch { /* si no se pudo consultar, el cierre sigue con las reglas de siempre */ }
     const f = estado.folio || folio;
     if (!f?.trim()) return alert('Capture el folio de abarrotes.');
     await ventaPosAlCierre();

@@ -367,6 +367,10 @@ export default function CorteCaja({ supabase, sucursal, user, inventario, invent
         );
       }
       setCorteExistente({ existe: true, corte: { ...corte, id: r.id, efectivo_contado: contado }, origen: r.id ? 'nube' : 'local' });
+      try {
+        const { avisarCorteCajaGuardado } = await import('../lib/candadoCorteCajaPendiente.js');
+        avisarCorteCajaGuardado();
+      } catch { /* el candado vuelve a consultar solo */ }
       setNotas('');
       if (leerConfigImpresion().autoCorte) {
         await imprimirCorteDesdeResumen(contado);

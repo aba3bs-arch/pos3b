@@ -165,7 +165,7 @@ const GUIAS = [
       ['corte de caja', 6], ['corte', 3], ['cortes', 3], ['cuadre', 4], ['no cuadra', 5], ['arqueo', 5], ['cerrar caja', 5], ['cierre de caja', 5],
       ['efectivo contado', 5], ['corroboracion', 4], ['corregir corte', 6], ['cerrar turno', 3], ['cerrar el corte', 5],
     ],
-    texto: 'Corte de caja (no es el Corte Virtual/Abarrotes/Garage): elige Turno y Fecha → «Actualizar día» → en la pestaña Corte cuenta el efectivo y captura «Efectivo contado en caja (MXN)» en el Arqueo. Si hubo Tarjeta, Transferencia o QR, llena la Corroboración otros rubros. Pulsa «Guardar corte»; si ya existe, «Corregir corte actual» → «Guardar corrección». Luego «Imprimir corte». Solo cierras tu turno; si falta o sobra, anótalo y avisa, no ajustes el contado.',
+    texto: 'Corte de caja (no es el Corte Virtual/Abarrotes/Garage): elige Turno y Fecha → «Actualizar día» → en la pestaña Corte cuenta el efectivo y captura «Efectivo contado en caja (MXN)» en el Arqueo. Si hubo Tarjeta, Transferencia o QR, llena la Corroboración otros rubros. Pulsa «Guardar corte»; si ya existe, «Corregir corte actual» → «Guardar corrección». Luego «Imprimir corte». Solo cierras tu turno; si falta o sobra, anótalo y avisa, no ajustes el contado. Si el turno anterior no tiene corte guardado, el cajero ve un aviso y no puede seguir en el POS hasta guardarlo. El relevo también puede hacerlo.',
   },
   {
     id: 'cobranza',
