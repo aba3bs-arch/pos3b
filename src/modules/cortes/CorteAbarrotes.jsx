@@ -301,6 +301,7 @@ export default function CorteAbarrotes({ supabase, sucursal, user }) {
             estado: res.estadoImpresion || estadoCierre,
             gastos: res.gastosImpresion || gastosPreview,
             calc: res.calcImpresion || calcCierre,
+            tipo_cierre: 'cierre_operativo',
           }),
         );
       }
@@ -336,6 +337,7 @@ export default function CorteAbarrotes({ supabase, sucursal, user }) {
         estado: res.estadoImpresion || estado,
         gastos: res.gastosImpresion || gastos,
         calc: res.calcImpresion || calc,
+        tipo_cierre: 'recoleccion',
       }),
     );
     alert(
@@ -556,9 +558,6 @@ export default function CorteAbarrotes({ supabase, sucursal, user }) {
         onEliminar={eliminarCierreHistorial}
         onGuardarEdicion={editarCierreHistorial}
         onRestaurar={restaurarCierreHistorial}
-        columnasExtra={[
-          { key: 'cajero', label: 'Cajero', render: (h) => h.usuario_nombre || h.detalle?.usuario_nombre || h.detalle?.cajero || '—' },
-        ]}
       />
 
       <CandadoRecargasMp

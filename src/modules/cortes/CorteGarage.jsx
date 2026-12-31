@@ -15,7 +15,7 @@ import {
   prepararTrasRecoleccionGarage,
   round2,
 } from '../../lib/corteContabilidad/calc.js';
-import { etiquetaTipoCierre, puedeEditarCorteCampo } from '../../lib/corteContabilidad/permisos.js';
+import { puedeEditarCorteCampo } from '../../lib/corteContabilidad/permisos.js';
 import CorteVirtualDesgloseModal from '../../components/corteContabilidad/CorteVirtualDesgloseModal.jsx';
 import {
   datosImpresionCorteActual,
@@ -524,13 +524,6 @@ export default function CorteGarage({ supabase, sucursal, user, sinAlertas = fal
         onEliminar={eliminarCierreHistorial}
         onGuardarEdicion={editarCierreHistorial}
         onRestaurar={restaurarCierreHistorial}
-        columnasExtra={[
-          {
-            key: 'tipo',
-            label: 'Tipo',
-            render: (h) => etiquetaTipoCierre(h?.detalle),
-          },
-        ]}
       />
     </div>
     </CorteConTeclado>

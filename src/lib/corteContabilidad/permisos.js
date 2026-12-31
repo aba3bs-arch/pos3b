@@ -107,6 +107,38 @@ export function etiquetaTipoCierre(detalle) {
   return 'Cierre';
 }
 
+function tipoCierreTexto(rowOrDetalle) {
+  return String(
+    rowOrDetalle?.detalle?.tipo_cierre
+    || rowOrDetalle?.tipo_cierre
+    || rowOrDetalle?.turno
+    || '',
+  ).toLowerCase();
+}
+
+export function esRecoleccionCierre(rowOrDetalle) {
+  return tipoCierreTexto(rowOrDetalle).includes('recolec');
+}
+
+/** Nombre de quien cerró el turno o registró la recolección. */
+export function nombreQuienCerroORecolecto(h) {
+  const n = String(
+    h?.usuario_nombre
+    || h?.detalle?.usuario_nombre
+    || h?.detalle?.cajero
+    || h?.detalle?.recolector
+    || '',
+  ).trim();
+  return n || '—';
+}
+
+/** Etiqueta del ticket: borrador = Cajero; recolección = Recolectó; cierre = Cerró. */
+export function etiquetaPersonaCierre(data) {
+  if (data?.es_borrador) return 'Cajero';
+  if (esRecoleccionCierre(data)) return 'Recolectó';
+  return 'Cerró';
+}
+
 /** ¿Puede editar un campo operativo del corte? (cajero: moneda final, faltante, gastos) */
 export function puedeEditarCorteCampo(perm, campo) {
   if (!perm || perm.soloLectura) return false;

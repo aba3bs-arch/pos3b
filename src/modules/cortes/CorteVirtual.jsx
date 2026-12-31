@@ -22,7 +22,7 @@ import {
   imprimirCorteContabilidad,
   imprimirRecoleccionVirtual,
 } from '../../lib/impresionCorteContabilidad.js';
-import { etiquetaTipoCierre, puedeEditarCorteCampo } from '../../lib/corteContabilidad/permisos.js';
+import { puedeEditarCorteCampo } from '../../lib/corteContabilidad/permisos.js';
 import { fmtCorte, useCorteContabilidad } from '../../lib/corteContabilidad/useCorteContabilidad.js';
 import { etiquetaTienda } from '../../constants/sucursales.js';
 import {
@@ -624,10 +624,6 @@ export default function CorteVirtual({ supabase, sucursal, user, onNavigate, sin
         onEliminar={eliminarCierreHistorial}
         onGuardarEdicion={editarCierreHistorial}
         onRestaurar={restaurarCierreHistorial}
-        columnasExtra={[
-          { key: 'tipo', label: 'Tipo', render: (h) => etiquetaTipoCierre(h.detalle) },
-          { key: 'usuario', label: 'Usuario', render: (h) => h.usuario_nombre || '—' },
-        ]}
       />
     </div>
     </CorteConTeclado>

@@ -2,7 +2,7 @@ import { abrirVentanaImpresion, cssTicketPosLegible } from './impresion.js';
 import { leerNombreNegocio, leerLogoUrl } from './branding.js';
 import { ETIQUETA_AREA } from './contabilidadConstants.js';
 import { etiquetaTienda } from '../constants/sucursales.js';
-import { etiquetaTipoCierre } from './corteContabilidad/permisos.js';
+import { etiquetaPersonaCierre, etiquetaTipoCierre } from './corteContabilidad/permisos.js';
 import { gastoDescuentaNomina } from './corteContabilidad/catalogoGastos.js';
 import { nombreTurnoLegible } from './turnos.js';
 import { htmlBloquePagoClienteTicket } from './clientesMaquinas.js';
@@ -69,7 +69,7 @@ function etiquetaTipoRecibo(data) {
   return etiquetaTipoCierre({ tipo_cierre: data?.tipo_cierre });
 }
 
-/** Encabezado obligatorio: tienda, folio, turno, tipo, fecha, cajero. */
+/** Encabezado obligatorio: tienda, folio, turno, tipo, fecha, quién cerró o recolectó. */
 function htmlEncabezadoCorte(data, { fecha } = {}) {
   const fechaTxt = fecha
     || (data.fecha ? new Date(data.fecha).toLocaleString('es-MX') : new Date().toLocaleString('es-MX'));
@@ -79,7 +79,7 @@ function htmlEncabezadoCorte(data, { fecha } = {}) {
       <tr><td>Turno</td><td class="r">${esc(formatoTurnoRecibo(data.turno))}</td></tr>
       <tr><td>Tipo</td><td class="r">${esc(etiquetaTipoRecibo(data))}</td></tr>
       <tr><td>Fecha</td><td class="r">${esc(fechaTxt)}</td></tr>
-      <tr><td>Cajero</td><td class="r">${esc(data.usuario_nombre || '—')}</td></tr>
+      <tr><td>${esc(etiquetaPersonaCierre(data))}</td><td class="r">${esc(data.usuario_nombre || '—')}</td></tr>
     </table>`;
 }
 
@@ -131,7 +131,7 @@ export function datosImpresionDesdeHistorial(h, modulo) {
     sucursal: h.sucursal_id,
     folio: h.folio,
     turno: formatoTurnoRecibo(h.turno || d.turno_sesion),
-    usuario_nombre: h.usuario_nombre,
+    usuario_nombre: h.usuario_nombre || d.usuario_nombre || d.cajero || d.recolector || null,
     tipo_cierre: d.tipo_cierre || 'cierre',
     temporal: d.tipo_cierre === 'recoleccion_temporal',
     fecha: h.created_at,
@@ -582,7 +582,7 @@ export function htmlRecoleccionVirtual(data) {
       <tr><td>Tienda</td><td class="r"><strong>${esc(data.etiqueta_cliente ? `Socio 3B · ${data.etiqueta_cliente}` : etiquetaTienda(data.sucursal))}</strong></td></tr>
       <tr><td>Folio</td><td class="r"><strong>${esc(data.folio || '—')}</strong></td></tr>
       <tr><td>Fecha</td><td class="r">${esc(fecha)}</td></tr>
-      <tr><td>Usuario</td><td class="r">${esc(data.usuario_nombre || '—')}</td></tr>
+      <tr><td>Recolectó</td><td class="r">${esc(data.usuario_nombre || '—')}</td></tr>
     </table>
     <div class="sep"></div>
     <table>
