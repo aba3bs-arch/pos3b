@@ -165,7 +165,7 @@ const GUIAS = [
       ['corte de caja', 6], ['corte', 3], ['cortes', 3], ['cuadre', 4], ['no cuadra', 5], ['arqueo', 5], ['cerrar caja', 5], ['cierre de caja', 5],
       ['efectivo contado', 5], ['corroboracion', 4], ['corregir corte', 6], ['cerrar turno', 3], ['cerrar el corte', 5],
     ],
-    texto: 'Corte de caja (no es el Corte Virtual/Abarrotes/Garage): elige Turno y Fecha → «Actualizar día» → en la pestaña Corte cuenta el efectivo y captura «Efectivo contado en caja (MXN)» en el Arqueo. Si hubo Tarjeta, Transferencia o QR, llena la Corroboración otros rubros. Pulsa «Guardar corte»; si ya existe, «Corregir corte actual» → «Guardar corrección». Luego «Imprimir corte». Solo cierras tu turno; si falta o sobra, anótalo y avisa, no ajustes el contado.',
+    texto: 'Corte de caja (no es el Corte Virtual/Abarrotes/Garage): al terminar el turno el sistema guarda solo el corte con el total de ventas. El efectivo contado queda igual al esperado hasta que lo corrijas. Para corregir: elige el turno «se entrega» → «Corregir corte actual» → captura el efectivo que contaste y, si aplica, tarjeta, transferencia o QR → «Guardar corrección». Si el guardado automático no pudo hacerse, el cajero ve un aviso y debe guardar el corte a mano: cuenta el efectivo, captura el arqueo y pulsa «Guardar corte». Si falta o sobra, anótalo y avisa.',
   },
   {
     id: 'cobranza',
