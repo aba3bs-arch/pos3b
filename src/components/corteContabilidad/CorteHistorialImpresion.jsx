@@ -2,8 +2,10 @@ import React, { useState } from 'react';
 import PortalFlotante from '../PortalFlotante.jsx';
 import { fmtCorte } from '../../lib/corteContabilidad/useCorteContabilidad.js';
 import { datosImpresionDesdeHistorial, imprimirCorteContabilidad } from '../../lib/impresionCorteContabilidad.js';
-import { etiquetaTipoCierre } from '../../lib/corteContabilidad/permisos.js';
+import { etiquetaTipoCierre, nombreQuienCerroORecolecto } from '../../lib/corteContabilidad/permisos.js';
 import { esCierreGeneralAbarrotes } from '../../lib/corteContabilidad/calc.js';
+
+const COLUMNAS_RESERVADAS = new Set(['tipo', 'usuario', 'cajero', 'quien']);
 
 /**
  * Historial de cierres: imprimir, editar, papelera (quién borró) y restaurar.
@@ -24,6 +26,7 @@ export default function CorteHistorialImpresion({
   const [guardando, setGuardando] = useState(false);
   const filas = (historial || []).filter((h) => !esCierreGeneralAbarrotes(h));
   const papelera = (historialEliminados || []).filter((h) => !esCierreGeneralAbarrotes(h));
+  const extras = (columnasExtra || []).filter((c) => !COLUMNAS_RESERVADAS.has(c.key));
 
   const imprimirHistorial = (h) => {
     imprimirCorteContabilidad(datosImpresionDesdeHistorial(h, modulo));
@@ -79,7 +82,9 @@ export default function CorteHistorialImpresion({
               <thead>
                 <tr>
                   <th>Fecha</th>
-                  {columnasExtra.map((c) => (
+                  <th>Tipo</th>
+                  <th>Cerró / Recolectó</th>
+                  {extras.map((c) => (
                     <th key={c.key}>{c.label}</th>
                   ))}
                   <th>Folio</th>
@@ -92,7 +97,9 @@ export default function CorteHistorialImpresion({
                 {filas.map((h) => (
                   <tr key={h.id}>
                     <td>{h.created_at ? new Date(h.created_at).toLocaleString() : '—'}</td>
-                    {columnasExtra.map((c) => (
+                    <td>{etiquetaTipoCierre(h.detalle)}</td>
+                    <td>{nombreQuienCerroORecolecto(h)}</td>
+                    {extras.map((c) => (
                       <td key={c.key}>{c.render ? c.render(h) : h[c.key]}</td>
                     ))}
                     <td>{h.folio}</td>
@@ -165,7 +172,7 @@ export default function CorteHistorialImpresion({
               >
                 <h4 style={{ marginTop: 0 }}>Editar cierre {editando.folio || ''}</h4>
                 <p className="muted" style={{ fontSize: '0.8rem', marginTop: 0 }}>
-                  Tipo: {etiquetaTipoCierre(editando.detalle)} · {editando.created_at ? new Date(editando.created_at).toLocaleString() : '—'}
+                  Tipo: {etiquetaTipoCierre(editando.detalle)} · {nombreQuienCerroORecolecto(editando)} · {editando.created_at ? new Date(editando.created_at).toLocaleString() : '—'}
                 </p>
                 <label className="muted" style={{ display: 'block', marginBottom: '0.65rem' }}>
                   Folio
@@ -251,7 +258,7 @@ export default function CorteHistorialImpresion({
                   <th>Borrado</th>
                   <th>Borrado por</th>
                   <th>Fecha original</th>
-                  <th>Cajero</th>
+                  <th>Cerró / Recolectó</th>
                   <th>Folio</th>
                   <th>Ventas</th>
                   <th>Caja</th>
@@ -264,7 +271,7 @@ export default function CorteHistorialImpresion({
                     <td>{h.deleted_at ? new Date(h.deleted_at).toLocaleString() : '—'}</td>
                     <td title={h.deleted_by || ''}>{h.deleted_by || '—'}</td>
                     <td>{h.created_at ? new Date(h.created_at).toLocaleString() : '—'}</td>
-                    <td>{h.usuario_nombre || h.detalle?.usuario_nombre || '—'}</td>
+                    <td>{nombreQuienCerroORecolecto(h)}</td>
                     <td>{h.folio}</td>
                     <td>{fmtCorte(h.ventas)}</td>
                     <td>{fmtCorte(h.caja_actual)}</td>
