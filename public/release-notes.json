@@ -1,9 +1,9 @@
 {
-  "title": "Tutorial en video: cómo solicitar un Cubre turno",
-  "summary": "El tutorial de solicitar un Cubre turno ahora es un video con letras grandes. El recuadro amarillo marca lo que hay que tocar.",
+  "title": "Checador: verificación de rostro en el celular",
+  "summary": "En Usuarios un admin registra el rostro del empleado subiendo una foto (una sola vez, sirve en todas las tiendas). En el celular, tras el PIN, el reloj pide una selfie antes de Entrada/Salida.",
   "changes": [
-    "En Tutorial y en Checador, Cubre turnos, Ver tutorial se abre el video nuevo",
-    "Las letras en pantalla son grandes y en español, para leerlas en el celular",
-    "El recuadro marca cada toque, incluido el porcentaje de aceptación"
+    "Usuarios → botón Rostro: sube 1–3 fotos o tómalas con la cámara (requiere SQL face_plantillas)",
+    "Empleados directos checan con selfie en el celular de la tienda o con webcam en la PC; solo pasa si es la misma persona",
+    "Empleados sin rostro registrado ven un aviso claro; admin y cubre turno siguen con PIN"
   ]
 }
