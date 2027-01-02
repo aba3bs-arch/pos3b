@@ -6,6 +6,7 @@ import { permisosCorteContabilidad, puedeEditarCorteCampo } from './permisos.js'
 import { gastoRequiereEmpleado } from './catalogoGastos.js';
 import {
   detalleRecoleccionParaIe,
+  estadoTrasRecoleccionAbarrotes,
   gastosIdsDesdeUltimaRecoleccion,
   gastosListaDesdeUltimaRecoleccion,
   gastosPeriodoDesdeUltimaRecoleccion,
@@ -143,6 +144,10 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
   const [empleados, setEmpleados] = useState([]);
   const [usuariosRawCorte, setUsuariosRawCorte] = useState([]);
   const saveTimer = useRef(null);
+  /** Sube al fijar un estado autoritativo (cierre / recolección) para que un
+   *  guardado diferido del campo Recolección no vuelva a escribir la caja anterior. */
+  const persistEpoch = useRef(0);
+  const estadoAutoritativoRef = useRef(null);
   /** Candado síncrono: evita doble clic en Cerrar corte / Recolectar. */
   const accionLock = useRef(createSubmitLock()).current;
   const perm = useMemo(
@@ -205,11 +210,24 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
   );
 
   const ventaVivoPatchRef = useRef(null);
+  const fijarEstadoAutoritativo = useCallback((nextEstado) => {
+    persistEpoch.current += 1;
+    clearTimeout(saveTimer.current);
+    estadoAutoritativoRef.current = nextEstado;
+  }, []);
+
   const persistir = useCallback(
     async (nextEstado) => {
+      const epoch = persistEpoch.current;
       const patch = ventaVivoPatchRef.current;
       const merged = patch ? { ...nextEstado, ...patch } : nextEstado;
+      if (epoch !== persistEpoch.current) return;
       const res = await guardarEstadoSeguro(merged);
+      if (epoch !== persistEpoch.current) {
+        const vigente = estadoAutoritativoRef.current;
+        if (vigente) await guardarEstadoSeguro(vigente);
+        return;
+      }
       if (res.aviso) setAviso(res.aviso);
       else if (res.error && !res.ok) setAviso(res.error);
     },
@@ -722,7 +740,7 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
     setFolio(nuevoFolio);
     nuevoEstado.folio = nuevoFolio;
     ventaVivoPatchRef.current = null;
-    clearTimeout(saveTimer.current);
+    fijarEstadoAutoritativo(nuevoEstado);
     await guardarEstadoSeguro(nuevoEstado);
     // Tras el cierre manual: vivo del turno en curso en el folio NUEVO.
     if (modulo === 'abarrotes') {
@@ -743,6 +761,7 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
             venta: nuevoEstado.venta,
             venta_pos_por_corte: nuevoEstado.venta_pos_por_corte,
           };
+          estadoAutoritativoRef.current = nuevoEstado;
         }
       } catch { /* el vigilante sigue */ }
     }
@@ -914,6 +933,7 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
         maquinasEnCero,
         montoRecoleccion: calcRec,
       });
+      fijarEstadoAutoritativo(nuevoEstado);
       await guardarEstadoSeguro(nuevoEstado);
       setEstado(nuevoEstado);
       const hist = await listarCierresCorte(supabase, sucursal, modulo, limiteHistorialCierresCorte(modulo));
@@ -1035,6 +1055,7 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
         montoRecoleccion: calcRec,
       });
       nuevoEstado.turno_sesion = snapshotTurno() || turnoActual();
+      fijarEstadoAutoritativo(nuevoEstado);
       await guardarEstadoSeguro(nuevoEstado);
       setEstado(nuevoEstado);
       const gasRec = await listarGastosTurno(supabase, sucursal, modulo);
@@ -1131,14 +1152,17 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
         await notificarRecoleccionPendienteIe(supabase, res.data);
       }
 
-      // Tras recolectar: caja queda en el valor post-retiro; no se reinicia el turno.
-      const nuevoEstado = {
-        ...estado,
-        caja_anterior: round2(Math.max(0, calc.cajaActual)),
-        recoleccion: 0,
-        recoleccion_turno: 0,
-      };
-      await guardarEstadoSeguro(nuevoEstado);
+      // El efectivo sale de caja chica anterior. La venta en vivo sigue
+      // en el corte: la caja actual queda solo con esa venta (y gastos/tarjeta).
+      const nuevoEstado = estadoTrasRecoleccionAbarrotes(estado, calcRec);
+      fijarEstadoAutoritativo(nuevoEstado);
+      const guardadoEstado = await guardarEstadoSeguro(nuevoEstado);
+      if (!guardadoEstado?.ok) {
+        return {
+          ok: false,
+          error: guardadoEstado?.error || 'La recolección quedó en historial, pero no se pudo actualizar la caja chica. Recarga la página.',
+        };
+      }
       setEstado(nuevoEstado);
       const hist = await listarCierresCorte(supabase, sucursal, modulo, limiteHistorialCierresCorte(modulo));
       setHistorial(hist.data || []);
@@ -1250,6 +1274,7 @@ export function useCorteContabilidad({ supabase, sucursal, modulo, user, calcFn,
       monedaTope,
       monedaInyectar,
     });
+    fijarEstadoAutoritativo(nuevoEstado);
     await guardarEstadoSeguro(nuevoEstado);
     setEstado(nuevoEstado);
     const gasPost = await listarGastosTurno(supabase, sucursal, modulo);

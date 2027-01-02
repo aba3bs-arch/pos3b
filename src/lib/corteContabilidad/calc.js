@@ -534,6 +534,60 @@ export function recoleccionVirtualExcel(_estado, _calc) {
   return 0;
 }
 
+/**
+ * Tras recolectar Abarrotes: el efectivo sale de la caja chica anterior.
+ * La venta en vivo del turno abierto se conserva, así que la caja actual
+ * queda en venta − gastos − tarjeta (más lo que la recolección no cubrió
+ * de la caja anterior). No copiar la caja actual completa a caja anterior:
+ * la venta seguiría sumándose y el dinero ya retirado reaparece.
+ */
+export function estadoTrasRecoleccionAbarrotes(estado, montoRecoleccion) {
+  const rec = round2(montoRecoleccion ?? estado?.recoleccion);
+  const cajaAnterior = round2(estado?.caja_anterior);
+  return {
+    ...estado,
+    caja_anterior: round2(cajaAnterior - rec),
+    recoleccion: 0,
+    recoleccion_turno: 0,
+    caja_actual_manual: '',
+  };
+}
+
+function esFilaRecoleccionAbarrotes(fila) {
+  const tipo = String(fila?.detalle?.tipo_cierre || '').toLowerCase();
+  if (tipo === 'recoleccion') return true;
+  const turno = String(fila?.turno || '').toUpperCase();
+  return turno.includes('RECOLEC');
+}
+
+function folioCorteDeRecoleccion(folioRec) {
+  const m = String(folioRec || '').trim().match(/^REC-(.+)$/i);
+  return m ? m[1].trim() : '';
+}
+
+/**
+ * Si la última recolección ya quedó en historial pero el corte abierto
+ * sigue con la caja chica de antes del retiro, aplica el descuento.
+ * No toca un folio que ya cerró después de esa recolección.
+ */
+export function estadoSiRecoleccionAbarrotesNoAplicada(estado, ultimaFila) {
+  if (!estado || !ultimaFila || ultimaFila.deleted_at) return null;
+  if (esCierreGeneralAbarrotes(ultimaFila)) return null;
+  if (!esFilaRecoleccionAbarrotes(ultimaFila)) return null;
+  const folioCorte = folioCorteDeRecoleccion(ultimaFila.folio);
+  const folioEstado = String(estado.folio || '').trim();
+  if (!folioCorte || !folioEstado || folioCorte !== folioEstado) return null;
+  const d = ultimaFila.detalle || {};
+  const cajaAntes = round2(d.caja_anterior);
+  const rec = round2(d.recoleccion ?? d.recoleccion_turno);
+  if (!(rec > 0.001)) return null;
+  const cajaAbierta = round2(estado.caja_anterior);
+  const esperada = round2(cajaAntes - rec);
+  if (Math.abs(cajaAntes - esperada) < 0.02) return null;
+  if (Math.abs(cajaAbierta - cajaAntes) > 0.02) return null;
+  return estadoTrasRecoleccionAbarrotes({ ...estado, caja_anterior: cajaAntes }, rec);
+}
+
 export function calcularAbarrotes(estado, gastos = []) {
   const gastosTotal = totalGastos(gastos);
   const venta = round2(estado.venta);

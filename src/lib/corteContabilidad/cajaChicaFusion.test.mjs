@@ -16,7 +16,16 @@ assert.equal(
     { turno: 'RECOLECCION', caja_actual: 999 },
     { turno: 'DIURNO', caja_actual: 1850.5, detalle: {} },
   ]),
-  1850.5,
+  999,
+);
+
+// Tras recolectar, no revivir la caja del cierre anterior (Fusión: 9162 ya salió).
+assert.equal(
+  cajaAnteriorDesdeFilasCierre([
+    { folio: 'REC-AB-316', turno: 'RECOLECCION', caja_actual: 196, detalle: { tipo_cierre: 'recoleccion', caja_anterior: 9162, recoleccion: 9162 } },
+    { folio: 'AB-315', turno: 'Turno diurno', caja_actual: 9162, detalle: {} },
+  ]),
+  196,
 );
 
 // Cierre con caja_actual=0 (p. ej. recolección de nómina) NO debe revivir
@@ -42,7 +51,8 @@ assert.equal(
 );
 
 assert.equal(cajaAnteriorDesdeFilasCierre([]), null);
-assert.equal(cajaAnteriorDesdeFilasCierre([{ turno: 'RECOLECCION', caja_actual: 100 }]), null);
+assert.equal(cajaAnteriorDesdeFilasCierre([{ turno: 'RECOLECCION', caja_actual: 100 }]), 100);
+assert.equal(cajaAnteriorDesdeFilasCierre([{ turno: 'RECOLECCION', caja_actual: 0 }]), 0);
 
 // Sin caja_actual en el cierre: solo campos explícitos de arrastre (no caja_anterior).
 assert.equal(
