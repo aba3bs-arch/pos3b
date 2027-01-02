@@ -534,6 +534,25 @@ export function recoleccionVirtualExcel(_estado, _calc) {
   return 0;
 }
 
+/**
+ * Tras recolectar Abarrotes: el efectivo sale de la caja chica anterior.
+ * La venta en vivo del turno abierto se conserva, así que la caja actual
+ * queda en venta − gastos − tarjeta (más lo que la recolección no cubrió
+ * de la caja anterior). No copiar la caja actual completa a caja anterior:
+ * la venta seguiría sumándose y el dinero ya retirado reaparece.
+ */
+export function estadoTrasRecoleccionAbarrotes(estado, montoRecoleccion) {
+  const rec = round2(montoRecoleccion ?? estado?.recoleccion);
+  const cajaAnterior = round2(estado?.caja_anterior);
+  return {
+    ...estado,
+    caja_anterior: round2(cajaAnterior - rec),
+    recoleccion: 0,
+    recoleccion_turno: 0,
+    caja_actual_manual: '',
+  };
+}
+
 export function calcularAbarrotes(estado, gastos = []) {
   const gastosTotal = totalGastos(gastos);
   const venta = round2(estado.venta);

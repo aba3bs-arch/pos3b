@@ -1016,14 +1016,24 @@ export function estadoSinClaveVentaPos(estado = {}, clave) {
 }
 
 /**
- * Al persistir el sync: aplica venta/mapa del cálculo sobre el estado fresco,
- * pero deja Pago tarjeta del fresco (0 tras cerrar; lo que el cajero escribió si no).
- * Evita que un poll con estadoBase viejo reinyecte la tarjeta del turno ya cerrado.
+ * Al persistir el sync: aplica solo venta/mapa/turno del cálculo sobre el
+ * estado fresco. Pago tarjeta, caja chica anterior, recolección y folio
+ * quedan del fresco. Un poll que arrancó antes de recolectar no debe
+ * devolver el efectivo ya retirado a caja chica anterior.
  */
 export function fusionarVentaPosSobreFresco(base = {}, next = {}, { vivoEnCurso = false } = {}) {
+  const ventaNext = next?.venta;
+  const venta = ventaNext != null && ventaNext !== ''
+    ? round2(ventaNext)
+    : round2(base.venta);
+  const mapNext = next?.venta_pos_por_corte;
   return {
     ...base,
-    ...next,
+    venta,
+    venta_pos_por_corte: mapNext != null
+      ? compactarMapaVentaPos(mapNext)
+      : compactarMapaVentaPos(base.venta_pos_por_corte),
+    turno_sesion: next?.turno_sesion !== undefined ? next.turno_sesion : base.turno_sesion,
     _abarrotes_vivo_en_curso: !!vivoEnCurso,
     tarjeta: round2(base.tarjeta),
   };
