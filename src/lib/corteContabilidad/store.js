@@ -1,6 +1,7 @@
 import {
   estadoDefault,
   esCierreGeneralAbarrotes,
+  estadoSiRecoleccionAbarrotesNoAplicada,
   normalizarEstadoVirtual,
   detalleRecoleccionParaIe,
   prepararTrasCierreVirtual,
@@ -336,10 +337,11 @@ function montoPositivo(n) {
 }
 
 /**
- * Extrae caja chica arrastrable desde filas de cierre (sin RECOLECCIÓN).
- * Tras un cierre normal, `caja_actual` es lo que debe quedar en el siguiente turno
- * (puede ser $0 tras una recolección). No usar `detalle.caja_anterior`: ese es el
- * saldo al INICIO del turno cerrado, no el arrastre.
+ * Extrae caja chica arrastrable desde filas de cierre.
+ * Tras un cierre normal, `caja_actual` es lo que debe quedar en el siguiente turno.
+ * Tras una recolección, `caja_actual` es el remanente: no saltar al cierre anterior,
+ * porque ese saldo ya se retiró (Fusión AB-315 $9162 → recolección → no revivir).
+ * No usar `detalle.caja_anterior`: ese es el saldo al INICIO del turno cerrado.
  */
 export function cajaAnteriorDesdeFilasCierre(rows) {
   for (const h of rows || []) {
@@ -347,7 +349,19 @@ export function cajaAnteriorDesdeFilasCierre(rows) {
     // El corte general (CGA) vive en la misma tabla, pero su caja no es la del cajero.
     if (esCierreGeneralAbarrotes(h)) continue;
     const turno = String(h.turno || h.detalle?.tipo_cierre || '').toUpperCase();
-    if (turno.includes('RECOLEC')) continue;
+    const tipo = String(h.detalle?.tipo_cierre || '').toLowerCase();
+    if (turno.includes('RECOLEC') || tipo === 'recoleccion') {
+      if (h.caja_actual != null && h.caja_actual !== '') {
+        const v = Number(h.caja_actual);
+        if (Number.isFinite(v)) return round2Store(v);
+      }
+      const desdeDet = h.detalle?.caja_actual;
+      if (desdeDet != null && desdeDet !== '') {
+        const v = Number(desdeDet);
+        if (Number.isFinite(v)) return round2Store(v);
+      }
+      return 0;
+    }
     const d = h.detalle || {};
 
     // caja_actual del cierre es autoritativo (incluido 0).
@@ -371,8 +385,10 @@ export function cajaAnteriorDesdeFilasCierre(rows) {
 }
 
 /**
- * Si no hay caja chica abierta, recupera la del último cierre de turno
- * (no recolección) — típico tras migración incompleta o purga parcial.
+ * Si no hay caja chica abierta, recupera la del último cierre o recolección
+ * — típico tras migración incompleta o purga parcial.
+ * Si lo último es una recolección, usa su caja_actual (el remanente), no el
+ * cierre anterior: ese efectivo ya salió.
  */
 async function ultimasFilasCierre(supabase, sid, modulo) {
   const vars = sucursalesIdCorteQuery(sid);
@@ -383,11 +399,20 @@ async function ultimasFilasCierre(supabase, sid, modulo) {
     .in('sucursal_id', vars)
     .order('created_at', { ascending: false })
     .limit(15);
-  const { data, error } = await base('caja_actual, detalle, turno, created_at, deleted_at');
+  const { data, error } = await base('folio, caja_actual, detalle, turno, created_at, deleted_at');
   if (!error) return data || [];
   if (!faltaColumnaDeletedAt(error)) return null;
-  const retry = await base('caja_actual, detalle, turno, created_at');
+  const retry = await base('folio, caja_actual, detalle, turno, created_at');
   return retry.error ? null : retry.data || [];
+}
+
+function ultimaFilaCierreUtil(filas) {
+  for (const h of filas || []) {
+    if (h?.deleted_at) continue;
+    if (esCierreGeneralAbarrotes(h)) continue;
+    return h;
+  }
+  return null;
 }
 
 async function cajaAnteriorDesdeUltimoCierre(supabase, sid, modulo) {
@@ -541,6 +566,26 @@ export async function cargarEstadoCorte(supabase, sucursal, modulo) {
   let avisoRecupero = null;
   if (reclamo.reclamado) {
     avisoRecupero = `Se recuperó el estado del corte desde el registro histórico «${reclamo.desde}» → ${sid}.`;
+  }
+
+  // Abarrotes: si la recolección ya está en historial y el abierto sigue
+  // con la caja de antes del retiro, descontar el efectivo recolectado.
+  if (modulo === 'abarrotes') {
+    const filas = await ultimasFilasCierre(supabase, sid, modulo);
+    const corregido = estadoSiRecoleccionAbarrotesNoAplicada(estado, ultimaFilaCierreUtil(filas));
+    if (corregido) {
+      estado = corregido;
+      await supabase.from('cortes_contabilidad_estado').upsert(
+        {
+          sucursal_id: sid,
+          modulo,
+          estado,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'sucursal_id,modulo' },
+      );
+      avisoRecupero = 'La recolección ya registrada salió de la caja chica anterior.';
+    }
   }
 
   // Abarrotes: si sigue en 0 tras reclamar, intentar último cierre de turno.

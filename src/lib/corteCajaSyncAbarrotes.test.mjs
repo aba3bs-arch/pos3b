@@ -780,6 +780,34 @@ test('tras cerrar: el sync no reinyecta Pago tarjeta del turno pasado', () => {
   assert.equal(merged.venta_pos_por_corte['2026-12-17|diurno'], 210);
 });
 
+test('poll viejo no devuelve a caja anterior el efectivo ya recolectado', () => {
+  const fresco = {
+    folio: 'AB-316',
+    caja_anterior: 0,
+    recoleccion: 0,
+    venta: 196,
+    tarjeta: 0,
+    venta_pos_por_corte: { '2027-01-01|diurno': 196 },
+    _abarrotes_vivo_en_curso: true,
+  };
+  const nextStale = {
+    folio: 'AB-316',
+    caja_anterior: 9162,
+    recoleccion: '9162',
+    venta: 549,
+    tarjeta: 38,
+    venta_pos_por_corte: { '2027-01-01|diurno': 549 },
+    turno_sesion: { id: 'diurno', nombre: 'Turno diurno' },
+  };
+  const merged = fusionarVentaPosSobreFresco(fresco, nextStale, { vivoEnCurso: true });
+  assert.equal(merged.caja_anterior, 0);
+  assert.equal(merged.recoleccion, 0);
+  assert.equal(merged.folio, 'AB-316');
+  assert.equal(merged.venta, 549);
+  assert.equal(merged.venta_pos_por_corte['2027-01-01|diurno'], 549);
+  assert.equal(merged.tarjeta, 0);
+});
+
 test('abierto sin cerrar: conserva la tarjeta que el cajero ya capturó', () => {
   const fresco = {
     venta: 1395,
